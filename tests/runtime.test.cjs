@@ -341,3 +341,31 @@ test('one-shot collector covers leap months and adjacent days and refuses unboun
   assert.equal(noKey.status, 2);
   assert.ok(noKey.stderr.includes('授权'));
 });
+
+test('local account selection for collection never falls back to the main account', async (t) => {
+  const s = await boot(t, workspace(t));
+  await s.login();
+  const name = 'Project One';
+  const created = await s.json('/api/accounts', {
+    action: 'create-local',
+    name,
+    confirmed: true,
+    updated: 0,
+  });
+  const id = created.accounts[0].id;
+  const headers = { 'x-seo-account': id };
+  await s.json('/api/warehouse', { site, action: 'register', updated: 0, confirmed: true }, 200, headers);
+  const cli = (...args) => run(['dist/collect.cjs', '--site', site, ...args], s.env);
+  assert.equal((await s.json('/api/data', { name: 'list_sites', args: {} })).data.total, 0);
+  const main = cli(),
+    selected = cli('--account', name),
+    other = cli('--account', 'missing');
+  assert.equal(main.status, 2);
+  assert.match(main.stderr, /登记/);
+  assert.equal(selected.status, 2);
+  assert.match(selected.stderr, /授权/);
+  assert.equal(other.status, 2);
+  assert.match(other.stderr, /未找到已启用/);
+  await s.json('/api/accounts', { action: 'disable', confirmed: true, updated: created.updated, id });
+  assert.match(cli('--account', name).stderr, /未找到已启用/);
+});

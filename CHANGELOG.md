@@ -7,6 +7,7 @@
 - 多站点概览，支持查询词和页面明细、排名追踪、内容衰退、关键词蚕食、语言及分组趋势。
 - Google Search Console、Bing Webmaster、Yandex Webmaster 官方接口接入，支持手动采集和服务器命令行采集。需自行授权对应属性。
 - SQLite 历史存储、按站点 JSONL 备份和恢复、分析用 SQLite 转换、CSV 导出。
+- 独立账号管理，支持在同一安装中分开保管各项目的站点、连接、应用密钥和历史记录。
 - 团队授权、变更笔记、A/B 测试、站点迁移和分享。可选连接 Cloudflare、Merchant Center 与 Resend。
 - 网页、REST 和 MCP 共用 32 项工具，支持分开创建只读和读写应用密钥。
 - Node.js 24 和 Docker Compose 两种部署方式，内置 6 个虚构站点的离线演示数据。附中文部署指南、工具清单和 16 张实机截图。

@@ -19,6 +19,7 @@
 
 - **自己保管历史**。用官方接口采集 Google Search Console、Bing Webmaster Tools 和 Yandex Webmaster 数据。日指标落到 SQLite，明细按时段存档，支持导出和迁移。
 - **用同一套数据查报表、写脚本**。网页、REST API 和 MCP 共用分析逻辑。可以只查本地历史，也能在授权后读实时接口。
+- **分开管理不同项目**。在头像菜单选择「添加账号 → 独立账号」，输入名称即可创建空白账号。站点列表、授权、历史、成员和应用密钥分别管理，不需要其他平台的账号。
 - **按站点协作**。给成员分配可见站点，记录内容更新、实验、迁移和复盘日期。可撤销成员、分享链接和应用密钥。
 - **独立启动**。无需 ChatGPT Sites、FuckSEO 账号、外部数据库或 AI 模型密钥。演示环境提供 6 个虚构站点。正式部署以空数据库启动。
 
@@ -152,18 +153,21 @@ npm start
 
 **按需在服务器采集**
 
-除了网页按钮，管理员还可以在项目根目录执行一次采集。命令使用主账号已经绑定的官方凭据，不使用迁移接口。先预览将要请求的窗口。
+除了网页按钮，管理员还可以在项目根目录执行一次采集。命令默认使用主账号已绑定的官方凭据。独立账号可通过 `--account` 指定。采集命令不使用迁移接口。先预览将要请求的窗口。
 
 ```bash
 npm run collect -- --site https://example.com/ --plan core --dry-run
 npm run collect -- --site https://example.com/ --plan core
 npm run collect -- --site https://example.com/ --source gsc --plan detail
 npm run collect -- --site https://example.com/ --source gsc --plan months
+# 在另一个已创建且已授权的独立账号中预览采集计划
+npm run collect -- --account "示范项目" --site https://example.com/ --plan core --dry-run
 ```
 
 | 参数 | 含义 |
 | --- | --- |
 | `--site` | 已登记的完整属性，支持 `sc-domain:example.com` |
+| `--account` | 填写已启用独立账号的完整名称。省略时选择主账号。真实采集时检查账号、站点与授权 |
 | `--source` | 指定 `gsc`、`bing` 或 `yandex`。默认 `all`，只采集已连接的平台 |
 | `--end` | 最后一天，格式 `YYYY-MM-DD`，默认按 UTC+8 日历往前两天。应根据平台出数情况修改 |
 | `--plan core` | Google 近 480 天日指标、两期 28 天明细和当期查询词 × 页面，另含已授权的 Bing 和 Yandex 报表 |
@@ -265,7 +269,19 @@ docs/                 部署、接口和演示截图
 
 [![GitHub 当前星标数](https://img.shields.io/github/stars/wwxseo/seo-console-studio?style=social)](https://github.com/wwxseo/seo-console-studio/stargazers)　[查看按日期变化的 Star History](https://www.star-history.com/#wwxseo/seo-console-studio&Date)
 
-徽章显示仓库实际的 Star 数。新仓库没有足够记录时，趋势图可能暂时为空。
+徽章显示仓库实际的 Star 数。下方的图表由 Star History 按公开记录生成，可能与实时数量有缓存差异。新仓库尚无星标时，图中没有增长曲线。
+
+<details>
+<summary>展开 Star 趋势图</summary>
+
+<a href="https://www.star-history.com/#wwxseo/seo-console-studio&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wwxseo/seo-console-studio&amp;type=Date&amp;theme=dark">
+    <img alt="Search Console Studio 的 GitHub Star 数随日期的变化" width="760" src="https://api.star-history.com/svg?repos=wwxseo/seo-console-studio&amp;type=Date">
+  </picture>
+</a>
+
+</details>
 
 ## 许可
 

@@ -597,3 +597,63 @@ test('creator profiles round-trip as opaque property identities', () => {
   assert.throws(() => registerSite('sc-creator-profile:invalid'));
   assert.throws(() => registerSite('sc-creator-profile:social.example/../a'));
 });
+test('a local profile isolates its sources, data and API key from a connected primary account', async () => {
+  const env = environment();
+  const prev = global.fetch;
+  let network = 0;
+  global.fetch = async () => {
+    network++;
+    throw Error('unexpected network');
+  };
+  try {
+    const profiles = (action, updated = 0, extra = {}) =>
+      call(env, '/api/accounts', { action, confirmed: true, updated, ...extra });
+    const name = 'Local Profile';
+    await setup(env);
+    env.FSEO_API_KEY = 'fseo_' + randomSecret();
+    assert.equal((await profiles('create-local', 0, { name, token: env.FSEO_API_KEY })).status, 400);
+    assert.equal((await profiles('create-local', 0, { name, confirmed: false })).status, 409);
+    const created = await (await profiles('create-local', 0, { name })).json();
+    const entry = created.accounts[0],
+      id = entry.id,
+      h = { 'x-seo-account': id };
+    assert.ok(entry.local && !entry.sealed);
+    assert.ok(!JSON.stringify(created).includes(env.FSEO_API_KEY));
+    assert.equal((await profiles('create-local', created.updated, { name })).status, 400);
+    const get = async (path, data) => {
+      const r = await call(env, '/api/' + path, data, h);
+      assert.equal(r.status, 200, path);
+      return r.json();
+    };
+    assert.equal((await get('session')).independent, true);
+    const list = async () => (await get('data', { name: 'list_sites', args: {} })).data.sites;
+    assert.deepEqual(await list(), []);
+    const site = 'https://project.example/';
+    await get('warehouse', { action: 'register', site, confirmed: true, updated: 0 });
+    assert.deepEqual(await list(), [{ site_url: site }]);
+    const app = await get('keys', {
+      action: 'create',
+      name: 'example',
+      kind: 'api',
+      scope: 'read',
+      confirmed: true,
+      updated: 0,
+    });
+    const client = () =>
+      call(env, '/api/v1/tools/list_sites', {}, { authorization: 'Bearer ' + app.token }, {});
+    assert.deepEqual((await (await client()).json()).sites, [{ site_url: site }]);
+    assert.equal((await profiles('remove', created.updated, { id })).status, 400);
+    const disabled = await (await profiles('disable', created.updated, { id })).json();
+    assert.equal(disabled.accounts[0].disabled, true);
+    assert.equal((await call(env, '/api/session', undefined, h)).status, 410);
+    assert.equal((await client()).status, 410);
+    assert.equal((await profiles('enable', created.updated, { id })).status, 409);
+    assert.equal((await profiles('enable', disabled.updated, { id })).status, 200);
+    assert.deepEqual((await (await client()).json()).sites, [{ site_url: site }]);
+    env.FSEO_API_KEY = undefined;
+    assert.deepEqual((await operation(env, 'list_sites')).data.sites, [{ site_url }]);
+    assert.equal(network, 0);
+  } finally {
+    global.fetch = prev;
+  }
+});

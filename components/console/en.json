@@ -1529,5 +1529,16 @@
   "本站历史": "Saved history",
   "仅有日趋势，未采集同一时段的查询词和页面明细。": "Only daily data was collected for this period.",
   "部分明细未载入": "Partial results",
-  "未保存上期日趋势。请在数据中心补采对比时段。": "Collect the previous period to compare daily trends."
+  "未保存上期日趋势。请在数据中心补采对比时段。": "Collect the previous period to compare daily trends.",
+  "创建账号": "Create account",
+  "启用账号": "Enable account",
+  "停用账号": "Disable account",
+  "已停用": "Disabled",
+  "账号来源": "Account source",
+  "独立账号": "Independent account",
+  "独立账号已创建": "Independent account created",
+  "连接旧账号": "Connect existing account",
+  "使用独立的站点、数据源和历史记录，无需旧平台密钥。创建后将在当前标签页切换到新账号。": "Use separate sites, connections and history without a legacy key. This tab will switch to the new account.",
+  "重新启用后，该账号原有的站点、团队权限、分享链接和应用密钥将恢复使用。": "Enabling this account restores its sites, team permissions, shared links and app keys.",
+  "停用后保留数据，暂停该账号的登录访问、团队权限、分享链接和应用密钥。可在这里重新启用。": "Data is kept. Access to this account, team permissions, shared links and app keys will pause until you re-enable it."
 }

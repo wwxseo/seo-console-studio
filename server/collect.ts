@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { settings } from './config';
+import { accounts, getAccount } from '../lib/seo/accounts';
 import { Store } from './store';
 import { network } from './network';
 import { jobsFor, plans, sources, type Provider, type Plan } from './collection-plan';
@@ -13,13 +14,14 @@ import { forgetReports } from '../lib/seo/browser-reads';
 import { Issue } from '../lib/seo/provider';
 
 const usage =
-  'npm run collect -- --site https://example.com/ [--source gsc|bing|yandex|all] [--end YYYY-MM-DD] [--plan core|detail|months] [--dry-run]';
+  'npm run collect -- --site https://example.com/ [--account name] [--source gsc|bing|yandex|all] [--end YYYY-MM-DD] [--plan core|detail|months] [--dry-run]';
 async function main() {
   process.umask(0o077);
   const { values: v } = parseArgs({
     strict: true,
     options: {
       site: { type: 'string' },
+      account: { type: 'string' },
       source: { type: 'string', default: 'all' },
       end: { type: 'string' },
       plan: { type: 'string', default: 'core' },
@@ -33,6 +35,7 @@ async function main() {
   }
   if (
     !v.site ||
+    (v.account !== undefined && !v.account.trim()) ||
     !plans.includes(v.plan as Plan) ||
     !(v.source === 'all' || sources.includes(v.source as Provider))
   )
@@ -56,9 +59,20 @@ async function main() {
   try {
     // Deliberately omit the optional migration credential, even in mixed mode.
     const env: Cloudflare.Env = { DB: db, SITE_OWNER_EMAIL: config.admin, SITE_VAULT_KEY: config.vault };
-    const owner = 'owner';
+    let owner = 'owner';
+    if (v.account !== undefined) {
+      const profile = (await accounts(env, owner, { action: 'list' })).accounts.find(
+        (x) => x.local && !x.disabled && x.name === v.account!.trim(),
+      );
+      if (!profile) {
+        console.error('未找到已启用的独立账号，请核对名称。');
+        process.exitCode = 2;
+        return;
+      }
+      owner = (await getAccount(env, owner, profile.id)).id;
+    }
     if (!(await registry(env, owner)).value.entries.some((x) => x.site === site)) {
-      console.error('请先在主账号的数据中心登记该属性。');
+      console.error('请先在所选账号的数据中心登记该属性。');
       process.exitCode = 2;
       return;
     }
@@ -95,6 +109,6 @@ async function main() {
   }
 }
 main().catch(() => {
-  console.error('检查参数、数据库与主账号配置。\n' + usage);
+  console.error('检查参数、数据库与账号配置。\n' + usage);
   process.exitCode = 2;
 });

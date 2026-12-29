@@ -509,28 +509,39 @@ export function Accounts({ close }: { close: () => void }) {
     a = useConfig('accounts');
   const [name, edit] = useState(''),
     [key, enter] = useState(''),
+    [mode, setMode] = useState('local'),
     [remove, choose] = useState('');
+  const legacy = mode === 'legacy';
+  const selected = a.db?.accounts?.find((x: Obj) => x.id === remove);
+  const action = selected?.local ? (selected.disabled ? 'enable' : 'disable') : 'remove';
+  const verb = action === 'enable' ? '启用账号' : action === 'disable' ? '停用账号' : '移除账号';
   const busy = a.busy || !a.db;
   async function save() {
     if (busy) return;
     if (remove) {
-      const res = await a.send({ action: 'remove', id: remove });
+      const res = await a.send({ action, id: remove });
       if (res) {
         if (w.user.account === remove) openAccount('');
         choose('');
       }
     } else {
-      const res = await a.send({ action: 'add', name, token: key.trim() });
+      const res = await a.send(
+        legacy ? { action: 'add', name, token: key.trim() } : { action: 'create-local', name },
+      );
       if (res) {
         edit('');
         enter('');
-        w.notify('已连接');
+        w.notify(legacy ? '已连接' : '独立账号已创建');
+        if (!legacy) {
+          const local = res.accounts.find((item: Obj) => item.local && item.name === name.trim());
+          if (local) openAccount(local.id);
+        }
       }
     }
   }
   return (
     <Modal
-      title={tx(remove ? '移除账号' : '添加账号')}
+      title={tx(remove ? verb : '添加账号')}
       width={470}
       close={close}
       footer={
@@ -540,11 +551,21 @@ export function Accounts({ close }: { close: () => void }) {
           </Btn>
           <Btn
             primary={!remove}
-            className={remove ? 'danger' : ''}
+            className={remove && action !== 'enable' ? 'danger' : ''}
             onClick={save}
-            disabled={busy || (!remove && (!name.trim() || !key.trim()))}
+            disabled={busy || (!remove && (!name.trim() || (legacy && !key.trim())))}
           >
-            {tx(a.busy ? '处理中…' : remove ? '移除' : '连接')}
+            {tx(
+              a.busy
+                ? '处理中…'
+                : remove
+                  ? action === 'remove'
+                    ? '移除'
+                    : verb
+                  : legacy
+                    ? '连接'
+                    : '创建账号',
+            )}
           </Btn>
         </>
       }
@@ -553,7 +574,11 @@ export function Accounts({ close }: { close: () => void }) {
         {remove ? (
           <p>
             {tx(
-              '将移除本地加密凭据，该账号的团队、分享和应用密钥将无法再使用。数据提供方的登录和授权不受影响。',
+              action === 'enable'
+                ? '重新启用后，该账号原有的站点、团队权限、分享链接和应用密钥将恢复使用。'
+                : action === 'disable'
+                  ? '停用后保留数据，暂停该账号的登录访问、团队权限、分享链接和应用密钥。可在这里重新启用。'
+                  : '将移除本地加密凭据，该账号的团队、分享和应用密钥将无法再使用。数据提供方的登录和授权不受影响。',
             )}
           </p>
         ) : (
@@ -564,19 +589,26 @@ export function Accounts({ close }: { close: () => void }) {
                   <div className="key-line row" key={c.id}>
                     <button
                       className="grow text-left break"
-                      disabled={c.id === w.user.account}
+                      disabled={c.disabled || c.id === w.user.account}
                       onClick={() => openAccount(c.id)}
                     >
                       {c.name}
                     </button>
-                    {c.id === w.user.account ? (
+                    {c.disabled ? (
+                      <span className="fine">{tx('已停用')}</span>
+                    ) : c.id === w.user.account ? (
                       <Check size={16} />
                     ) : (
                       <Btn sm onClick={() => openAccount(c.id)}>
                         {tx('切换')}
                       </Btn>
                     )}
-                    {!!c.id && (
+                    {!!c.id && c.local && (
+                      <Btn sm disabled={busy} onClick={() => choose(c.id)}>
+                        {tx(c.disabled ? '启用账号' : '停用账号')}
+                      </Btn>
+                    )}
+                    {!!c.id && !c.local && (
                       <IconBtn title={tx('移除账号')} onClick={() => choose(c.id)}>
                         <Trash2 />
                       </IconBtn>
@@ -585,6 +617,19 @@ export function Accounts({ close }: { close: () => void }) {
                 ))}
               </div>
             </Wait>
+            <Seg
+              value={mode}
+              aria="账号来源"
+              options={[
+                ['local', '独立账号'],
+                ['legacy', '连接旧账号'],
+              ]}
+              onChange={(v) => {
+                setMode(v);
+                enter('');
+                a.fail('');
+              }}
+            />
             <label className="field">
               {tx('账号名称')}
               <input
@@ -596,21 +641,30 @@ export function Accounts({ close }: { close: () => void }) {
                 placeholder={tx('账号名称')}
               />
             </label>
-            <label className="field">
-              FuckSEO API Key
-              <input
-                autoComplete="new-password"
-                className="textctl"
-                type="password"
-                placeholder="fseo_…"
-                value={key}
-                maxLength={500}
-                onChange={(e) => enter(e.target.value)}
-              />
-            </label>
-            <p className="fine">
-              {tx('使用其他已授权账号的 API Key。验证站点列表后加密保存，切换只影响本标签页。')}
-            </p>
+            {legacy ? (
+              <>
+                {' '}
+                <label className="field">
+                  FuckSEO API Key
+                  <input
+                    autoComplete="new-password"
+                    className="textctl"
+                    type="password"
+                    placeholder="fseo_…"
+                    value={key}
+                    maxLength={500}
+                    onChange={(e) => enter(e.target.value)}
+                  />
+                </label>
+                <p className="fine">
+                  {tx('使用其他已授权账号的 API Key。验证站点列表后加密保存，切换只影响本标签页。')}
+                </p>
+              </>
+            ) : (
+              <p className="fine">
+                {tx('使用独立的站点、数据源和历史记录，无需旧平台密钥。创建后将在当前标签页切换到新账号。')}
+              </p>
+            )}
           </>
         )}
         {a.err && <Problem message={a.err} />}
