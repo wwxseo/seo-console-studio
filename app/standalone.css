@@ -1,0 +1,26 @@
+#root {
+  min-height: 100dvh;
+}
+.word {
+  flex-shrink: 0;
+}
+.demo-flag {
+  font:
+    600 10px Inter,
+    sans-serif;
+  letter-spacing: 0.04em;
+  color: #244aca;
+  border: 1px solid #c6d6fc;
+  background: #edf4ff;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 650px) {
+  .demo-flag {
+    display: none;
+  }
+}

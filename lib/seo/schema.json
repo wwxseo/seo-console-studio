@@ -1,0 +1,1649 @@
+[
+  {
+    "name": "get_dashboard",
+    "description": "汇总单站搜索表现，对比相邻等长时段，列出查询词、页面、国家和设备的变化。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 90,
+          "default": 28
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": false
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_decay_map",
+    "description": "按自然月查看页面点击变化，列出符合衰退条件的页面。月份缺失时保留缺口。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "months": {
+          "type": "integer",
+          "description": "向前分析的完整自然月数。",
+          "minimum": 2,
+          "maximum": 15,
+          "default": 6
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 2000,
+          "default": 500
+        },
+        "min_first_clicks": {
+          "type": "integer",
+          "description": "首月点击数下限。",
+          "minimum": 1,
+          "default": 5
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": false
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": true
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_query_changes",
+    "description": "对照前后两个时段的查询词，按点击增减定位流量来源。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 90,
+          "default": 28
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "list_sites",
+    "description": "列出当前账号的属性标识。调用其他工具时原样传入返回的 site_url。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "type": "string",
+          "description": "站点标签。"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_portfolio_summary",
+    "description": "按指定站点或标签汇总搜索指标，可按点击量或变化排序。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 240,
+          "default": 28
+        },
+        "update_name": {
+          "type": "string",
+          "description": "Google 官方更新名称。"
+        },
+        "update_date": {
+          "type": "string",
+          "description": "更新开始日期，格式 YYYY-MM-DD。"
+        },
+        "update_end": {
+          "type": "string",
+          "description": "更新结束日期，格式 YYYY-MM-DD。"
+        },
+        "tag": {
+          "type": "string",
+          "description": "站点标签。"
+        },
+        "site_urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "需要统计的属性列表。"
+        },
+        "sort_by": {
+          "type": "string",
+          "enum": [
+            "clicks_delta",
+            "clicks_pct",
+            "clicks"
+          ],
+          "description": "排序指标。",
+          "default": "clicks_delta"
+        },
+        "order": {
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "description": "排序方向。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_portfolio_rank_tracking",
+    "description": "集中查看多个站点的追踪词及其排名变化。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 7,
+          "maximum": 480,
+          "default": 28
+        },
+        "tag": {
+          "type": "string",
+          "description": "站点标签。"
+        },
+        "site_urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "需要统计的属性列表。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_portfolio_notes",
+    "description": "跨站读取笔记和到期提醒，可选读取前后指标。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "type": "string",
+          "description": "站点标签。"
+        },
+        "site_urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "需要统计的属性列表。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 480
+        },
+        "only_due": {
+          "type": "boolean",
+          "description": "仅列出到期提醒。",
+          "default": false
+        },
+        "include_metrics": {
+          "type": "boolean",
+          "description": "包含笔记前后的对照数据。日记录缺失时可能为空。",
+          "default": false
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
+      }
+    }
+  },
+  {
+    "name": "get_portfolio_decay_overview",
+    "description": "逐站查找流量衰退页面，按站点和页面数限制返回规模。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "months": {
+          "type": "integer",
+          "description": "向前分析的完整自然月数。",
+          "minimum": 2,
+          "maximum": 15,
+          "default": 6
+        },
+        "min_first_clicks": {
+          "type": "integer",
+          "description": "首月点击数下限。",
+          "minimum": 1,
+          "default": 10
+        },
+        "tag": {
+          "type": "string",
+          "description": "站点标签。"
+        },
+        "site_urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "需要统计的属性列表。"
+        },
+        "max_sites": {
+          "type": "integer",
+          "description": "参与统计的最大站点数。",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        },
+        "top_pages": {
+          "type": "integer",
+          "description": "每个站点展示的页面数量。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_site_sparkline",
+    "description": "读取单个站点的逐日搜索表现，适用于站点列表中的小型趋势图。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 480,
+          "default": 91
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_core_update_impact",
+    "description": "比较指定 Google 更新前后的等长时间窗，排除更新执行期间。结果用于观察时间关联。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "update_date": {
+          "type": "string",
+          "description": "更新开始日期，格式 YYYY-MM-DD。"
+        },
+        "update_end": {
+          "type": "string",
+          "description": "更新结束日期，格式 YYYY-MM-DD。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": false
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url",
+        "update_date",
+        "update_end"
+      ]
+    }
+  },
+  {
+    "name": "get_query_counting",
+    "description": "按排名区间统计有搜索表现的查询词或页面数量，受可用明细范围限制。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 7,
+          "maximum": 90,
+          "default": 28
+        },
+        "counting_type": {
+          "type": "string",
+          "description": "按查询词或页面统计。",
+          "enum": [
+            "query",
+            "page"
+          ],
+          "default": "query"
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_international_seo",
+    "description": "按语言路径聚合页面，查看国际站点的搜索表现。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 90,
+          "default": 28
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_cannibalization",
+    "description": "找出同一查询词下多个 URL 同时获得展示的情形，供进一步判断搜索意图。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 180,
+          "default": 90
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "min_impressions": {
+          "type": "integer",
+          "description": "最低展示次数。",
+          "minimum": 1,
+          "default": 10
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": false
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_page_detail",
+    "description": "读取某一页面的趋势及相关搜索词，使用完整页面 URL。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "page_url": {
+          "type": "string",
+          "description": "包含协议和路径的页面地址。"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 180,
+          "default": 90
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url",
+        "page_url"
+      ]
+    }
+  },
+  {
+    "name": "get_query_detail",
+    "description": "查看指定搜索词的点击、展示、排名及对应页面。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string",
+          "description": "搜索词全文。"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 180,
+          "default": 90
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": false
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url",
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "get_striking_distance",
+    "description": "按排名区间和最小展示数筛选有优化空间的查询词。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 180,
+          "default": 90
+        },
+        "min_position": {
+          "type": "number",
+          "description": "平均排名下界，数值越小排名越靠前。",
+          "minimum": 1,
+          "default": 3
+        },
+        "max_position": {
+          "type": "number",
+          "description": "平均排名上界。",
+          "minimum": 1,
+          "default": 20
+        },
+        "min_impressions": {
+          "type": "integer",
+          "description": "最低展示次数。",
+          "minimum": 1,
+          "default": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": false
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_rank_tracking",
+    "description": "查看已加入追踪列表的关键词、历史排名和变化状态。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 480,
+          "default": 90
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "all",
+            "improved",
+            "declined"
+          ],
+          "default": "all"
+        },
+        "search": {
+          "type": "string",
+          "description": "筛选追踪关键词的文本。"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_migration_compare",
+    "description": "按迁移日期对照旧属性和新属性，按页面或搜索词找出表现变化。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "old_site": {
+          "type": "string",
+          "description": "迁移前的站点属性标识。"
+        },
+        "migration_date": {
+          "type": "string",
+          "description": "迁移日期，格式 YYYY-MM-DD。"
+        },
+        "old_prefix": {
+          "type": "string"
+        },
+        "new_prefix": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "enum": [
+            7,
+            28,
+            90
+          ],
+          "default": 28
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "pages",
+            "queries"
+          ],
+          "default": "pages"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "all",
+            "ok",
+            "missing",
+            "new_only",
+            "no_clicks"
+          ],
+          "default": "all"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_new_pages",
+    "description": "找出在当前时段有搜索记录、上期未出现的页面。这一日期不代表发布日期。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 180,
+          "default": 90
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "exclude_locale_prefix": {
+          "type": "boolean",
+          "description": "是否在页面分析中排除语言前缀路径。",
+          "default": true
+        },
+        "sitemap_only": {
+          "type": "boolean",
+          "description": "是否按已保存的站点地图筛选页面。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_segment_trends",
+    "description": "按已有的查询词或页面分组计算指标，支持逐日对照。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 480,
+          "default": 28
+        },
+        "groups": {
+          "type": "array",
+          "description": "要分析的分组名称或标识。",
+          "items": {
+            "type": "string"
+          }
+        },
+        "include_daily": {
+          "type": "boolean",
+          "description": "同时返回逐日记录。",
+          "default": false
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_notes",
+    "description": "读取站点变更笔记。独立模式可用已采集的日数据比较变更前后，排除变更当天。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "include_metrics": {
+          "type": "boolean",
+          "description": "包含笔记前后的对照数据。日记录缺失时可能为空。",
+          "default": true
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 50
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "inspect_urls",
+    "description": "调用已授权的 Google 索引检查接口读取 URL 状态。会消耗额度，工作台令牌须有写入权限。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string"
+        },
+        "urls": {
+          "type": "array",
+          "description": "要检查的完整网址列表。",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10
+        }
+      },
+      "required": [
+        "site_url",
+        "urls"
+      ]
+    }
+  },
+  {
+    "name": "get_bing_search",
+    "description": "查看 Bing 的搜索表现和可用的查询词、页面明细。仅有日记录时返回趋势。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 480,
+          "default": 28
+        },
+        "end_date": {
+          "type": "string",
+          "description": "结束日期，格式 YYYY-MM-DD，包含当天。"
+        },
+        "bing_site": {
+          "type": "string",
+          "description": "已验证的 Bing 网站地址。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "include_daily": {
+          "type": "boolean",
+          "description": "同时返回逐日记录。",
+          "default": false
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_bing_crawl",
+    "description": "查看 Bing 抓取统计、错误和站点地图。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "bing_site": {
+          "type": "string",
+          "description": "已验证的 Bing 网站地址。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "include_daily": {
+          "type": "boolean",
+          "description": "同时返回逐日记录。",
+          "default": false
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_yandex_links",
+    "description": "查看 Yandex 记录的外部链接和历史变化。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 480,
+          "default": 28
+        },
+        "end_date": {
+          "type": "string",
+          "description": "结束日期，格式 YYYY-MM-DD，包含当天。"
+        },
+        "yandex_site": {
+          "type": "string",
+          "description": "已验证的 Yandex 网站地址。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "include_daily": {
+          "type": "boolean",
+          "description": "同时返回逐日记录。",
+          "default": false
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_yandex_indexing",
+    "description": "查看 Yandex 的索引变化，支持筛选进入或退出搜索的事件。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 480,
+          "default": 28
+        },
+        "end_date": {
+          "type": "string",
+          "description": "结束日期，格式 YYYY-MM-DD，包含当天。"
+        },
+        "yandex_site": {
+          "type": "string",
+          "description": "已验证的 Yandex 网站地址。"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "APPEARED_IN_SEARCH",
+            "REMOVED_FROM_SEARCH"
+          ],
+          "description": "筛选索引变化类型。"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "限制返回的记录条数。",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "include_daily": {
+          "type": "boolean",
+          "description": "同时返回逐日记录。",
+          "default": false
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "get_yandex_diagnostics",
+    "description": "读取 Yandex 网站诊断，按问题级别过滤。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "yandex_site": {
+          "type": "string",
+          "description": "已验证的 Yandex 网站地址。"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "FATAL",
+            "CRITICAL",
+            "POSSIBLE_PROBLEM",
+            "RECOMMENDATION"
+          ],
+          "description": "筛选站点问题的严重程度。"
+        },
+        "include_absent": {
+          "type": "boolean",
+          "description": "同时展示当前没有发生的问题。",
+          "default": false
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "create_note",
+    "description": "在选定站点创建一条变更笔记，可限定页面并设置回看日期。写入前确认站点、标题和可见范围。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "title": {
+          "type": "string",
+          "description": "变更标题。"
+        },
+        "note_date": {
+          "type": "string",
+          "description": "笔记对应的日期，格式 YYYY-MM-DD。"
+        },
+        "description": {
+          "type": "string",
+          "description": "笔记正文。"
+        },
+        "page_scope": {
+          "type": "string",
+          "enum": [
+            "all",
+            "specific"
+          ],
+          "description": "选择全站或指定页面。",
+          "default": "all"
+        },
+        "page_urls": {
+          "type": "array",
+          "description": "指定页面生效时，填写完整网址。",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remind_on": {
+          "type": "string",
+          "description": "回看日期，格式 YYYY-MM-DD。"
+        },
+        "shared": {
+          "type": "boolean",
+          "description": "允许拥有相应站点权限的成员查看此笔记。",
+          "default": false
+        }
+      },
+      "required": [
+        "site_url",
+        "title"
+      ]
+    }
+  },
+  {
+    "name": "add_rank_tracking_keywords",
+    "description": "把关键词加入指定站点的追踪列表，已有关键词会跳过。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "keywords": {
+          "type": "array",
+          "description": "将要加入追踪的关键词。",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "site_url",
+        "keywords"
+      ]
+    }
+  },
+  {
+    "name": "get_topic_clusters",
+    "description": "按自定义规则汇总主题及未归类查询词。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "default": 28,
+          "minimum": 1,
+          "maximum": 480
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        },
+        "include_queries": {
+          "type": "boolean",
+          "description": "返回每个主题包含的查询词。",
+          "default": false
+        },
+        "unclustered_limit": {
+          "type": "integer",
+          "description": "最多返回多少条未归类查询词。",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "save_topic_clusters",
+    "description": "新建或更新主题规则，也可按名称删除主题。写入前确认变更和删除范围。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "clusters": {
+          "type": "array",
+          "description": "需要新建或更新的主题分组。",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "分组名称。"
+              },
+              "rules": {
+                "type": "array",
+                "description": "分组匹配规则。支持包含、精确、前缀、后缀与正则表达式。",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "exact",
+                            "prefix",
+                            "suffix",
+                            "regex"
+                          ]
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "exclude": {
+                "type": "array",
+                "description": "排除规则。",
+                "maxItems": 100,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "exact",
+                            "prefix",
+                            "suffix",
+                            "regex"
+                          ]
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "rules"
+            ]
+          }
+        },
+        "delete_names": {
+          "type": "array",
+          "description": "需要删除的主题名称。删除会更改已有配置。",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  },
+  {
+    "name": "query_gsc",
+    "description": "按指定维度、过滤条件和日期读取搜索数据。未直连时使用匹配的历史窗口。CTR 使用百分比。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "site_url": {
+          "type": "string",
+          "description": "采用 list_sites 返回的完整属性标识，网址前缀须保留路径和末尾斜杠。"
+        },
+        "start_date": {
+          "type": "string",
+          "description": "开始日期，格式 YYYY-MM-DD，包含当天。"
+        },
+        "end_date": {
+          "type": "string",
+          "description": "结束日期，格式 YYYY-MM-DD，包含当天。"
+        },
+        "days": {
+          "type": "integer",
+          "description": "分析窗口的天数。",
+          "minimum": 1,
+          "maximum": 486,
+          "default": 28
+        },
+        "dimensions": {
+          "type": "array",
+          "description": "按指定字段组合分组，省略时返回汇总。",
+          "items": {
+            "type": "string",
+            "enum": [
+              "query",
+              "page",
+              "country",
+              "device",
+              "date",
+              "searchAppearance"
+            ]
+          }
+        },
+        "dimension_filter_groups": {
+          "type": "array",
+          "description": "过滤条件组。组内条件同时生效。",
+          "items": {
+            "type": "object",
+            "properties": {
+              "groupType": {
+                "type": "string",
+                "enum": [
+                  "and"
+                ]
+              },
+              "filters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "dimension": {
+                      "type": "string",
+                      "enum": [
+                        "query",
+                        "page",
+                        "country",
+                        "device",
+                        "searchAppearance"
+                      ]
+                    },
+                    "operator": {
+                      "type": "string",
+                      "enum": [
+                        "contains",
+                        "equals",
+                        "notContains",
+                        "notEquals",
+                        "includingRegex",
+                        "excludingRegex"
+                      ]
+                    },
+                    "expression": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "dimension",
+                    "operator",
+                    "expression"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "filters"
+            ]
+          }
+        },
+        "search_type": {
+          "type": "string",
+          "enum": [
+            "web",
+            "image",
+            "video",
+            "news",
+            "discover",
+            "genai"
+          ],
+          "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
+          "default": "web"
+        },
+        "row_limit": {
+          "type": "integer",
+          "description": "每页最多返回的行数。",
+          "minimum": 1,
+          "maximum": 25000,
+          "default": 1000
+        },
+        "start_row": {
+          "type": "integer",
+          "description": "从零开始的分页偏移量。",
+          "minimum": 0,
+          "default": 0
+        },
+        "aggregation_type": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "byPage",
+            "byProperty"
+          ],
+          "description": "搜索数据的聚合方式。本地归档使用默认聚合。"
+        },
+        "data_state": {
+          "type": "string",
+          "enum": [
+            "final",
+            "all"
+          ],
+          "description": "是否只查询已确定的数据。历史归档使用 final。",
+          "default": "final"
+        }
+      },
+      "required": [
+        "site_url"
+      ]
+    }
+  }
+]

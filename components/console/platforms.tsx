@@ -1,0 +1,826 @@
+'use client';
+import { bySourceHost, sourceHost, exclusion } from '@/lib/seo/yandex';
+import { useText } from './i18n';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { collectBing } from './bing-analysis';
+import { Flow } from './search-panels';
+import { BingCrawl } from './bing-crawl';
+import {
+  Globe,
+  ShoppingBag,
+  Cloud,
+  Settings,
+  ExternalLink,
+  AlertTriangle,
+  Check,
+  Ellipsis,
+  ChevronRight,
+} from 'lucide-react';
+import {
+  useWork,
+  keyOf,
+  grantId,
+  useRead,
+  usePref,
+  useAsync,
+  day,
+  countDays,
+  dateZH,
+  num,
+  compact,
+  pct,
+  fixed,
+  change,
+  aggregate,
+  byDay,
+  rawArgs,
+  loadData,
+  pair,
+  path,
+  domain,
+  previous,
+  type Obj,
+} from './data';
+import {
+  Select,
+  Seg,
+  Table,
+  Wait,
+  Empty,
+  Problem,
+  Input,
+  Arrow,
+  Export,
+  Dot,
+  Btn,
+  Bar,
+  Ext,
+  TotalStrip,
+  labels,
+  colors,
+} from './ui';
+import { FilterBar } from './filters';
+import { KPIs, Chart, metrics } from './chart';
+import { useMetrics, DimensionPanel, Lazy } from './dashboard';
+export { PlatformPanel as ConnectPanel } from './connections';
+
+export function Bing() {
+  const tx = useText();
+  const w = useWork(),
+    [source, choose] = useState(''),
+    m = useMetrics();
+  const shared = {
+    site_url: w.site,
+    ...(source ? { bing_site: source } : {}),
+    days: Math.min(w.days, 480),
+    limit: 100,
+    include_daily: true,
+  };
+  const data = useRead('get_bing_search', { ...shared, ...(w.end ? { end_date: w.end } : {}) });
+  const d = data.data,
+    compare = w.compare !== 'off';
+  const range = d?.period ? previous(w, d.period.end) : null;
+  const prev = useRead(
+    'get_bing_search',
+    {
+      ...shared,
+      ...(range ? { end_date: range.end_date, days: countDays(range.start_date, range.end_date) } : {}),
+    },
+    !!range && compare,
+  );
+  const fullKey = keyOf('bing-summary', {
+    site: w.site,
+    source,
+    days: w.days,
+    current: d?.period,
+    prior: prev.data?.period,
+    compare,
+    revision: w.revision,
+  });
+  const generation = useRef(0);
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [fullKey],
+  );
+  const complete = useAsync(
+    fullKey,
+    async () => {
+      const round = ++generation.current;
+      return collectBing(
+        d,
+        compare ? prev.data : null,
+        (date) => loadData('get_bing_search', { ...shared, days: 1, end_date: date }),
+        () => round !== generation.current,
+      );
+    },
+    !!d && d.source !== 'history' && (!compare || !!prev.data) && !grantId(),
+  );
+  const bundle = complete.data;
+  const notes = useRead('get_notes', { site_url: w.site, limit: 500 });
+  const performance = (v: Obj) => ({
+    ...v.summary,
+    ctr: v.summary.impressions ? (100 * v.summary.clicks) / v.summary.impressions : v.summary.ctr,
+    position: aggregate(v.daily || []).position ?? v.summary.position,
+  });
+  const summary = d
+    ? pair(
+        performance(d),
+        prev.data
+          ? performance(prev.data)
+          : {
+              clicks: d.summary.prev_clicks,
+              impressions: d.summary.prev_impressions,
+              position: d.summary.prev_position,
+              ctr: d.summary.prev_impressions
+                ? (100 * d.summary.prev_clicks) / d.summary.prev_impressions
+                : d.summary.prev_ctr,
+            },
+      )
+    : {};
+  const priorDates = new Map<string, Obj>((prev.data?.daily || []).map((r: Obj) => [r.date, r]));
+  const rows = (d?.daily || []).map((r: Obj) => {
+    const priorDate = prev.data?.period?.start
+      ? day(countDays(d!.period.start, r.date) - 1, prev.data.period.start)
+      : '';
+    const before = priorDates.get(priorDate);
+    return { ...pair(r, before), prev_date: before?.date };
+  });
+  return (
+    <>
+      <FilterBar basic />
+      {data.error ? (
+        <ConnectionError label="Bing Webmaster Tools" message={data.error} retry={data.retry} />
+      ) : (
+        <Wait state={data} table>
+          <div className="stack loose bing-report">
+            {d?.source === 'history' && (
+              <div className="fine">
+                {tx('本站历史')} · {d.period.start} – {d.period.end}
+                {d.daily_only && ' · ' + tx('仅有日趋势，未采集同一时段的查询词和页面明细。')}
+                {d.truncated && ' · ' + tx('部分明细未载入')}
+              </div>
+            )}
+            {d?.bing_sites?.length > 1 && (
+              <div className="row">
+                <Select value={source || d?.bing_site} options={d.bing_sites} onChange={choose} />
+              </div>
+            )}
+            <div className="stack">
+              <KPIs data={summary} active={m.active} toggle={m.toggle} compare={compare} />
+              <section className="panel gsc-plot">
+                <h3>{tx('必应搜索表现')}</h3>
+                <Chart
+                  rows={rows}
+                  markers
+                  keys={m.active}
+                  compare={compare}
+                  notes={notes.data?.notes}
+                  bing
+                  onPoint={(r, notes) => w.detail(notes.length ? 'notesAt' : 'note', { date: r.date, notes })}
+                />
+              </section>
+              {prev.error &&
+                (d?.source === 'history' ? (
+                  <div className="fine">{tx('未保存上期日趋势。请在数据中心补采对比时段。')}</div>
+                ) : (
+                  <Problem message={prev.error} retry={prev.retry} />
+                ))}
+            </div>
+            {complete.error && <Problem message={complete.error} retry={complete.retry} />}
+            {(bundle?.partial || bundle?.pagesPartial) && (
+              <div className="fine">{tx('部分日期的排名明细不完整，仅显示接口返回的记录。')}</div>
+            )}
+            <div className="grid2 report-pair">
+              <DimensionPanel
+                initial={bundle?.queries || d?.queries || []}
+                bing
+                dimension="query"
+                preparing={complete.loading}
+              />
+              <DimensionPanel
+                initial={bundle?.pages || d?.pages || []}
+                bing
+                dimension="page"
+                preparing={complete.loading}
+              />
+            </div>
+            {compare &&
+              d?.source !== 'history' &&
+              !grantId() &&
+              !prev.error &&
+              !complete.error &&
+              !bundle?.partial && (
+                <div className="grid2 report-pair movement-pair">
+                  {[true, false].map((gain) => (
+                    <div className="panel movement" key={String(gain)}>
+                      <Wait state={complete}>
+                        {bundle?.movements && (
+                          <Flow
+                            bing
+                            data={gain ? bundle.movements.gains : bundle.movements.losses}
+                            gain={gain}
+                            days={w.days}
+                            limited={false}
+                          />
+                        )}
+                      </Wait>
+                    </div>
+                  ))}
+                </div>
+              )}
+            <details className="panel bing-previous-only">
+              <summary>{tx('上期出现、本期未出现的查询词和页面')}</summary>
+              <div className="grid2 report-pair">
+                {['queries', 'pages'].map((k, i) => (
+                  <section key={k}>
+                    <div className="headrow">
+                      <h3>{i ? tx('丢失页面') : tx('丢失查询词')}</h3>
+                      <small>
+                        {tx('共 ')}
+                        {num(d?.['total_lost_' + k])}
+                        {tx(' 条')}
+                      </small>
+                      <span className="right" />
+                      <Export
+                        rows={bundle?.['lost_' + k] || d?.['lost_' + k] || []}
+                        name={'Bing-lost-' + k}
+                        small
+                      />
+                    </div>
+                    <Table
+                      classname="minitable"
+                      rows={bundle?.['lost_' + k] || d?.['lost_' + k]}
+                      cols={[{ key: i ? 'page' : 'query', w: '50%' }, 'prev_position', 'prev_clicks']}
+                      click={(r) => w.detail('row', r)}
+                    />
+                  </section>
+                ))}
+              </div>
+            </details>
+            <Lazy>
+              <BingCrawl source={source} />
+            </Lazy>
+          </div>
+        </Wait>
+      )}
+    </>
+  );
+}
+function ConnectionError({ label, message, retry }: { label: string; message: string; retry: () => void }) {
+  const tx = useText();
+  const w = useWork();
+  return (
+    <Empty icon={<Globe size={34} />} title={tx(label)} text={tx(message)}>
+      <div className="row">
+        <Btn onClick={retry}>{tx('重试')}</Btn>
+        {!w.user.reader && (
+          <Btn primary onClick={() => w.nav({ tab: 'settings_general' })}>
+            {tx('管理连接')}
+          </Btn>
+        )}
+      </div>
+    </Empty>
+  );
+}
+const severity: Obj = {
+  FATAL: '致命',
+  CRITICAL: '严重',
+  POSSIBLE_PROBLEM: '潜在问题',
+  RECOMMENDATION: '建议',
+};
+const diagnostics: Obj = {
+  BIG_FAVICON_ABSENT: '缺少 SVG 或 120×120 Favicon',
+  NOT_IN_SPRAV: '未登记到 Yandex Business',
+  NO_REGIONS: '未设置站点地区',
+  ROBOTS_TXT_ERROR: 'robots.txt 错误',
+  SITEMAP_ERROR: 'Sitemap 错误',
+  SSL_CERTIFICATE_ERROR: 'SSL 证书错误',
+  NO_FAVICON: '缺少网站图标',
+  NO_SITEMAP: '缺少 Sitemap',
+};
+
+const yandexSeries: Record<string, [string, string]> = {
+  IN_SEARCH: ['在搜页数', '#2563eb'],
+  LINKS_TOTAL_COUNT: ['外链总数', '#2563eb'],
+  APPEARED_IN_SEARCH: ['新收录', '#16a34a'],
+  REMOVED_FROM_SEARCH: ['被移除', '#ef4444'],
+  HTTP_2XX: ['2xx 正常', '#16a34a'],
+  HTTP_3XX: ['3xx 重定向', '#2563eb'],
+  HTTP_4XX: ['4xx 客户端错误', '#f59e0b'],
+  HTTP_5XX: ['5xx 服务器错误', '#ef4444'],
+  OTHER: ['其他', '#9ca3af'],
+};
+function YandexPlot({ rows, keys, links = false }: { rows: Obj[]; keys: string[]; links?: boolean }) {
+  const tx = useText(),
+    [hidden, setHidden] = useState<string[]>([]);
+  const custom = Object.fromEntries(
+    keys.map((k) => [k, { title: tx(yandexSeries[k][0]), color: yandexSeries[k][1] }]),
+  );
+  const available = keys.filter((k) => rows.some((r) => r[k] != null));
+  const shown = available.filter((k) => !hidden.includes(k));
+  const active = shown.length ? shown : available;
+  const legend = (k: string) => (
+    <>
+      <i style={{ background: custom[k].color }} />
+      {custom[k].title}
+    </>
+  );
+  return (
+    <div className={'yandex-plot' + (links ? ' link-history' : '')}>
+      {links && <div className="ya-legend">{legend(keys[0])}</div>}
+      {available.length ? (
+        <Chart
+          rows={rows}
+          keys={active}
+          custom={custom}
+          seriesLayout={links ? 'links' : 'events'}
+          height={224}
+          shared
+          compare={false}
+          shade={false}
+        />
+      ) : (
+        <div className="busy" style={{ height: 224 }}>
+          {tx('当前时段没有趋势数据')}
+        </div>
+      )}
+      {keys.length > 1 && (
+        <div className="ya-legend wrap centered">
+          {keys.map((k) => (
+            <button
+              key={k}
+              aria-pressed={active.includes(k)}
+              aria-disabled={!available.includes(k)}
+              onClick={() => {
+                if (!available.includes(k)) return;
+                if (!active.includes(k)) setHidden(hidden.filter((h) => h !== k));
+                else if (active.length > 1)
+                  setHidden(available.filter((h) => !active.includes(h) || h === k));
+              }}
+            >
+              {legend(k)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+export function Yandex() {
+  const tx = useText();
+  const w = useWork(),
+    [view, set] = useState('total'),
+    [event, kind] = useState('all'),
+    [term, filter] = useState(''),
+    [showAll, more] = useState(false),
+    [level, select] = useState('all'),
+    [host, choose] = useState('');
+  const site = { site_url: w.site, ...(host ? { yandex_site: host } : {}) };
+  const args = {
+    ...site,
+    days: Math.min(480, w.days),
+    ...(w.end ? { end_date: w.end } : {}),
+    include_daily: true,
+    limit: 100,
+  };
+  const index = useRead(grantId() ? 'get_yandex_indexing' : '@yandex-report', args);
+  const limited = (index.data?.events?.length || 0) < (index.data?.total_matching_samples || 0);
+  const eventPage = useRead(
+    grantId() ? 'get_yandex_indexing' : '@yandex-report',
+    { ...args, event },
+    limited && event !== 'all',
+  );
+  const selected = limited && event !== 'all' ? eventPage : index;
+  const diag = useRead('get_yandex_diagnostics', { ...site, include_absent: true });
+  const s = index.data,
+    d = diag.data;
+  const list: Obj[] = (d?.problems || []).filter(
+    (p: Obj) => (showAll || p.state === 'PRESENT') && (level === 'all' || p.severity === level),
+  );
+  const needle = term.toLowerCase().trim();
+  const filtered: Obj[] = (selected.data?.events || []).filter(
+    (r: Obj) =>
+      (event === 'all' || r.event === event) &&
+      [r.url, r.title, r.target_url, r.excluded_status, tx(exclusion(r))].some((t) =>
+        t?.toLowerCase().includes(needle),
+      ),
+  );
+  const exportRows = filtered.map((r) => ({
+    url: r.url,
+    title: r.title || '',
+    event: tx(r.event === 'APPEARED_IN_SEARCH' ? '新收录' : '被移除'),
+    reason: tx(exclusion(r)),
+    event_date: r.event_date,
+    last_access: r.last_access,
+    target_url: r.target_url || '',
+  }));
+  const downloadEvents = (
+    <Export
+      rows={exportRows}
+      columns={{
+        url: 'URL',
+        title: '标题',
+        event: '事件',
+        reason: '排除原因',
+        event_date: '发生日期',
+        last_access: '最近抓取',
+        target_url: '目标网址',
+      }}
+      name="Yandex-索引变动"
+      small
+    />
+  );
+  const keys =
+    view === 'total'
+      ? ['IN_SEARCH']
+      : view === 'events'
+        ? ['APPEARED_IN_SEARCH', 'REMOVED_FROM_SEARCH']
+        : ['HTTP_2XX', 'HTTP_3XX', 'HTTP_4XX', 'HTTP_5XX', 'OTHER'];
+  const data: Obj[] = s?.daily || [];
+  const problems = d?.problem_counts || {},
+    status = s?.events_totals || {};
+  return (
+    <>
+      <FilterBar basic />
+      <div className="stack yandex-report">
+        {index.error ? (
+          <ConnectionError message={index.error} label="Yandex Webmaster" retry={index.retry} />
+        ) : (
+          <Wait state={index} table>
+            {s?.yandex_sites?.length > 1 && (
+              <div className="row">
+                <Select options={s.yandex_sites} value={host || s.yandex_site} onChange={choose} />
+              </div>
+            )}
+            <section className="panel p20 stack yandex-panel">
+              <div className="between wrap gap8">
+                <h3>{tx('Yandex 索引趋势与抓取状态')}</h3>
+                <Seg
+                  small
+                  value={view}
+                  onChange={set}
+                  options={[
+                    ['total', '在搜总页数'],
+                    ['events', '新增 / 移除'],
+                    ['crawl', '抓取状态码'],
+                  ]}
+                />
+              </div>
+              <div className="panel yandex-totals">
+                <div>
+                  <small>{tx('在搜页面数')}</small>
+                  <span>
+                    {num(s?.in_search_total?.value ?? s?.summary?.searchable_pages_count)}{' '}
+                    <small>
+                      <Arrow n={s?.in_search_total?.change_pct} percent />
+                    </small>
+                  </span>
+                </div>
+                <div>
+                  <small>{tx('当前被排除页面')}</small>
+                  <span>{num(s?.summary?.excluded_pages_count)}</span>
+                </div>
+                <div>
+                  <small>{tx('所选区间新增 / 移除')}</small>
+                  <span>
+                    <b className="good">+{num(status.APPEARED_IN_SEARCH?.value)}</b> <small>/</small>{' '}
+                    <b className="bad">-{num(status.REMOVED_FROM_SEARCH?.value)}</b>
+                  </span>
+                </div>
+                <div>
+                  <small>{tx('诊断异常项')}</small>
+                  <span>
+                    {num(problems.total_present)}{' '}
+                    <small>
+                      {Object.keys(severity)
+                        .filter((k) => problems[k])
+                        .map((k) => tx(severity[k]) + ' ' + problems[k])
+                        .join(' · ')}
+                    </small>
+                  </span>
+                </div>
+              </div>
+              <YandexPlot key={view} rows={data} keys={keys} />
+            </section>
+          </Wait>
+        )}
+        <section className="panel p20 stack yandex-diagnosis">
+          <div className="between wrap gap8">
+            <h3>{tx('全站技术诊断')}</h3>
+            <div className="row wrap gap8">
+              <Seg
+                small
+                value={level}
+                options={[
+                  ['all', '全部'],
+                  ...Object.keys(severity)
+                    .filter((s) => problems[s] || showAll)
+                    .map((s) => [s, severity[s]] as [string, string]),
+                ]}
+                onChange={select}
+              />
+              <button
+                className="fine ya-all"
+                onClick={() => {
+                  more(!showAll);
+                  select('all');
+                }}
+              >
+                {showAll ? tx('只看异常') : tx('展开全部 ') + (d?.problems?.length || '') + tx(' 项检查')}
+              </button>
+            </div>
+          </div>
+          <Wait state={diag}>
+            <div className="diagnoses">
+              {list.map((p, i) => (
+                <button className="row wrap" key={p.code + i} onClick={() => w.detail('row', p)}>
+                  <span
+                    className={
+                      'pill ' +
+                      (p.state !== 'PRESENT' ? 'good' : p.severity === 'RECOMMENDATION' ? 'blue' : 'bad')
+                    }
+                  >
+                    {p.state === 'PRESENT' ? tx(severity[p.severity] || p.severity) : tx('正常')}
+                  </span>
+                  <b>{tx(diagnostics[p.code] || p.title || p.code)}</b>
+                  <code className="fine">{p.code}</code>
+                  <small className="right">{tx(dateZH(p.last_state_update))}</small>
+                </button>
+              ))}
+              {!list.length && <p className="fine">{tx('当前没有符合条件的诊断项。')}</p>}
+            </div>
+          </Wait>
+        </section>
+        <section className="panel platform-table">
+          <div className="headrow wrap">
+            <Seg
+              small
+              value={event}
+              options={[
+                ['all', '全部变动'],
+                ['APPEARED_IN_SEARCH', '新收录'],
+                ['REMOVED_FROM_SEARCH', '被移除'],
+              ]}
+              onChange={kind}
+            />
+
+            <small className="ya-limits">
+              {tx('Yandex 总计 ')}
+              {num(s?.total_events_reported)}
+              {s?.total_events_reported > s?.events?.length && (
+                <>
+                  {tx(' 条，这里只显示前 ')}
+                  {num(s?.events?.length)}
+                </>
+              )}
+              {tx(' 条')}
+            </small>
+            <div className="row right">
+              <Input value={term} onChange={filter} placeholder={tx('搜索 URL、标题或原因...')} />
+              {downloadEvents}
+            </div>
+          </div>
+          <Wait state={selected}>
+            <Table
+              key={JSON.stringify([host, w.site, w.days, w.end, event, needle])}
+              classname="yandex-events"
+              cap={50}
+              rows={filtered}
+              click={(r) => w.detail('row', r)}
+              sticky
+              cols={[
+                {
+                  key: 'url',
+                  label: '页面',
+                  w: '49.1%',
+                  render: (r) => (
+                    <div className="ya-page">
+                      <div className="clip sensitive" title={r.url}>
+                        {path(r.url)}
+                      </div>
+                      {(r.title || r.target_url) && (
+                        <div className="clip fine sensitive" dir="auto" title={r.title || r.target_url}>
+                          {r.title || r.target_url}
+                        </div>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  key: 'event',
+                  label: '事件',
+                  w: '10.63%',
+                  align: 'left',
+                  render: (r) =>
+                    r.event === 'APPEARED_IN_SEARCH' ? (
+                      <span className="pill good">{tx('新收录')}</span>
+                    ) : (
+                      <span className="pill bad">{tx('被移除')}</span>
+                    ),
+                },
+                {
+                  key: 'excluded_status',
+                  label: '排除原因',
+                  w: '11.45%',
+                  align: 'left',
+                  render: (r) => (
+                    <span className="ya-reason" title={tx(exclusion(r))}>
+                      {tx(exclusion(r))}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'event_date',
+                  label: '发生日期',
+                  w: '13.89%',
+                  render: (r) => <time>{r.event_date || '—'}</time>,
+                },
+                {
+                  key: 'last_access',
+                  label: '最近抓取',
+                  w: '14.93%',
+                  render: (r) => <time>{r.last_access || '—'}</time>,
+                },
+              ]}
+            />
+            <div className="ya-mobile-export">{downloadEvents}</div>
+            {selected.data?.events_imported > 0 && (
+              <div className="fine ya-provenance">
+                {tx('实时返回 ')}
+                {num(selected.data.events.length - selected.data.events_imported)}
+                {tx(' 条，另有 ')}
+                {num(selected.data.events_imported)}
+                {tx(' 条来自 ')}
+                {selected.data.events_as_of}
+                {tx(' 的历史列表。')}
+              </div>
+            )}
+          </Wait>
+        </section>
+        <Lazy>
+          <Links key={JSON.stringify(args)} args={args} />
+        </Lazy>
+      </div>
+    </>
+  );
+}
+function Links({ args }: { args: Obj }) {
+  const tx = useText(),
+    w = useWork(),
+    [mode, switchTo] = useState('links'),
+    [extra, show] = useState(false),
+    [search, set] = useState(''),
+    [source, focus] = useState('');
+  const res = useRead(
+    grantId() ? 'get_yandex_links' : '@yandex-report',
+    grantId() ? args : { ...args, kind: 'links' },
+  );
+  const d = res.data,
+    all: Obj[] = d?.links || [],
+    hosts = bySourceHost(all),
+    query = search.trim().toLowerCase();
+  const list = all.filter(
+    (row) =>
+      (!source || sourceHost(row.source) === source) &&
+      [row.source, row.destination].some((url) => url?.toLowerCase().includes(query)),
+  );
+  const grouped = mode === 'hosts',
+    entries = hosts.filter((row) => row.host.includes(query));
+  const link = (url: string) => (
+    <div className="sensitive ya-link-url" title={url}>
+      {url}
+    </div>
+  );
+  const downloadLinks = grouped ? (
+    <Export
+      name="Yandex-来源站点"
+      rows={entries}
+      columns={{ host: '来源站点', count: '链接数', discovered: '最近发现' }}
+    />
+  ) : (
+    <Export
+      name="Yandex-外链"
+      rows={list}
+      columns={{
+        source: '来源页面',
+        destination: '目标页面',
+        discovered: '发现日期',
+        last_access: '最近抓取',
+      }}
+    />
+  );
+  return (
+    <Wait state={res} table>
+      <section className="panel p20 stack ya-link-panel">
+        <h3>{tx('Yandex 知道的指向这个站的外链')}</h3>
+        <div className="panel yandex-totals">
+          <div>
+            <small>{tx('外链总数')}</small>
+            <span>
+              {num(d?.total_links)}{' '}
+              <small>
+                <Arrow n={d?.history_total?.change_pct} percent />
+              </small>
+            </span>
+          </div>
+          <div>
+            <small>{tx('来源站点')}</small>
+            <span>{num(hosts.length)}</span>
+          </div>
+        </div>
+        <YandexPlot rows={d?.daily || []} keys={['LINKS_TOTAL_COUNT']} links />
+      </section>
+      <section className="panel p20 ya-link-details">
+        <div className="row gap8 wrap ya-link-tools">
+          <Seg
+            options={[
+              ['links', '按链接'],
+              ['hosts', '按来源站点'],
+            ]}
+            value={mode}
+            onChange={(m) => {
+              switchTo(m);
+              focus('');
+              set('');
+            }}
+          />
+          <small>
+            {tx('共 ')}
+            {num(source || query ? (grouped ? entries.length : list.length) : all.length)}
+            {tx(' 条')}
+          </small>
+          {source && (
+            <button className="pill" onClick={() => focus('')}>
+              {source} ×
+            </button>
+          )}
+          <button
+            type="button"
+            className="iconbtn ya-more"
+            title={tx('更多选项')}
+            aria-label={tx('更多选项')}
+            aria-expanded={extra}
+            onClick={() => {
+              if (extra) set('');
+              show(!extra);
+            }}
+          >
+            <Ellipsis size={15} />
+          </button>
+          <div className="right">{downloadLinks}</div>
+        </div>
+        {extra && (
+          <div className="ya-link-footer">
+            <div className="ya-link-search">
+              <Input
+                value={search}
+                onChange={set}
+                placeholder={tx(grouped ? '搜索来源站点…' : '搜索来源或目标网址...')}
+              />
+            </div>
+            <div className="ya-mobile-export">{downloadLinks}</div>
+          </div>
+        )}
+        {grouped ? (
+          <Table
+            key="hosts"
+            classname="ya-hosts"
+            rows={entries}
+            defaultSort="count"
+            click={(row) => {
+              focus(row.host);
+              set('');
+              switchTo('links');
+            }}
+            cols={[
+              { key: 'host', label: '来源站点', w: '46.04%', render: (r) => link(r.host) },
+              { key: 'count', label: '链接数', w: '23.24%' },
+              { key: 'discovered', label: '最近发现' },
+            ]}
+          />
+        ) : (
+          <Table
+            key={source + '-' + search}
+            classname="ya-links"
+            defaultSort="discovered"
+            rows={list}
+            cols={[
+              { key: 'source', label: '来源网址', w: '51.06%', render: (r) => link(r.source) },
+              {
+                key: 'destination',
+                label: '指向的页面',
+                w: '23.44%',
+                render: (r) => link(path(r.destination)),
+              },
+              { key: 'discovered', label: '发现日期', w: '13.58%' },
+              { key: 'last_access', label: '最后抓取' },
+            ]}
+            click={(r) => w.detail('row', r)}
+          />
+        )}
+      </section>
+    </Wait>
+  );
+}

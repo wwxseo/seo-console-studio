@@ -1,0 +1,118 @@
+# REST API 和 MCP
+
+工作台提供 32 个工具。网页的「MCP 工具」页面、REST 和 MCP 使用同一份 [参数定义](../lib/seo/schema.json)。这里用本机正式部署的默认地址举例。远程部署时请替换为自己的 HTTPS 域名。
+
+## 先验证访问
+
+1. 使用管理员账号登录，进入「设置 → API」，创建一枚短期只读 Key。完整值只在创建时返回一次。
+2. 把这枚密钥放到当前终端的 `STUDIO_API_KEY` 环境变量。不要把密钥写入 URL、仓库或截图。
+3. 运行站点列表，复制返回的 `site_url` 作为下一条请求的属性名。
+
+```bash
+BASE=http://127.0.0.1:3470
+curl --fail-with-body -sS -X POST "$BASE/api/v1/tools/list_sites" \
+  -H "Authorization: Bearer $STUDIO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+新安装如果返回空列表，先在数据中心登记属性。使用下列接口查看机器可读的参数、枚举、必填字段和默认值。
+
+| 请求 | 返回 |
+| --- | --- |
+| `GET /api/v1/tools` | 工具清单和参数 Schema |
+| `GET /api/v1/openapi.json` | OpenAPI 文档 |
+| `GET /api/v1/llms.txt` | 面向客户端的快速说明 |
+| `POST /api/v1/tools/{tool_name}` | 当前工具结果，需要 REST 专用 Bearer 令牌 |
+| `POST /mcp` | JSON-RPC 请求。调用工具时使用 MCP 专用 Bearer 令牌 |
+| `GET /healthz` | 服务进程健康检查 |
+
+## 读取每日数据
+
+```bash
+curl --fail-with-body -sS -X POST "$BASE/api/v1/tools/query_gsc" \
+  -H "Authorization: Bearer $STUDIO_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"site_url":"https://example.com/","days":28,"dimensions":["date"],"search_type":"web","row_limit":100}'
+```
+
+`days` 表示连续天数。如果要复现一份历史分析，建议传 `start_date` 和 `end_date`，并去掉 `days`。日期为 `YYYY-MM-DD`，包括首尾。属性、渠道、维度、日期范围决定命中的历史窗口。查询词与页面同时出现时需要相应组合明细。
+
+```json
+{
+  "site_url": "https://example.com/",
+  "start_date": "2026-02-01",
+  "end_date": "2026-02-28",
+  "dimensions": ["query", "page"],
+  "dimension_filter_groups": [
+    {"groupType": "and", "filters": [{"dimension": "page", "operator": "contains", "expression": "/guides/"}]}
+  ],
+  "row_limit": 1000,
+  "start_row": 0
+}
+```
+
+- 分页时把 `start_row` 增加本页实际行数。遇到 `has_more=false` 或空页时结束。若 `truncated=true`，说明源数据或已保存的窗口可能不完整。
+- `ctr` 的单位为百分比。按多个日期汇总时，使用总点击数除以总展示数计算。平均排名按有排名记录的展示量加权。
+- 本地历史按最终数据和默认聚合方式保存。需要其他聚合方式、最新未确定数据或新维度时，请先直连对应平台。
+- 读到 `partial_failure`、`unavailable_sites` 或缺失日期时保留提示。不要在报表里把缺失值填成零。
+
+## 工具目录
+
+| 工具 | 用途 |
+| --- | --- |
+| `get_dashboard` | 汇总单站搜索表现，对比相邻等长时段，列出查询词、页面、国家和设备的变化。 |
+| `get_decay_map` | 按自然月查看页面点击变化，列出符合衰退条件的页面。月份缺失时保留缺口。 |
+| `get_query_changes` | 对照前后两个时段的查询词，按点击增减定位流量来源。 |
+| `list_sites` | 列出当前账号的属性标识。调用其他工具时原样传入返回的 `site_url`。 |
+| `get_portfolio_summary` | 按指定站点或标签汇总搜索指标，可按点击量或变化排序。 |
+| `get_portfolio_rank_tracking` | 集中查看多个站点的追踪词及其排名变化。 |
+| `get_portfolio_notes` | 跨站读取笔记和到期提醒，可选读取前后指标。 |
+| `get_portfolio_decay_overview` | 逐站查找流量衰退页面，按站点和页面数限制返回规模。 |
+| `get_site_sparkline` | 读取单个站点的逐日搜索表现，适用于站点列表中的小型趋势图。 |
+| `get_core_update_impact` | 比较指定 Google 更新前后的等长时间窗，排除更新执行期间。结果用于观察时间关联。 |
+| `get_query_counting` | 按排名区间统计有搜索表现的查询词或页面数量，受可用明细范围限制。 |
+| `get_international_seo` | 按语言路径聚合页面，查看国际站点的搜索表现。 |
+| `get_cannibalization` | 找出同一查询词下多个 URL 同时获得展示的情形，供进一步判断搜索意图。 |
+| `get_page_detail` | 读取某一页面的趋势及相关搜索词，使用完整页面 URL。 |
+| `get_query_detail` | 查看指定搜索词的点击、展示、排名及对应页面。 |
+| `get_striking_distance` | 按排名区间和最小展示数筛选有优化空间的查询词。 |
+| `get_rank_tracking` | 查看已加入追踪列表的关键词、历史排名和变化状态。 |
+| `get_migration_compare` | 按迁移日期对照旧属性和新属性，按页面或搜索词找出表现变化。 |
+| `get_new_pages` | 找出在当前时段有搜索记录、上期未出现的页面。这一日期不代表发布日期。 |
+| `get_segment_trends` | 按已有的查询词或页面分组计算指标，支持逐日对照。 |
+| `get_notes` | 读取站点变更笔记。独立模式可用已采集的日数据比较变更前后，排除变更当天。 |
+| `inspect_urls` | 调用已授权的 Google 索引检查接口读取 URL 状态。会消耗额度，工作台令牌须有写入权限。 |
+| `get_bing_search` | 查看 Bing 的搜索表现和可用的查询词、页面明细。仅有日记录时返回趋势。 |
+| `get_bing_crawl` | 查看 Bing 抓取统计、错误和站点地图。 |
+| `get_yandex_links` | 查看 Yandex 记录的外部链接和历史变化。 |
+| `get_yandex_indexing` | 查看 Yandex 的索引变化，支持筛选进入或退出搜索的事件。 |
+| `get_yandex_diagnostics` | 读取 Yandex 网站诊断，按问题级别过滤。 |
+| `create_note` | 在选定站点创建一条变更笔记，可限定页面并设置回看日期。写入前确认站点、标题和可见范围。 |
+| `add_rank_tracking_keywords` | 把关键词加入指定站点的追踪列表，已有关键词会跳过。 |
+| `get_topic_clusters` | 按自定义规则汇总主题及未归类查询词。 |
+| `save_topic_clusters` | 新建或更新主题规则，也可按名称删除主题。写入前确认变更和删除范围。 |
+| `query_gsc` | 按指定维度、过滤条件和日期读取搜索数据。未直连时使用匹配的历史窗口。CTR 使用百分比。 |
+
+## 授权与写入
+
+- 只读密钥可以调用 28 个不消耗 URL 检查配额的读工具。`inspect_urls` 虽然只读取状态，也需要读写密钥，因为会占用检查额度。该方法不会提交收录请求。
+- `create_note`、`add_rank_tracking_keywords`、`save_topic_clusters` 会改变数据。调用前确认账号、站点和作用范围。使用兼容数据源时也要确认是否会写回旧账号。
+- 写入请求建议为每次操作生成唯一的 `Idempotency-Key`。支持 12 至 100 位字母、数字、下划线、点和连字符。网络中断时保留原编号，先查询操作结果。重复编号可能返回 409。
+- 单个应用单独签发令牌，选择合适的过期时间。发现泄露时在工作台撤销对应密钥。
+- 常见响应包括 400 参数错误、401 登录或密钥无效、403 权限不足、409 重复写入或历史覆盖不足、413 数据量过大、429 额度限制。先核实返回信息，再决定是否重试。
+
+## MCP 客户端
+
+进入「设置 → MCP 服务」创建 MCP 应用密钥，保存为 `SEO_MCP_KEY`。使用支持 HTTP POST、JSON-RPC 与自定义 Bearer 请求头的客户端。REST 密钥在这里不能使用。
+
+```bash
+curl --fail-with-body -sS -X POST "$BASE/mcp" \
+  -H "Authorization: Bearer $SEO_MCP_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sites","arguments":{}}}'
+```
+
+服务支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`、`prompts/list` 和 `prompts/get`。工具运行结果可从 `result.content` 读取。还要检查 JSON-RPC 的 `error` 和 `result.isError`。发现工具清单不代表已有读取个人数据的权限。
+
+远程托管的客户端无法访问用户电脑的 `127.0.0.1`。需要远程连接时，请先按[部署文档](DEPLOY.md)配置自己的 HTTPS 服务。

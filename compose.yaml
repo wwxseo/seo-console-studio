@@ -1,0 +1,26 @@
+services:
+  studio:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3470"
+      DATA_DIR: /app/data
+    ports:
+      - "127.0.0.1:3470:3470"
+    volumes:
+      - studio-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  studio-data: {}

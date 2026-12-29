@@ -1,0 +1,88 @@
+import type { Obj } from './data';
+
+export function monthPath(url: string): string {
+  let name: string;
+  try {
+    name = new URL(url, 'https://monthly.invalid').pathname;
+  } catch {
+    name = url.split(/[?#]/)[0];
+  }
+  try {
+    return decodeURI(name) || '/';
+  } catch {
+    return name || '/';
+  }
+}
+
+export const monthIdentity = (url: string) => monthPath(url).replace(/\/+$/, '') || '/';
+
+// Insert URLs in calendar order. Request completion order must not affect
+// the relative order of rows with the same period total.
+export function collectMonths(months: string[], responses: (Obj[] | null)[]) {
+  const entries = new Map<string, Obj>();
+  for (const [i, batch] of responses.entries()) {
+    if (!batch) continue;
+    const month = months[i];
+    for (const item of batch) {
+      if (!item.page || !month) continue;
+      const row = entries.get(item.page) ?? { page: item.page };
+      row[month] = { clicks: item.clicks, impressions: item.impressions };
+      entries.set(item.page, row);
+    }
+  }
+  return [...entries.values()];
+}
+
+export function buildMonthRows(
+  entries: Obj[],
+  months: string[],
+  missing: string[],
+  field: string,
+  allowed: Set<string> | null,
+  excludeLanguages: boolean,
+) {
+  const result: Obj[] = [];
+  const absent = new Set(missing);
+  for (const entry of entries) {
+    const path = monthPath(entry.page);
+    if (allowed && !allowed.has(monthIdentity(entry.page))) continue;
+    if (excludeLanguages && /^\/[a-z]{2}(?:-[a-z]{2,4})?(?:\/|$)/i.test(path)) continue;
+    const row: Obj = { page: entry.page, total: 0 };
+    let seen = false;
+    for (const m of months) {
+      if (entry[m]) seen = true;
+      row[m] = !seen || absent.has(m) ? null : entry[m]?.[field] || 0;
+      row.total += row[m] ?? 0;
+    }
+    result.push(row);
+  }
+  return result;
+}
+
+// The six shades are based on a page's own mean over non-zero months.
+export function heatLevel(value: number, total: number, positiveMonths: number) {
+  if (!(value > 0) || !(total > 0) || !(positiveMonths > 0)) return 0;
+  const scaled = value * positiveMonths * 10;
+  return scaled < total * 4
+    ? 1
+    : scaled < total * 7
+      ? 2
+      : scaled < total * 10
+        ? 3
+        : scaled < total * 13
+          ? 4
+          : scaled < total * 20
+            ? 5
+            : 6;
+}
+
+export function monthSpans(months: string[]) {
+  const years: { year: string; span: number }[] = [];
+  for (const month of months) {
+    const year = month.slice(0, 4);
+    const last = years.at(-1);
+    if (last?.year === year) last.span++;
+    else years.push({ year, span: 1 });
+  }
+  return years;
+}
