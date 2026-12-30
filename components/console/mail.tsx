@@ -1,4 +1,5 @@
 'use client';
+import { mailParts } from '../../lib/seo/mail-parts';
 import React, { useEffect, useState } from 'react';
 import { Mail, Send, SlidersHorizontal, Download, Eye, Server, Check } from 'lucide-react';
 import { useRead, usePref, request, errorText, useAsync, domain, num, download, type Obj } from './data';
@@ -126,9 +127,6 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
     if (!preview) return;
     const utf8 = (text: string) =>
       btoa(Array.from(new TextEncoder().encode(text), (u) => String.fromCharCode(u)).join(''));
-    const encoded = utf8(preview.text)
-      .match(/.{1,72}/g)
-      ?.join('\r\n');
     download(
       'SEO-' + selected + '.eml',
       [
@@ -136,11 +134,7 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
         'Subject: =?UTF-8?B?' + utf8(preview.subject) + '?=',
         'X-Unsent: 1',
         'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: base64',
-        '',
-        encoded,
-        '',
+        mailParts(preview.text, preview.html),
       ].join('\r\n'),
       'message/rfc822',
     );
@@ -493,7 +487,16 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
               </strong>
               <Copy value={preview.text} />
             </div>
-            <pre className="api-data mail-preview">{preview.text}</pre>
+            {preview.html ? (
+              <iframe
+                title={preview.subject}
+                sandbox=""
+                srcDoc={preview.html}
+                style={{ width: '100%', height: '55vh', border: 0 }}
+              />
+            ) : (
+              <pre className="api-data mail-preview">{preview.text}</pre>
+            )}
             {error}
           </div>
         </Modal>

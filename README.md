@@ -345,6 +345,12 @@ docs/                 部署、接口和演示截图
 
 项目代码按 [MIT License](LICENSE) 发布。随项目分发的 Inter、IBM Plex Mono、Instrument Serif 字体遵循各自的 [SIL Open Font License](public/fonts)。第三方服务、名称和商标归各自所有。本项目是独立实现的社区工具。
 
+### 邮件样式与授权期限
+
+每日异常提醒和周报支持 HTML 与纯文本。点击、展示按相对变化显示，基数为零时显示新增数量。平均排名按位数显示，绿色向上表示排名改善。邮件预览和 EML 下载沿用同一版式。
+
+服务端每次发送前使用刷新令牌换取短期访问令牌。外部应用在测试状态下申请 Gmail 发送权限时，刷新令牌通常只有 7 天有效期。正式版仍可能因撤销授权、修改密码、长期不用等原因失效。详情见 [Google OAuth 授权说明](https://developers.google.com/identity/protocols/oauth2#expiration)。切换到正式版后如旧授权失效，请重新生成授权文件并逐站确认。
+
 ### 使用 Gmail API 发送 SEO 提醒
 
 1. 在自己的 Google Cloud 项目启用 Gmail API，配置 OAuth 同意屏幕，创建桌面应用客户端。若应用仍处于测试阶段，添加发信账号为测试用户。下载客户端 JSON 到仓库以外的个人目录。测试阶段授权可能短期失效，长期使用前请核对项目发布状态。

@@ -1,3 +1,4 @@
+import { mailParts } from './mail-parts';
 import { Issue } from './provider';
 import { toBase64 } from './seal';
 import { emailAddress } from './access';
@@ -40,7 +41,7 @@ function encode(s: string) {
   const v = toBase64(utf8.encode(s)).replaceAll('-', '+').replaceAll('_', '/');
   return v.padEnd(Math.ceil(v.length / 4) * 4, '=');
 }
-export function mime(from: string, to: string, subject: string, text: string, id: string) {
+export function mime(from: string, to: string, subject: string, text: string, id: string, html?: string) {
   const chunks = subject.replace(/[\r\n]/g, ' ').match(/.{1,11}/gu) || [''];
   const headers = [
     'From: ' + emailAddress(from),
@@ -49,12 +50,7 @@ export function mime(from: string, to: string, subject: string, text: string, id
     'Message-ID: <' + id + '@' + from.split('@')[1] + '>',
     'Subject: ' + chunks.map((s) => '=?UTF-8?B?' + encode(s) + '?=').join('\r\n '),
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=utf-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    encode(text)
-      .match(/.{1,76}/g)
-      ?.join('\r\n') || '',
+    mailParts(text, html),
   ];
   return toBase64(utf8.encode(headers.join('\r\n')));
 }
@@ -65,8 +61,9 @@ export async function sendGmail(
   subject: string,
   text: string,
   id: string,
+  html?: string,
 ) {
-  const raw = mime(from, to, subject, text, id);
+  const raw = mime(from, to, subject, text, id, html);
   const token = await refreshGmail(grant);
   try {
     const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

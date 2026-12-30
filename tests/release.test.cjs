@@ -179,3 +179,41 @@ test('Gmail sends UTF-8 only after scoped refresh and rejects read access', asyn
   await assert.rejects(send);
   assert.equal(calls, 3);
 });
+
+test('email HTML is escaped, rank-aware and available with plain fallback', () => {
+  const { layout } = require('../lib/seo/mail-layout.ts');
+  const { mime } = require('../lib/seo/gmail.ts');
+  const row = {
+    name: '<img src=x>',
+    clicks: 10,
+    prev_clicks: 0,
+    position: 5,
+    prev_position: 8,
+    impressions: 80,
+    prev_impressions: 100,
+  };
+  const html = layout(
+    'example.org',
+    'alert',
+    { current: {}, previous: {} },
+    row,
+    [{ label: '关键词', rows: [{ row, trigger: ['展示'] }] }],
+    true,
+  );
+  assert.ok(
+    html.includes('↑ 3 位') &&
+      html.includes('↓ 20%') &&
+      html.includes('触发 · 展示') &&
+      !html.includes('<img'),
+  );
+  const msg = Buffer.from(
+    mime('a@example.org', 'b@example.org', '中文', '备用', 'abc', html),
+    'base64url',
+  ).toString();
+  assert.match(msg, /multipart\/alternative/);
+  assert.ok(msg.indexOf('text/plain') < msg.indexOf('text/html'));
+  assert.equal(
+    Buffer.from(msg.split('text/html')[1].split('\r\n\r\n')[1].split('\r\n--')[0], 'base64').toString(),
+    html,
+  );
+});

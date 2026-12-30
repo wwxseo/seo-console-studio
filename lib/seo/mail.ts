@@ -1,3 +1,4 @@
+import { layout, type MailGroup } from './mail-layout';
 import { parseGmail, refreshGmail, sendGmail } from './gmail';
 import { Issue, runTool } from './provider';
 import { read, put, textArg, siteArg, type Item, dateAt, once } from './store';
@@ -133,6 +134,7 @@ export async function mailReport(
     pages: pg?.rows || [],
     topics: tp?.clusters || [],
   };
+  const groups: MailGroup[] = [];
   const sections: string[] = [];
   let matched = 0;
   for (const name of Object.keys(available)) {
@@ -143,6 +145,7 @@ export async function mailReport(
       .sort(
         (a, b) => Math.abs(b.row.clicks - b.row.prev_clicks) - Math.abs(a.row.clicks - a.row.prev_clicks),
       );
+    groups.push({ label: labels[name], rows });
     matched += rows.length;
     sections.push(
       labels[name] +
@@ -169,7 +172,14 @@ export async function mailReport(
     ...(anyPartial ? ['部分明细受接口返回数量限制，以上仅包含已读取的记录。'] : []),
     '数据来源 Google Search Console · Search Console Studio',
   ].join('\n\n');
-  return { subject, text, matched, kind, partial: !!anyPartial };
+  return {
+    subject,
+    text,
+    html: layout(strip(site), kind, period, totals, groups, !!anyPartial),
+    matched,
+    kind,
+    partial: !!anyPartial,
+  };
 }
 async function deliver(
   from: string,
@@ -178,7 +188,8 @@ async function deliver(
   report: Item,
   id: string,
 ) {
-  if (typeof token !== 'string') return sendGmail(token, from, to, report.subject, report.text, id);
+  if (typeof token !== 'string')
+    return sendGmail(token, from, to, report.subject, report.text, id, report.html);
   let res: Response;
   try {
     res = await fetch('https://api.resend.com/emails', {
@@ -190,7 +201,7 @@ async function deliver(
         'content-type': 'application/json',
         'Idempotency-Key': id,
       },
-      body: JSON.stringify({ from, to: [to], subject: report.subject, text: report.text }),
+      body: JSON.stringify({ from, to: [to], subject: report.subject, text: report.text, html: report.html }),
     });
   } catch {
     throw new Issue(502, '连接邮件服务中断，请核对服务商记录，避免重复发送。');
