@@ -1,6 +1,6 @@
 {
   "name": "seo-console-studio",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "自托管的多站点搜索分析工作台。Google Search Console、Bing、Yandex、SQLite、REST 和 MCP。",
   "private": true,
   "license": "MIT",

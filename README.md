@@ -98,6 +98,7 @@ npm start
 | [Bing Webmaster Tools](https://learn.microsoft.com/en-us/bingwebmaster/getting-access) | 拥有已验证站点权限的 API Key | 搜索表现、页面和关键词、抓取、问题及站点地图 |
 | [Yandex Webmaster](https://yandex.com/dev/webmaster/doc/en/concepts/getting-started) | 已验证站点的 OAuth 读取令牌 | [搜索表现](https://yandex.com/dev/webmaster/doc/en/reference/host-search-queries-history-all)、索引事件、外部链接和诊断 |
 | Cloudflare、Google Merchant Center | 分别配置有权读取对应区域或商家账号的凭据 | 可用的爬虫访问统计和商品报表，取决于账户功能 |
+| Gmail API | 自备桌面 OAuth 客户端和发信授权 | 每日异常提醒及每周报告 |
 | Resend | 邮件 API Key 和已验证发件人 | 按已配置的条件发送提醒。默认不发送邮件 |
 
 ### Google 服务账号
@@ -192,7 +193,7 @@ npm run refresh -- --account "示范项目"
 - `--retry` 重试允许重试的失败项，并继续处理未完成项。遇到 HTTP 429 时该平台暂停一小时。授权错误请先到数据中心核对连接。
 - 日期按北京时间划分。默认统计到前天，重复采集近期数据以接收迟到的报表和修订。已存日期会按站点和数据集更新，窗口重叠时不能把行数直接相加。
 - 命令只执行一轮。v1.2.0 正式服务默认在北京时间 09:00 起检查主账号，当天晚些启动也会补跑。每 5 分钟检查到期的邮件和未完成的任务。Demo 不启动后台任务。若已有外部调度，请在 .env 中设置 `STUDIO_BACKGROUND=0` 并重启。关闭浏览器不影响服务器，部署机器关机则暂停。需要全天运行时请部署在持续在线的服务器。
-- Google 每日采集网页搜索，其他搜索类型可单独采集。独立子账号沿用手动或命令行采集。邮件需先配置 Resend、验证发件地址，在每个站点确认收件人、每日波动提醒与周一报告。同站同类每天最多尝试一次，发送失败请检查设置中的错误提示。
+- Google 每日采集网页搜索，其他搜索类型可单独采集。独立子账号沿用手动或命令行采集。邮件需先配置 Gmail API 或 Resend，在每个站点确认收件人、每日波动提醒与周一报告。同站同类每天最多尝试一次，发送失败请检查设置中的错误提示。
 
 ### A/B 分析与浏览器扩展
 
@@ -343,3 +344,16 @@ docs/                 部署、接口和演示截图
 ## 许可
 
 项目代码按 [MIT License](LICENSE) 发布。随项目分发的 Inter、IBM Plex Mono、Instrument Serif 字体遵循各自的 [SIL Open Font License](public/fonts)。第三方服务、名称和商标归各自所有。本项目是独立实现的社区工具。
+
+### 使用 Gmail API 发送 SEO 提醒
+
+1. 在自己的 Google Cloud 项目启用 Gmail API，配置 OAuth 同意屏幕，创建桌面应用客户端。若应用仍处于测试阶段，添加发信账号为测试用户。下载客户端 JSON 到仓库以外的个人目录。测试阶段授权可能短期失效，长期使用前请核对项目发布状态。
+2. 在有浏览器的电脑上用 Node.js 运行下面的命令。请换成实际文件路径。macOS 自动打开浏览器，其他平台请在同一台机器打开终端显示的链接。选择发件账号，授予 [gmail.send](https://developers.google.com/workspace/gmail/api/auth/scopes) 权限。助手仅监听本机临时端口，20 分钟后超时，拒绝覆盖已有文件。
+
+```sh
+node scripts/gmail-authorize.mjs "$HOME/client_secret.json" "$HOME/gmail-grant.json"
+```
+
+3. 用 HTTPS 或本机回环地址登录自己的工作台。在设置的发件服务中选 Gmail API，填授权账号邮箱，导入生成的 gmail-grant.json 并保存。文件包含长期凭证，成功后从电脑删除或加密保管。不要提交到 Git、公开目录或问题反馈。
+4. 逐站核对收件地址、监测对象与阈值，预览报告再试发，确认收到后开启每日异常提醒及每周报告。每天检查已追踪关键词、页面组与主题组，无异常时不发提醒。每周一独立发送周报。后台运行条件见每日采集说明。
+5. 全账号共用一项发件配置。也可以选择 Resend，填写已验证域名的邮箱和发送密钥。更换后需要逐站重新确认。断开会删除本服务保存的发件配置，如需撤销 Google 授权请到 Google 账号管理第三方访问权限，留意同一项目下的其他授权。

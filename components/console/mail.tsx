@@ -38,6 +38,7 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
     [err, fail] = useState(''),
     [busy, wait] = useState(false);
   const [from, sender] = useState(initial.from || ''),
+    [provider, choose] = useState(initial.provider || 'gmail'),
     [token, enter] = useState(''),
     [ack, agree] = useState(false),
     [preview, show] = useState<Obj | null>(null),
@@ -94,6 +95,7 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
         set(r);
         edit(r);
         sender(r.from);
+        choose(r.provider);
         enter('');
         make('');
         tell(tx('已保存'));
@@ -231,6 +233,7 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
           </small>
           <button className="blue fine" onClick={() => make('server')}>
             {tx('发件服务')}
+            {d.configured ? (d.provider === 'gmail' ? ' · Gmail API' : ' · Resend') : ''}
           </button>
         </div>
         {d.configured && authorize && caution}
@@ -369,7 +372,7 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
               <Btn
                 primary
                 disabled={busy || !token || !from}
-                onClick={() => send('configure', { from, token })}
+                onClick={() => send('configure', { from, token, provider })}
               >
                 {tx('保存')}
               </Btn>
@@ -377,10 +380,28 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
           }
         >
           <div className="stack">
+            <label className="field">
+              {tx('发件服务')}
+              <select
+                className="textctl"
+                value={provider}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  enter('');
+                }}
+              >
+                <option value="gmail">Gmail API</option>
+                <option value="resend">Resend</option>
+              </select>
+            </label>
             <p className="fine">
-              {tx(
-                '当前账号的所有站点共用这一项发件配置。请使用 Resend 已验证域名下的邮箱和仅发送邮件权限的密钥。保存后须另行确认各站点的收件人和开关。',
-              )}
+              {provider === 'gmail'
+                ? tx(
+                    '使用 gmail-authorize.mjs 获取仅发信授权，填写同一 Google 账号。账号内各站点共用发件服务，更换后须逐站确认。',
+                  )
+                : tx(
+                    '当前账号的所有站点共用这一项发件配置。请使用 Resend 已验证域名下的邮箱和仅发送邮件权限的密钥。保存后须另行确认各站点的收件人和开关。',
+                  )}
             </p>
             <label className="field">
               {tx('发件邮箱')}
@@ -393,17 +414,49 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
                 onChange={(e) => sender(e.target.value)}
               />
             </label>
-            <label className="field">
-              Resend API Key
-              <input
-                type="password"
-                autoComplete="new-password"
-                className="textctl"
-                value={token}
-                placeholder="re_…"
-                onChange={(e) => enter(e.target.value)}
-              />
-            </label>
+            {provider === 'gmail' ? (
+              <label className="field">
+                {tx('导入 Gmail 发信授权文件')}
+                <input
+                  type="file"
+                  accept=".json"
+                  onChange={async (e) => {
+                    const input = e.currentTarget,
+                      file = input.files?.[0];
+                    enter('');
+                    if (!file) return;
+                    try {
+                      if (file.size > 8192) throw Error();
+                      const { client_id, client_secret, refresh_token } = JSON.parse(await file.text());
+                      if (
+                        !client_id ||
+                        !client_secret ||
+                        !refresh_token ||
+                        input.files?.[0] !== file ||
+                        !input.isConnected
+                      )
+                        throw Error();
+                      enter(JSON.stringify({ client_id, client_secret, refresh_token }));
+                      fail('');
+                    } catch {
+                      fail(tx('请导入 Gmail 发信授权文件。'));
+                    }
+                  }}
+                />
+              </label>
+            ) : (
+              <label className="field">
+                Resend API Key
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  className="textctl"
+                  value={token}
+                  placeholder="re_…"
+                  onChange={(e) => enter(e.target.value)}
+                />
+              </label>
+            )}
             {error}
           </div>
         </Modal>

@@ -18,6 +18,8 @@ export function officialEndpoint(u: URL) {
   if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return false;
   const p = u.pathname;
   switch (u.hostname) {
+    case 'gmail.googleapis.com':
+      return p === '/gmail/v1/users/me/messages/send';
     case 'oauth2.googleapis.com':
       return p === '/token';
     case 'www.googleapis.com':

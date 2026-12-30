@@ -36,3 +36,6 @@ backups/
 *.tar.gz
 *.sqlitedb
 *.pfx
+
+*grant*.json
+client_secret*.json

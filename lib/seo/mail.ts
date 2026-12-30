@@ -1,3 +1,4 @@
+import { parseGmail, refreshGmail, sendGmail } from './gmail';
 import { Issue, runTool } from './provider';
 import { read, put, textArg, siteArg, type Item, dateAt, once } from './store';
 import { decrypt, encrypt } from './accounts';
@@ -170,7 +171,14 @@ export async function mailReport(
   ].join('\n\n');
   return { subject, text, matched, kind, partial: !!anyPartial };
 }
-async function deliver(from: string, token: string, to: string, report: Item, id: string) {
+async function deliver(
+  from: string,
+  token: string | ReturnType<typeof parseGmail>,
+  to: string,
+  report: Item,
+  id: string,
+) {
+  if (typeof token !== 'string') return sendGmail(token, from, to, report.subject, report.text, id);
   let res: Response;
   try {
     res = await fetch('https://api.resend.com/emails', {
@@ -206,6 +214,7 @@ export async function mailControl(env: Cloudflare.Env, user: Actor, b: Item) {
     updated: s.updated,
     from: sender.value.from || '',
     configured: !!sender.value.sealed,
+    provider: sender.value.provider || (sender.value.sealed ? 'resend' : 'gmail'),
     senderVersionActive: s.value.senderVersion,
     senderVersion: sender.updated,
   });
@@ -214,10 +223,18 @@ export async function mailControl(env: Cloudflare.Env, user: Actor, b: Item) {
     if (b.confirmed !== true || b.senderVersion !== sender.updated)
       throw new Issue(409, '请重新加载发件设置。');
     if (b.action === 'configure') {
-      const from = emailAddress(b.from),
-        token = textArg(b.token, 500);
-      if (!/^re_[\w.-]{12,}$/.test(token)) throw new Issue(400, '请检查 Resend API Key。');
-      sender.value = { from, sealed: await encrypt(env, id, server, token) };
+      if (b.provider === 'gmail') {
+        const from = emailAddress(b.from),
+          grant = parseGmail(textArg(b.token, 8192));
+        await refreshGmail(grant);
+        sender.value = { from, provider: 'gmail', sealed: await encrypt(env, id, server, grant) };
+      } else {
+        if (b.provider !== undefined && b.provider !== 'resend') throw new Issue(400, '请选择发件服务。');
+        const from = emailAddress(b.from),
+          token = textArg(b.token, 500);
+        if (!/^re_[\w.-]{12,}$/.test(token)) throw new Issue(400, '请检查 Resend API Key。');
+        sender.value = { from, sealed: await encrypt(env, id, server, token) };
+      }
     } else sender.value = {};
     sender.updated = await put(env, id, server, sender.value, sender.updated);
     return current();
@@ -269,7 +286,10 @@ export async function mailControl(env: Cloudflare.Env, user: Actor, b: Item) {
       sender.value.from,
       token,
       p.to,
-      { ...p.report, subject: '[测试] ' + p.report.subject },
+      {
+        ...p.report,
+        subject: (typeof token === 'string' ? '[测试] ' : '[Gmail API 测试] ') + p.report.subject,
+      },
       p.nonce,
     );
   }

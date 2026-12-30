@@ -129,3 +129,53 @@ test('popup only queries the matching workspace and strips private URL component
   });
   assert.match(elements.strong.textContent, /20.00%/);
 });
+test('Gmail sends UTF-8 only after scoped refresh and rejects read access', async (t) => {
+  const { parseGmail, sendGmail } = require('../lib/seo/gmail.ts');
+  const g = parseGmail(
+    JSON.stringify({
+      client_id: 'test.apps.googleusercontent.com',
+      client_secret: 'mock',
+      refresh_token: 'fake',
+      access_token: 'discard',
+    }),
+  );
+  assert.equal(g.access_token, undefined);
+  assert.throws(() => parseGmail('{}'));
+  let calls = 0,
+    broad = false;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls++;
+    assert.equal(init.redirect, 'error');
+    if (url === 'https://oauth2.googleapis.com/token') {
+      assert.equal(new URLSearchParams(init.body).get('grant_type'), 'refresh_token');
+      return Response.json({
+        scope: 'https://www.googleapis.com/auth/gmail.send' + (broad ? ' extra' : ''),
+        expires_in: 3600,
+        access_token: 'mock',
+      });
+    }
+    assert.equal(url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+    assert.equal(init.headers.Authorization, 'Bearer mock');
+    const s = Buffer.from(JSON.parse(init.body).raw, 'base64url').toString();
+    assert.match(s, /To: receiver@example.org/);
+    assert.equal(Buffer.from(s.split('\r\n\r\n')[1], 'base64').toString(), '测试正文');
+    assert.equal(
+      [...s.matchAll(/UTF-8\?B\?([^?]+)\?=/g)].map((x) => Buffer.from(x[1], 'base64').toString()).join(''),
+      '测试每周报告 关键词排名变化',
+    );
+    return Response.json({ id: 'ok' });
+  });
+  const send = () =>
+    sendGmail(
+      g,
+      'sender@example.org',
+      'receiver@example.org',
+      '测试每周报告 关键词排名变化',
+      '测试正文',
+      'abc',
+    );
+  assert.ok((await send()).accepted);
+  broad = true;
+  await assert.rejects(send);
+  assert.equal(calls, 3);
+});
