@@ -57,6 +57,42 @@ export async function monthPack(env: Cloudflare.Env, id: string, b: Item) {
   const live = !!binding.value.gsc?.sealed && !binding.value.gsc?.disabled;
   const secret = env.SITE_VAULT_KEY;
   const now = Date.now();
+  // Read the entire batch in one round trip. Old storage adapters may only support first().
+  const monthKeys = new Map<string, string>();
+  const saved = new Map<string, { value: string; updated: number }>();
+  let prefetched = false;
+  if (live && secret) {
+    await Promise.all(
+      b.months.map(async (m: string) =>
+        monthKeys.set(
+          m,
+          '@month-v1:' +
+            toBase64(
+              new Uint8Array(
+                await crypto.subtle.digest(
+                  'SHA-256',
+                  new TextEncoder().encode(JSON.stringify([site, type, m])),
+                ),
+              ),
+            ),
+        ),
+      ),
+    );
+    try {
+      const slots = Array.from(monthKeys.values());
+      const items = await env
+        .DB!.prepare(
+          'SELECT pref_key,value,updated FROM preferences WHERE user_id=? AND pref_key IN (' +
+            slots.map(() => '?').join(',') +
+            ')',
+        )
+        .bind(id, ...slots)
+        .all<{ pref_key: string; value: string; updated: number }>();
+      for (const row of items.results)
+        saved.set(row.pref_key, { value: JSON.parse(row.value), updated: row.updated });
+      prefetched = true;
+    } catch {}
+  }
   const run = async (m: string) => {
     const d = new Date(m + '-01T00:00:00Z');
     d.setUTCMonth(d.getUTCMonth() + 1);
@@ -70,19 +106,15 @@ export async function monthPack(env: Cloudflare.Env, id: string, b: Item) {
       row_limit: 25000,
     };
     check('query_gsc', args);
-    const key =
-      '@month-v1:' +
-      toBase64(
-        new Uint8Array(
-          await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([site, type, m]))),
-        ),
-      );
+    const key = monthKeys.get(m) || '';
     const context = JSON.stringify([id, key, binding.updated, book.updated]);
     const ttl = end > dateAt(-5) ? 300000 : m === months[11] ? dayMs : 30 * dayMs;
     let version = 0;
     if (live && secret)
       try {
-        const old = await read<string>(env, id, key, '');
+        const old = prefetched
+          ? (saved.get(key) ?? { updated: 0, value: '' })
+          : await read<string>(env, id, key, '');
         version = old.updated;
         if (!b.force && version <= now && version > now - ttl) {
           const compressed = await unlock(old.value, secret, context);
@@ -105,12 +137,16 @@ export async function monthPack(env: Cloudflare.Env, id: string, b: Item) {
       } catch {}
     return result;
   };
-  // Three UI batches run in parallel. Keep just one upstream query active per batch.
+  // At most two upstream reads per group. Stop scheduling on auth or quota errors.
   const data: PromiseSettledResult<any>[] = [];
-  for (const m of b.months) {
-    const [result] = await Promise.allSettled([run(m)]);
-    if (result.status === 'rejected' && [401, 403, 429].includes(result.reason?.status)) throw result.reason;
-    data.push(result);
+  const width = live ? 2 : 1;
+  for (let i = 0; i < b.months.length; i += width) {
+    const wave = await Promise.allSettled(b.months.slice(i, i + width).map(run));
+    for (const result of wave) {
+      if (result.status === 'rejected' && [401, 403, 429].includes(result.reason?.status))
+        throw result.reason;
+      data.push(result);
+    }
   }
   return {
     items: data.map((v) =>
@@ -123,13 +159,25 @@ export async function monthPack(env: Cloudflare.Env, id: string, b: Item) {
 // The daily collection is already committed. Warming a report cannot change its outcome.
 export async function warmLast(env: Cloudflare.Env, owner: string, site: string) {
   try {
-    const scoped = await scopedSources(env, owner);
+    const start = Date.now();
+    const scoped = await scopedSources(
+      { ...env, DB: env.DB, SITE_VAULT_KEY: env.SITE_VAULT_KEY, seo: undefined },
+      owner,
+      { enabled: true, refresh: false, hit: false },
+    );
     if (!scoped.seo?.strict) return;
     await scoped.DB?.prepare(
       "DELETE FROM preferences WHERE user_id=? AND pref_key GLOB '@month-v1:*' AND updated<?",
     )
       .bind(owner, Date.now() - 31 * dayMs)
       .run();
-    await monthPack(scoped, owner, { site, type: 'web', months: windowMonths(dateAt()).slice(-1) });
+    // Use the existing daily job only. Bound extra work and stop on errors.
+    const opts = { site_url: site, search_type: 'web' };
+    await runTool(scoped, 'query_gsc', { ...opts, days: 28, dimensions: ['date'], row_limit: 500 });
+    if (Date.now() - start < 9000) await runTool(scoped, 'get_dashboard', { ...opts, days: 28, limit: 100 });
+    if (Date.now() - start < 9000)
+      await monthPack(scoped, owner, { site, type: 'web', months: windowMonths(dateAt()).slice(-1) });
+    if (Date.now() - start < 9000)
+      await runTool(scoped, 'get_rank_tracking', { ...opts, days: 90, limit: 100, view: 'all' });
   } catch {}
 }

@@ -1,4 +1,5 @@
-{"加快工作台启动，合并内容衰退月度请求，复用历史月份与近期报表。手动刷新可重新读取。": "Faster startup, batched monthly decay analysis and reuse of recent reports. Manual refresh requests fresh results.",
+{"工作台在服务端加密保存常用报表，后台采集后预读近期数据。日趋势增量更新，内容衰退批量读取历史月份，排名追踪复用同一份数据。": "Encrypted server snapshots and background preloading for common reports. Daily trends update incrementally, monthly history loads in batches and ranking filters reuse one dataset.",
+"加快工作台启动，合并内容衰退月度请求，复用历史月份与近期报表。手动刷新可重新读取。": "Faster startup, batched monthly decay analysis and reuse of recent reports. Manual refresh requests fresh results.",
 "异常提醒和周报采用工作台样式，展示全站指标、涨跌幅和触发原因，支持 HTML 预览与纯文本。": "Alerts and weekly emails now include metric cards, deltas, trigger reasons, HTML preview and plain text.",
 "使用 gmail-authorize.mjs 获取仅发信授权，填写同一 Google 账号。账号内各站点共用发件服务，更换后须逐站确认。": "Use gmail-authorize.mjs for send-only access. Enter the same Google account. Confirm each site again after changing the shared sender.", "导入 Gmail 发信授权文件": "Import Gmail send grant", "请导入 Gmail 发信授权文件。": "Import a valid Gmail send grant.", "每日异常提醒与每周报告支持 Gmail API，仅申请发信权限，仍可选择 Resend。": "Daily alerts and weekly reports now support send-only Gmail API access or Resend.",
 

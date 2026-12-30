@@ -57,7 +57,12 @@ export function registerSite(value: unknown) {
     throw new Issue(400, '请输入完整的网站地址或 sc-domain: 域名属性。');
   }
 }
-export async function scopedSources(env: Cloudflare.Env, id: string): Promise<Cloudflare.Env> {
+import { snapshot, type SnapshotMode } from './snapshots';
+export async function scopedSources(
+  env: Cloudflare.Env,
+  id: string,
+  mode?: SnapshotMode,
+): Promise<Cloudflare.Env> {
   if (!env.DB || env.seo?.user === id) return env;
   const book = (await registry(env, id)).value;
   const strict = true;
@@ -91,7 +96,13 @@ export async function scopedSources(env: Cloudflare.Env, id: string): Promise<Cl
       if (name.startsWith('get_bing_') || name.startsWith('get_yandex_'))
         return { data: await storedPlatform(base, id, name, a) };
       const auth = site ? await secret(site) : null;
-      return { data: await resolveNative(base, id, name, a, auth, stored, receipt) };
+      const perform = (params: Item) => resolveNative(base, id, name, params, auth, stored, receipt);
+      return {
+        data:
+          strict && auth && mode?.enabled
+            ? await snapshot(base, id, name, a, mode, perform)
+            : await perform(a),
+      };
     },
   };
   return base;

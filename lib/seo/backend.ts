@@ -91,13 +91,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.4.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.5.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.4.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.5.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -205,7 +205,8 @@ export async function handle(req: Request, env: Cloudflare.Env) {
       return json(await accounts(env, principal, await payload(req)));
     }
     const active = await getAccount(env, principal, req.headers.get('x-seo-account'));
-    env = await scopedSources(active.env, active.id);
+    const snapshotMode = { enabled: false, refresh: false, hit: false };
+    env = await scopedSources(active.env, active.id, snapshotMode);
     user.id = active.id;
     if (req.method === 'GET' && url.pathname === '/api/session')
       return json({
@@ -310,8 +311,12 @@ export async function handle(req: Request, env: Cloudflare.Env) {
       throw new Issue(403, '需要明确确认此次写入。');
     const fresh = () => invoke(env, user.id, b.name, b.args ?? {}, b.requestId);
     if (b.viewRead === true && !writes.has(b.name) && b.name !== 'inspect_urls') {
+      snapshotMode.enabled = true;
+      snapshotMode.refresh = b.refreshView === true;
       const result = await browserRead(env, user.id, b.name, b.args ?? {}, fresh, b.refreshView === true);
-      return json({ data: result.data }, 200, { 'x-site-read': result.reused ? 'recent' : 'live' });
+      return json({ data: result.data }, 200, {
+        'x-site-read': snapshotMode.hit ? 'snapshot' : result.reused ? 'recent' : 'live',
+      });
     }
     return json({ data: await fresh() });
   } catch (e) {

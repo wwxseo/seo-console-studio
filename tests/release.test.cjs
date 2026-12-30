@@ -308,3 +308,92 @@ test('monthly batches preserve clicks, isolate bindings, refresh on demand and r
   await assert.rejects(run({ months: ['2000-01'] }));
   assert.equal(calls, 7);
 });
+
+test('server snapshots isolate accounts, binding revisions, requests and manual refresh', async () => {
+  const { DatabaseSync } = require('node:sqlite'),
+    db = new DatabaseSync(':memory:');
+  db.exec(
+    'CREATE TABLE preferences(user_id TEXT,pref_key TEXT,value TEXT,updated INTEGER,PRIMARY KEY(user_id,pref_key))',
+  );
+  const env = {
+    SITE_VAULT_KEY: require('../lib/seo/seal.ts').randomSecret(),
+    DB: {
+      prepare(sql) {
+        const s = db.prepare(sql);
+        return {
+          bind(...v) {
+            return {
+              first: () => s.get(...v),
+              all: () => ({ results: s.all(...v) }),
+              run: () => s.run(...v),
+            };
+          },
+        };
+      },
+      batch: (list) => list.map((s) => s.run()),
+    },
+  };
+  const { snapshot } = require('../lib/seo/snapshots.ts');
+  let calls = 0;
+  const a = { site_url: 'https://example.com/', days: 90, limit: 1, view: 'all' };
+  const run = (id = 'a', params = {}, refresh = false) =>
+    snapshot(
+      env,
+      id,
+      'get_rank_tracking',
+      { ...a, ...params },
+      { enabled: true, refresh, hit: false },
+      async (args) => {
+        calls++;
+        assert.equal(args.limit, 10000);
+        return {
+          source: 'google',
+          keywords: [
+            { keyword: 'alpha term', position_change: 1 },
+            { keyword: 'beta term', position_change: -2 },
+          ],
+        };
+      },
+    );
+  assert.equal((await run()).matched, 2);
+  assert.equal((await run('a', { search: 'Beta' })).keywords[0].keyword, 'beta term');
+  assert.equal((await run('a', { view: 'improved' })).matched, 1);
+  assert.equal(calls, 1);
+  assert.ok(!db.prepare('SELECT value FROM preferences').get().value.includes('alpha term'));
+  await run('b');
+  await run('a', { days: 28 });
+  await run('a', {}, true);
+  assert.equal(calls, 4);
+  for (const key of ['@bindings:', '@owned:v1:']) {
+    db.prepare("INSERT INTO preferences VALUES('a',?,'{}',1)").run(key + a.site_url);
+    await run();
+  }
+  assert.equal(calls, 6);
+  const q = { site_url: a.site_url, dimensions: ['date'], days: 28, row_limit: 500 };
+  let partial = 0;
+  for (let i = 0; i < 2; i++)
+    await snapshot(env, 'a', 'query_gsc', q, { enabled: true }, async () => {
+      partial++;
+      return { source: 'google', has_more: true };
+    });
+  assert.equal(partial, 2);
+  db.close();
+});
+test('daily updates replace seven trailing days and reject gaps and incomplete baselines', () => {
+  const { tailRange } = require('../lib/seo/snapshots.ts');
+  const old = {
+    start_date: '2026-06-01',
+    end_date: '2026-06-28',
+    rows: Array.from({ length: 28 }, (_, i) => ({ date: '2026-06-' + String(i + 1).padStart(2, '0') })),
+  };
+  const plan = (o) => tailRange(o, '2026-06-02', '2026-06-29');
+  assert.equal(plan(old).from, '2026-06-23');
+  assert.equal(plan(old).rows.length, 21);
+  for (const other of [
+    { metadata: {} },
+    { has_more: true },
+    { rows: old.rows.slice(2) },
+    { truncated: true },
+  ])
+    assert.equal(plan({ ...old, ...other }), undefined);
+});
