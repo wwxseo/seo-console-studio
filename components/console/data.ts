@@ -1,5 +1,5 @@
 'use client';
-import { activeView, viewSlot, cacheable, resetViews, startViews } from './quick-view';
+import { activeView, shareReport, viewSlot, cacheable, resetViews, startViews } from './quick-view';
 import { useCallback, useState, useEffect, createContext, useContext, useRef } from 'react';
 import snapshot from '../../lib/seo/updates.json';
 import { rolloutWindow } from '../../lib/seo/compare';
@@ -332,6 +332,9 @@ export function clearReads(refreshReports = false) {
   cache.clear();
   pending.clear();
 }
+export function registeredSite(site: string) {
+  return cache.get(keyOf('list_sites', {}))?.value?.sites?.some((row: any) => (row.site_url || row) === site);
+}
 export function keyOf(name: string, args: Obj) {
   return activeAccount() + ' ' + grantId() + ' ' + name + ' ' + JSON.stringify(args);
 }
@@ -372,45 +375,54 @@ export function loadData(name: string, args: Obj = {}, force = false): Promise<a
     pending.delete(key);
     cache.delete(key);
   }
-  const p = delayed(async () => {
+  let p!: Promise<any>;
+  p = (async () => {
     if (stamp !== epoch) throw new Error('已刷新');
     const eligible = activeView(activeAccount()) && !grantId() && cacheable(name, args);
-    const slot = eligible ? await viewSlot(activeAccount(), key) : undefined;
+    const slot = eligible ? await viewSlot(activeAccount(), key, shareReport(name, args)) : undefined;
     const refresh = force || reloadReports.has(key);
     const recent = refresh || !slot ? undefined : await slot.get();
     if (stamp !== epoch) throw new Error('已刷新');
     let value: any;
     if (recent !== undefined) value = recent.value;
-    else if (name === '@month-pack') {
-      value = await request('month-pack', { ...args, force: refresh });
-      reloadReports.delete(key);
-    } else if (name[0] === '@') value = await request(name.slice(1), name === '@session' ? undefined : args);
-    else {
-      const passive = !force && !grantId() && reportRead(name);
-      const scope = activeAccount();
-      const remaining = Math.ceil(((backoff.get(scope) || 0) - Date.now()) / 1000);
-      if (passive && remaining <= 0) backoff.delete(scope);
-      if (passive && remaining > 0) throw new Failure(429, '正在等待接口配额恢复，请稍后重试。', remaining);
-      try {
-        value = (
-          await request('data', {
-            name,
-            args,
-            ...(passive ? { viewRead: true } : {}),
-            ...(passive && name === 'get_rank_tracking' && args.limit === 100 && args.days === 90
-              ? { completeRanks: true }
-              : {}),
-            ...(passive && reloadReports.has(key) ? { refreshView: true } : {}),
-          })
-        ).data;
-        if (stamp === epoch) reloadReports.delete(key);
-      } catch (e) {
-        if (passive && e instanceof Failure && e.status === 429 && e.wait > 0) {
-          backoff.set(scope, Math.max(backoff.get(scope) || 0, Date.now() + e.wait * 1000));
+    else
+      value = await delayed(async () => {
+        if (stamp !== epoch) throw new Error('已刷新');
+        let value: any;
+        if (name === '@month-pack') {
+          value = await request('month-pack', { ...args, force: refresh });
+          reloadReports.delete(key);
+        } else if (name[0] === '@')
+          value = await request(name.slice(1), name === '@session' ? undefined : args);
+        else {
+          const passive = !force && !grantId() && reportRead(name);
+          const scope = activeAccount();
+          const remaining = Math.ceil(((backoff.get(scope) || 0) - Date.now()) / 1000);
+          if (passive && remaining <= 0) backoff.delete(scope);
+          if (passive && remaining > 0)
+            throw new Failure(429, '正在等待接口配额恢复，请稍后重试。', remaining);
+          try {
+            value = (
+              await request('data', {
+                name,
+                args,
+                ...(passive ? { viewRead: true } : {}),
+                ...(passive && name === 'get_rank_tracking' && args.limit === 100 && args.days === 90
+                  ? { completeRanks: true }
+                  : {}),
+                ...(passive && reloadReports.has(key) ? { refreshView: true } : {}),
+              })
+            ).data;
+            if (stamp === epoch) reloadReports.delete(key);
+          } catch (e) {
+            if (passive && e instanceof Failure && e.status === 429 && e.wait > 0) {
+              backoff.set(scope, Math.max(backoff.get(scope) || 0, Date.now() + e.wait * 1000));
+            }
+            throw e;
+          }
         }
-        throw e;
-      }
-    }
+        return value;
+      });
     if (
       stamp === epoch &&
       pending.get(requestKey) === p &&
@@ -448,7 +460,7 @@ export function loadData(name: string, args: Obj = {}, force = false): Promise<a
       }, 0);
     }
     return value;
-  }).finally(() => {
+  })().finally(() => {
     if (pending.get(requestKey) === p) pending.delete(requestKey);
   });
   pending.set(requestKey, p);

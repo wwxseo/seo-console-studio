@@ -49,14 +49,8 @@ import { ImpactChart } from './impact-chart';
 import { largestChanges } from './impact-model';
 import { Lazy } from './dashboard';
 import { buildMonthRows, collectMonths, heatLevel, monthIdentity, monthPath, monthSpans } from './monthly';
-export function calendarMonths(end: string, n = 12) {
-  const d = new Date(end.slice(0, 7) + '-01T00:00:00Z');
-  return Array.from({ length: n }, (_, i) => {
-    const t = new Date(d);
-    t.setUTCMonth(d.getUTCMonth() + i - n);
-    return t.toISOString().slice(0, 7);
-  });
-}
+import { calendarMonths } from './monthly';
+export { calendarMonths };
 export function Decay() {
   const tx = useText(),
     w = useWork();

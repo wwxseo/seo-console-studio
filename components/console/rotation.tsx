@@ -52,7 +52,8 @@ export function OnSiteTasks({ site }: { site: string }) {
     };
     window.addEventListener('seo:rotation', again);
     document.addEventListener('visibilitychange', cycle);
-    void cycle();
+    // Let the first report requests leave before background checks.
+    job = setTimeout(cycle, 1800);
     return () => {
       done = true;
       clearTimeout(job);

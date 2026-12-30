@@ -1,4 +1,4 @@
-{"排名追踪一次读取完整列表，减少超过 100 个关键词时的连续请求。并行读取日趋势对比和页面分组。": "Load tracked rankings in one request and fetch daily comparisons and page groups in parallel.",
+{"优先加载 GSC 首页指标和内容衰退月报，登录校验后可跨标签页复用五分钟内的加密报表。": "Prioritize GSC and monthly decay reports and reuse encrypted results across tabs for up to five minutes after session validation.","排名追踪一次读取完整列表，减少超过 100 个关键词时的连续请求。并行读取日趋势对比和页面分组。": "Load tracked rankings in one request and fetch daily comparisons and page groups in parallel.",
 "工作台在服务端加密保存常用报表，后台采集后预读近期数据。日趋势增量更新，内容衰退批量读取历史月份，排名追踪复用同一份数据。": "Encrypted server snapshots and background preloading for common reports. Daily trends update incrementally, monthly history loads in batches and ranking filters reuse one dataset.",
 "加快工作台启动，合并内容衰退月度请求，复用历史月份与近期报表。手动刷新可重新读取。": "Faster startup, batched monthly decay analysis and reuse of recent reports. Manual refresh requests fresh results.",
 "异常提醒和周报采用工作台样式，展示全站指标、涨跌幅和触发原因，支持 HTML 预览与纯文本。": "Alerts and weekly emails now include metric cards, deltas, trigger reasons, HTML preview and plain text.",

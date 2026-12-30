@@ -334,6 +334,27 @@ test('server snapshots isolate accounts, binding revisions, requests and manual 
     },
   };
   const { snapshot } = require('../lib/seo/snapshots.ts');
+  let scans = 0;
+  const decay = (refresh = false) =>
+    snapshot(
+      env,
+      'decay',
+      'get_decay_map',
+      { site_url: 'https://example.com/', months: 12, sitemap_only: true },
+      { enabled: true, refresh, hit: false },
+      async () => ({ source: 'google', scan: ++scans, declining_pages: [] }),
+    );
+  assert.equal((await decay()).scan, 1);
+  assert.equal((await decay()).scan, 1);
+  db.prepare('INSERT INTO preferences VALUES(?,?,?,?)').run(
+    'decay',
+    '@map-queue:https://example.com/',
+    '[]',
+    Date.now(),
+  );
+  assert.equal((await decay()).scan, 2);
+  assert.equal((await decay(true)).scan, 3);
+  db.prepare('DELETE FROM preferences WHERE user_id=?').run('decay');
   let calls = 0;
   const a = { site_url: 'https://example.com/', days: 90, limit: 1, view: 'all' };
   const run = (id = 'a', params = {}, refresh = false) =>
@@ -406,4 +427,59 @@ test('daily updates replace seven trailing days and reject gaps and incomplete b
     { truncated: true },
   ])
     assert.equal(plan({ ...old, ...other }), undefined);
+});
+test('verified cross-tab reports expire, isolate sessions and tolerate unavailable storage', async () => {
+  const { startViews, viewSlot, resetViews, shareReport } = require('../components/console/quick-view.ts');
+  const { randomSecret } = require('../lib/seo/seal.ts');
+  const oldSession = global.sessionStorage,
+    oldLocal = global.localStorage,
+    clock = Date.now;
+  const storage = () =>
+    Object.create({
+      getItem(k) {
+        return this[k];
+      },
+      setItem(k, v) {
+        this[k] = v;
+      },
+      removeItem(k) {
+        delete this[k];
+      },
+    });
+  try {
+    global.sessionStorage = storage();
+    global.localStorage = storage();
+    const token = randomSecret();
+    startViews(token, 'one');
+    const slot = await viewSlot('one', 'secret path', true);
+    for (const bad of [{ partial: true }, { items: [{ has_more: true }] }, { error: 'x' }])
+      await slot.save(bad);
+    assert.equal(Object.keys(global.localStorage).length, 0);
+    await slot.save({ title: 'secret path' });
+    global.sessionStorage = storage();
+    assert.ok(!JSON.stringify(global.localStorage).includes('secret path'));
+    assert.equal((await (await viewSlot('one', 'secret path', true)).get()).value.title, 'secret path');
+    assert.equal(await (await viewSlot('one', 'secret path')).get(), undefined);
+    startViews(randomSecret(), 'one');
+    assert.equal(await (await viewSlot('one', 'secret path', true)).get(), undefined);
+    startViews(token, 'one');
+    Date.now = () => clock() + 301000;
+    assert.equal(await (await viewSlot('one', 'secret path', true)).get(), undefined);
+    assert.equal(Object.keys(global.localStorage).length, 0);
+    assert.equal(shareReport('@baseline', { kind: 'tracking' }), false);
+    assert.equal(shareReport('get_notes', {}), false);
+    assert.equal(shareReport('query_gsc', { data_state: 'all' }), false);
+    assert.ok(shareReport('@month-pack', {}));
+    global.localStorage = undefined;
+    const tab = await viewSlot('one', 'fresh', true);
+    await tab.save({ ok: true });
+    assert.ok((await tab.get()).value.ok);
+    resetViews();
+    assert.equal(await tab.get(), undefined);
+  } finally {
+    Date.now = clock;
+    global.sessionStorage = oldSession;
+    global.localStorage = oldLocal;
+    startViews('', '');
+  }
 });

@@ -7,6 +7,7 @@ const lifetime = 6 * 3600000;
 const names = new Set([
   'query_gsc',
   'get_dashboard',
+  'get_decay_map',
   'get_rank_tracking',
   'get_topic_clusters',
   'get_segment_trends',
@@ -75,7 +76,7 @@ export async function snapshot(
     !secret ||
     !site ||
     !names.has(name) ||
-    a.sitemap_only ||
+    (a.sitemap_only && name !== 'get_decay_map') ||
     (a.data_state && a.data_state !== 'final')
   )
     return fetch(a);
@@ -104,9 +105,11 @@ export async function snapshot(
         id,
         '@sites:registry:v1',
         '@bindings:' + site,
-        rank || name === 'get_topic_clusters' || name === 'get_segment_trends'
-          ? '@owned:v1:' + site
-          : '@sites:registry:v1',
+        name === 'get_decay_map'
+          ? '@map-queue:' + site
+          : rank || name === 'get_topic_clusters' || name === 'get_segment_trends'
+            ? '@owned:v1:' + site
+            : '@sites:registry:v1',
       )
       .all();
     const fingerprint = JSON.stringify([

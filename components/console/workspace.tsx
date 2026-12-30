@@ -50,6 +50,7 @@ import {
 import {
   Work,
   clearReads,
+  registeredSite,
   domain,
   request,
   useRead,
@@ -122,7 +123,8 @@ import { BrandMark } from '../public/brand';
 import { OnSiteTasks } from './rotation';
 import { Reader } from './reader';
 import { propertyFor } from './settings-tools';
-import { grantId, openAccount, activeAccount } from './data';
+import { calendarMonths } from './monthly';
+import { grantId, openAccount, activeAccount, loadData, rawArgs, previous } from './data';
 export default function Console() {
   const [ref, set] = useState<string | null>(null);
   useEffect(() => {
@@ -171,6 +173,53 @@ function PrivateConsole() {
     request('session')
       .then((user) => {
         if (!off) {
+          const first = readView();
+          if (
+            user.independent &&
+            !user.reader &&
+            !grantId() &&
+            first.site &&
+            registeredSite(first.site) &&
+            (user.account || '') === activeAccount()
+          ) {
+            // Enter the normal deduplication queue before sidebar effects and secondary panels.
+            const site = first.site;
+            if (first.tab === 'content_decay') {
+              const months = calendarMonths(day(0));
+              for (const i of [8, 4, 0])
+                void loadData('@month-pack', {
+                  site,
+                  type: first.type,
+                  months: months.slice(i, i + 4),
+                }).catch(() => {});
+              void loadData('@baseline', { kind: 'history', site }).catch(() => {});
+            } else if (
+              !first.tab &&
+              !first.start &&
+              !first.end &&
+              !first.filters.length &&
+              first.days === 28 &&
+              first.type === 'web' &&
+              first.compare === 'previous'
+            ) {
+              const raw = rawArgs(first, ['date'], { row_limit: 500 });
+              void loadData('get_topic_clusters', {
+                site_url: site,
+                days: 28,
+                search_type: first.type,
+                include_queries: true,
+                unclustered_limit: 50,
+              }).catch(() => {});
+              void loadData('get_dashboard', {
+                site_url: site,
+                days: 28,
+                limit: 100,
+                search_type: first.type,
+              }).catch(() => {});
+              void loadData('query_gsc', raw).catch(() => {});
+              void loadData('query_gsc', { ...raw, ...previous(first, day(-2)) }).catch(() => {});
+            }
+          }
           setSession({ user });
           setErr('');
         }

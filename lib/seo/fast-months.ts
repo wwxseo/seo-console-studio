@@ -8,7 +8,7 @@ export async function tabKey(env: Cloudflare.Env, id: string) {
   if (!env.SITE_VAULT_KEY || !env.seo?.strict || !env.DB) return '';
   try {
     const row = await env.DB.prepare(
-      "SELECT pref_key,updated FROM preferences WHERE user_id=? AND (pref_key GLOB '@bindings:*' OR pref_key IN ('@sites:registry:v1','@official-refresh:v1','workspace:changes','profile')) ORDER BY pref_key",
+      "SELECT pref_key,updated FROM preferences WHERE user_id=? AND (pref_key GLOB '@bindings:*' OR pref_key GLOB '@map-queue:*' OR pref_key GLOB '@owned:v1:*' OR pref_key IN ('@sites:registry:v1','@official-refresh:v1','workspace:changes','profile')) ORDER BY pref_key",
     )
       .bind(id)
       .all<{ pref_key: string; updated: number }>();

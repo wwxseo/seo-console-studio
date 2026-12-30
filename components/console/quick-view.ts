@@ -9,7 +9,63 @@ export function startViews(key: string, scope: string) {
   account = scope;
   generation++;
 }
+// Only short-lived encrypted report bodies may cross tabs. Keep the key in memory.
+const sharedPrefix = 'studio-report-v2:';
+export function shareReport(name: string, args: Record<string, any>) {
+  return (
+    cacheable(name, args) &&
+    [
+      '@month-pack',
+      '@baseline',
+      'get_decay_map',
+      'get_dashboard',
+      'get_topic_clusters',
+      'get_segment_trends',
+      'query_gsc',
+    ].includes(name)
+  );
+}
+function storeShared(key: string, body: string, until: number) {
+  try {
+    const now = Date.now();
+    const entries: string[] = [];
+    let size = body.length;
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(sharedPrefix)) continue;
+      const expiry = Number(k.slice(sharedPrefix.length).split(':')[0]);
+      if (!(expiry > now) || k.endsWith(':' + key)) {
+        localStorage.removeItem(k);
+        continue;
+      }
+      entries.push(k);
+      size += localStorage.getItem(k)?.length || 0;
+    }
+    entries.sort();
+    while (entries.length && (entries.length >= 60 || size > 2000000)) {
+      const k = entries.shift()!;
+      size -= localStorage.getItem(k)?.length || 0;
+      localStorage.removeItem(k);
+    }
+    localStorage.setItem(sharedPrefix + until + ':' + key, body);
+  } catch {}
+}
+function sharedBody(key: string) {
+  try {
+    const now = Date.now();
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(sharedPrefix)) continue;
+      if (!(Number(k.slice(sharedPrefix.length).split(':')[0]) > now)) {
+        localStorage.removeItem(k);
+        continue;
+      }
+      if (k.endsWith(':' + key)) return localStorage.getItem(k);
+    }
+  } catch {}
+}
 export function resetViews() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(sharedPrefix)) localStorage.removeItem(k);
+  } catch {}
   generation++;
   try {
     for (const k of Object.keys(sessionStorage)) if (k.startsWith(prefix)) sessionStorage.removeItem(k);
@@ -28,7 +84,7 @@ export function cacheable(name: string, args: Record<string, any>) {
 export function activeView(scope: string) {
   return !!secret && scope === account;
 }
-export async function viewSlot(scope: string, key: string) {
+export async function viewSlot(scope: string, key: string, shared = false) {
   if (!secret || scope !== account) return;
   const token = secret,
     stamp = generation;
@@ -44,7 +100,7 @@ export async function viewSlot(scope: string, key: string) {
     return {
       async get() {
         try {
-          const raw = sessionStorage.getItem(slot);
+          const raw = sessionStorage.getItem(slot) || (shared && sharedBody(slot));
           if (!raw) return;
           const { until, body } = await unlock(raw, token, slot);
           if (until <= Date.now()) {
@@ -62,18 +118,20 @@ export async function viewSlot(scope: string, key: string) {
             value.error ||
             value.isError ||
             value.partial ||
+            value.partial_failure ||
+            value.groups?.some?.((g: any) => g.error) ||
+            (value.truncated && !(value.clusters && value.unclustered?.matched_queries?.length === 50)) ||
+            value.has_more ||
             value.remote_unavailable ||
-            value.items?.some?.((v: any) => v.error)
+            value.items?.some?.((v: any) => v.error || v.has_more)
           )
             return;
           const raw = new TextEncoder().encode(JSON.stringify(value));
           if (raw.length > 4000000) return;
-          const sealed = await lock(
-            { until: Date.now() + 300000, body: toBase64(gzipSync(raw, { level: 1 })) },
-            token,
-            slot,
-          );
+          const until = Date.now() + 300000;
+          const sealed = await lock({ until, body: toBase64(gzipSync(raw, { level: 1 })) }, token, slot);
           if (!valid() || sealed.length > 1000000) return;
+          if (shared) storeShared(slot, sealed, until);
           const entries = Object.keys(sessionStorage).filter((k) => k.startsWith(prefix) && k !== slot);
           let size = entries.reduce((n, k) => n + (sessionStorage.getItem(k)?.length || 0), sealed.length);
           while (entries.length && (entries.length >= 80 || size > 2000000)) {
