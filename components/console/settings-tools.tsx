@@ -726,25 +726,69 @@ export function propertyFor(sites: string[], value: string) {
 }
 async function extension() {
   const { strToU8, zipSync } = await import('fflate');
-  const endpoint = JSON.stringify(location.origin + '/app#analyze=');
   const manifest = {
     manifest_version: 3,
     name: 'GSC Analytics · Private',
-    version: '1.0.0',
-    description: 'Open the current web page in your private search analytics workspace.',
-    permissions: ['activeTab'],
-    action: { default_title: 'GSC Analytics' },
-    background: { service_worker: 'inspect.js' },
+    version: '1.2.0',
+    description: 'View search metrics for this page using an open signed-in Studio tab.',
+    permissions: ['activeTab', 'scripting'],
+    host_permissions: [location.origin + '/*'],
+    action: { default_title: 'GSC Analytics', default_popup: 'report.html' },
   };
-  const worker =
-    "chrome.action.onClicked.addListener((tab) => { if(!tab.url)return;const u=new URL(tab.url); if(!['https:','http:'].includes(u.protocol)||u.username||u.password)return;u.hash='';u.search='';chrome.tabs.create({url:" +
-    endpoint +
-    '+encodeURIComponent(u.href)}); });';
+  const html = `<!doctype html><html lang="zh"><meta charset="utf-8"><style>
+    body{width:340px;margin:18px;color:#172d25;font:14px/1.6 system-ui}h1{font-size:17px}
+    #page{overflow-wrap:anywhere;color:#57675e}strong{display:block;font-size:16px;color:#006b45}
+    button,select{padding:6px 10px;background:#eff6f1;border:0;border-radius:6px}button{cursor:pointer}
+    p{white-space:pre-line;overflow-wrap:anywhere}canvas{width:100%}
+    </style><h1>Search Console Studio</h1><div id="page"></div><p><select><option value="28">近 28 天</option><option value="7">近 7 天</option><option value="90">近 90 天</option></select> <button id="open">打开完整报告 ↗</button></p><strong></strong><canvas width="680" height="110" hidden></canvas><p id="detail"></p><script src="report.js"></script></html>`;
+  const worker = `const origin=${JSON.stringify(location.origin)};
+ const el=q=>document.querySelector(q);
+ async function show(){
+  el('select').disabled=true;el('canvas').hidden=true;
+  el('strong').textContent='正在读取…';el('#detail').textContent='';
+  try{
+    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+    const u=new URL(tab.url);
+    if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.origin===origin)throw Error();
+    u.search='';u.hash='';
+    el('#page').textContent=u.href;
+    el('#open').onclick=()=>chrome.tabs.create({url:origin+'/app#analyze='+encodeURIComponent(u.href)});
+    const target=(await chrome.tabs.query({url:origin+'/*'})).find(t=>t.url&&new URL(t.url).origin===origin&&new URL(t.url).pathname==='/app');
+    if(!target){el('strong').textContent='请先打开完整报告并登录，保留工作台标签页后再点插件。';return}
+    const [{result:r}]=await chrome.scripting.executeScript({target:{tabId:target.id},args:[origin,u.href,+el('select').value],func:async(host,page,days)=>{
+      if(location.origin!==host||location.pathname!=='/app')return null;
+      async function read(name,args){
+        const res=await fetch('/api/data',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({name,args,viewRead:true})});
+        if(!res.ok)return null;
+        return (await res.json()).data;
+      }
+      const book=await read('list_sites',{});
+      if(!book)return null;
+      const h=new URL(page).hostname;
+      const site=book.sites.map(x=>x.site_url).filter(s=>s.startsWith('sc-domain:')?h===s.slice(10)||h.endsWith('.'+s.slice(10)):page.startsWith(s)).sort((a,b)=>Number(a.startsWith('sc-domain:'))-Number(b.startsWith('sc-domain:'))||b.length-a.length)[0];
+      return site?read('get_page_detail',{site_url:site,page_url:page,days,limit:5}):{missing:true};
+    }});
+    if(!r)throw Error();
+    if(r.missing){el('strong').textContent='主账号未登记该站点';return}
+    const c=r.total_clicks,i=r.total_impressions;
+    el('strong').textContent=c+' 点击 · '+i+' 展示 · CTR '+(i?(100*c/i).toFixed(2)+'%':'—');
+    const series=(r.daily||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
+    const canvas=el('canvas'),ctx=canvas.getContext('2d');
+    if(series.length>1){
+      canvas.hidden=false;ctx.clearRect(0,0,680,110);ctx.strokeStyle='#00865c';ctx.lineWidth=4;ctx.beginPath();
+      const max=Math.max(1,...series.map(x=>x.clicks));
+      series.forEach((x,k)=>ctx.lineTo(4+672*k/(series.length-1),103-94*x.clicks/max));ctx.stroke();
+    }
+    el('#detail').textContent=[series.length?'点击趋势 · '+series[0].date+' — '+series.at(-1).date:'暂无每日趋势','热门搜索词 · 点击',...(r.top_queries||[]).map(x=>x.query+'   '+x.clicks)].join('\\n');
+  }catch{el('strong').textContent='无法读取，请检查页面、登录状态和站点授权。'}finally{el('select').disabled=false}
+ }
+ el('select').onchange=show;show();`;
   const zip = zipSync({
     'manifest.json': strToU8(JSON.stringify(manifest, null, 2)),
-    'inspect.js': strToU8(worker),
+    'report.js': strToU8(worker),
+    'report.html': strToU8(html),
     'README.txt': strToU8(
-      'GSC Analytics · Private\n解压后在扩展程序管理页开启开发者模式并选择加载已解压的扩展程序。仅在点击图标时打开已授权站点的页面报告，不会发送地址中的查询参数或片段。无后台抓取。',
+      'GSC Analytics · Private\n解压后在扩展程序管理页开启开发者模式并选择加载已解压的扩展程序。保留登录的工作台 /app 标签页，点击图标可查看当前页面趋势、点击、展示和热门搜索词，不会发送地址中的查询参数或片段。无后台抓取。',
     ),
   });
   download('GSC-Analytics-Private.zip', new Uint8Array(zip), 'application/zip');
@@ -807,7 +851,7 @@ export function Extension() {
       {instructions && (
         <p className="fine">
           {tx(
-            '解压文件。在 Chrome 的扩展程序管理中开启开发者模式，点击「加载已解压的扩展程序」，选择解压目录。仅在点击时打开当前网址的分析，自动忽略查询参数和片段。',
+            '解压文件。在 Chrome 的扩展程序管理中开启开发者模式，点击「加载已解压的扩展程序」，选择解压目录。保留已登录的工作台标签页。点击图标查看主账号的 7、28 或 90 天数据，忽略查询参数和片段。',
           )}
         </p>
       )}

@@ -161,7 +161,7 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
   const authorize = draft.alert || draft.weekly;
   const caution = (
     <p className="fine">
-      {tx('提醒仅在前台打开当前站点时检查。当日到达时间后首次打开会补查。关闭页面期间不发信。')}
+      {tx('后台任务运行时检查已启用的提醒。打开站点也会补查，同一站点每天每类最多发送一次。')}
     </p>
   );
   const error = err && <Problem message={err} retry={err.includes('加载') ? retry : undefined} />;

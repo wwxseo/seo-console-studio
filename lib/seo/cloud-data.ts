@@ -75,7 +75,7 @@ const botList = [
   'Bytespider',
 ];
 async function cloudDay(details: Item, bot: string, date: string, max = 600) {
-  const chosen = bot === 'all' ? botList.slice(0, 7) : botList.filter((k) => k === bot);
+  const chosen = bot === 'all' ? botList : botList.filter((k) => k === bot);
   if (!chosen.length) throw new Issue(400, '请选择爬虫。');
   const queries = chosen
     .map(
@@ -109,7 +109,8 @@ async function cloudDay(details: Item, bot: string, date: string, max = 600) {
     );
   let truncated = false;
   const rows = chosen.flatMap((b, i) => {
-    const data = result['b' + i] || [];
+    const data = result['b' + i];
+    if (!Array.isArray(data)) throw new Issue(502, '爬虫数据不完整。');
     if (data.length === max) truncated = true;
     return data.map((r: Item) => ({
       bot: b,
@@ -144,12 +145,14 @@ export async function cloudLog(connection: Item, args: Item) {
         earliestError = r.reason;
       }
     });
-    if (missing.length === i + dates.length) throw earliestError;
+
     if (rows.length >= 16000) {
       truncated = true;
+      for (let j = i + dates.length; j < days; j++) missing.push(dateAt(-j, end));
       break;
     }
   }
+  if (missing.length === days && earliestError) throw earliestError;
   return { rows, missing, truncated, host: connection.host, end, days };
 }
 const utf8 = new TextEncoder();
@@ -436,7 +439,9 @@ export async function merchantData(connection: Item, b: Item) {
     if (!pageToken) break;
   }
   if (view === 'sources') {
-    const files = out.filter((x) => /^\d+$/.test(x.id) && (x.method === 'FILE' || x.file)).slice(0, 20);
+    const allFiles = out.filter((x) => /^\d+$/.test(x.id) && (x.method === 'FILE' || x.file));
+    const files = allFiles.slice(0, 20);
+    for (const x of allFiles.slice(20)) x.status = '本次未查询';
     for (let i = 0; i < files.length; i += 4)
       await Promise.all(
         files.slice(i, i + 4).map(async (x) => {
@@ -458,5 +463,11 @@ export async function merchantData(connection: Item, b: Item) {
         }),
       );
   }
-  return { rows: out, truncated: !!pageToken, start, end, account };
+  return {
+    rows: out,
+    truncated: !!pageToken || out.some((x) => x.status === '本次未查询' || x.status === '暂不可用'),
+    start,
+    end,
+    account,
+  };
 }

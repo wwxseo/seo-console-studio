@@ -1,4 +1,13 @@
 {
+  "趋势指标": "Trend metric",
+  "按页数据不完整": "Page breakdown is partial",
+  "按页面明细": "Page breakdown",
+  "收起明细": "Hide details",
+  "基线相关系数": "Baseline correlation",
+  "双尾 p 值": "Two-sided p",
+  "反事实预期": "Counterfactual",
+  "后台任务运行时检查已启用的提醒。打开站点也会补查，同一站点每天每类最多发送一次。": "Background runs check enabled alerts. Opening this site also checks for due reports, once per type per day.",
+  "预期值为对照组当日值加基线组间差。两期各需至少 14 个完整配对日且方差非零，才显示 HAC 正态近似区间和双尾检验。缺失日期不补零，结果不代表因果关系。": "Expected values add the baseline gap to daily control values. HAC normal intervals and two-sided tests need 14 paired days per period and nonzero variance. Missing dates are not zeros. Results do not establish causality.",
   "添加你的第一个站点": "Add your first property",
   "先登记站点，再连接搜索平台或导入历史数据。": "Register a property, then connect search platforms or import saved history.",
   "打开数据中心": "Open data center",

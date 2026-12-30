@@ -251,16 +251,18 @@ export function Merchant() {
     ),
     q,
   );
+  const uniquePages =
+    view === 'priority' ? Array.from(new Map(visible.map((x) => [canonical(x.url), x])).values()) : visible;
   const metrics: [string, string][] =
     view === 'performance' || view === 'priority'
       ? [
-          ['点击', num(count(visible, 'clicks'))],
-          ['展示', num(count(visible, 'impressions'))],
+          ['点击', num(count(uniquePages, 'clicks'))],
+          ['展示', num(count(uniquePages, 'impressions'))],
           [
             'CTR',
             pct(
-              count(visible, 'impressions')
-                ? (count(visible, 'clicks') * 100) / count(visible, 'impressions')
+              count(uniquePages, 'impressions')
+                ? (count(uniquePages, 'clicks') * 100) / count(uniquePages, 'impressions')
                 : null,
               2,
             ),

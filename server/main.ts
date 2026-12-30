@@ -1,3 +1,4 @@
+import { startBackground } from './background';
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -167,7 +168,9 @@ async function boot() {
   server.listen(config.port, config.host, () =>
     console.log((demo ? 'DEMO · ' : '') + 'Search Console Studio · ' + config.origin + '/app'),
   );
+  const cancel = demo || process.env.STUDIO_BACKGROUND === '0' ? () => {} : startBackground(env);
   const finish = () => {
+    cancel();
     // A browser may leave a preconnected socket open without issuing a request.
     const timeout = setTimeout(() => {
       server.closeAllConnections();

@@ -1,4 +1,5 @@
 'use client';
+import { inference } from './inference';
 import { useText } from './i18n';
 import React, { useState, useMemo } from 'react';
 import {
@@ -526,8 +527,7 @@ function Editor({
   );
 }
 
-async function series(site: string, c: Trial, group: 'a' | 'b') {
-  const { begin, end } = period(c);
+function expressionsFor(c: Trial, group: 'a' | 'b') {
   const chunks: string[][] = [];
   if (c.mode === 'urls') {
     for (const v of split(c[group])) {
@@ -536,7 +536,11 @@ async function series(site: string, c: Trial, group: 'a' | 'b') {
       else chunks.push([v]);
     }
   }
-  const expressions = c.mode === 'urls' ? chunks.map(exactRE) : [group === 'a' ? c.ruleA : c.ruleB];
+  return c.mode === 'urls' ? chunks.map(exactRE) : [group === 'a' ? c.ruleA : c.ruleB];
+}
+async function series(site: string, c: Trial, group: 'a' | 'b') {
+  const { begin, end } = period(c);
+  const expressions = expressionsFor(c, group);
   const reads = await Promise.all(
     expressions.map((rx) =>
       readRows(site, c, ['date'], rx, c.mode === 'rules' && group === 'b' ? c.ruleA : undefined),
@@ -545,18 +549,90 @@ async function series(site: string, c: Trial, group: 'a' | 'b') {
   const byDate = new Map<string, Obj[]>();
   for (const r of reads)
     for (const row of r.rows) byDate.set(row.date, [...(byDate.get(row.date) || []), row]);
+  if (reads.some((r) => r.has_more || r.truncated || r.partial))
+    throw new Error('数据不完整，请缩短实验窗口。');
   return byDay(
     [...byDate.entries()].map(([date, rows]) => ({ date, ...aggregate(rows) })),
     begin,
     end,
-  ) as Obj[];
+  ).map((r) => (byDate.has(r.date) ? r : { ...r, clicks: null, impressions: null })) as Obj[];
+}
+function TrialPages({ c, metric }: { c: Trial; metric: string }) {
+  const w = useWork(),
+    tx = useText();
+  const state = useAsync('trial-pages' + w.site + JSON.stringify(c), async () => {
+    const { begin, end, after } = period(c);
+    const result: Obj[] = [];
+    let partial = false;
+    for (const group of ['a', 'b'] as const) {
+      const pages = new Map<string, Obj>();
+      for (const rx of expressionsFor(c, group)) {
+        for (const [kind, lo, hi] of [
+          ['pre', begin, day(-1, c.start)],
+          ['post', after, end],
+        ]) {
+          if (hi < lo) continue;
+          const data = await loadData('query_gsc', {
+            site_url: w.site,
+            search_type: c.type,
+            dimensions: ['page'],
+            start_date: lo,
+            end_date: hi,
+            row_limit: 25000,
+            dimension_filter_groups: [
+              { filters: trialFilters(rx, c.mode === 'rules' && group === 'b' ? c.ruleA : undefined) },
+            ],
+          });
+          partial ||= !!(data.has_more || data.partial || data.truncated);
+          for (const item of data.rows) {
+            const row = pages.get(item.page) || { page: item.page, group: groupNames[group === 'a' ? 0 : 1] };
+            row[kind] = {
+              ...item,
+              clicks: item.clicks / countDays(lo, hi),
+              impressions: item.impressions / countDays(lo, hi),
+            };
+            pages.set(item.page, row);
+          }
+        }
+      }
+      result.push(...pages.values());
+    }
+    return { result, partial };
+  });
+  const rows: Obj[] = (state.data?.result || []).map((r: Obj) => ({
+    page: r.page,
+    group: tx(r.group),
+    before: r.pre?.[metric] ?? null,
+    after: r.post?.[metric] ?? null,
+    difference: delta(r.post?.[metric], r.pre?.[metric]),
+  }));
+  return (
+    <Wait state={state}>
+      <div className="panel">
+        <Export small rows={rows} name={'AB-pages-' + metric} />
+        {state.data?.partial && <Notice>{tx('按页数据不完整')}</Notice>}
+        <Table
+          rows={rows}
+          cols={[
+            { key: 'page', label: tx('页面'), render: (r) => <span className="sensitive">{r.page}</span> },
+            { key: 'group', label: tx('分组') },
+            ...['before', 'after', 'difference'].map((k, i) => ({
+              key: k,
+              label: tx(['基线期', '观察期', '变化'][i]),
+              render: (r: Obj) => (r[k] == null ? '—' : fixed(r[k], 2)),
+            })),
+          ]}
+        />
+      </div>
+    </Wait>
+  );
 }
 export function summariseTrial(rows: Obj[], c: Trial, metric: string) {
   const { after } = period(c),
     pre = rows.filter((x) => x.date < c.start),
     post = rows.filter((x) => x.date >= after);
   function value(list: Obj[]) {
-    if (!list.length) return null;
+    if (!list.length || list.some((x) => x.clicks == null)) return null;
     const v = (aggregate(list) as Obj)[metric];
     return v == null ? null : ['clicks', 'impressions'].includes(metric) ? v / list.length : v;
   }
@@ -580,11 +656,26 @@ function TrialResult({ trial: c, metric }: { trial: Trial; metric: string }) {
     name: groupNames[i],
     ...summariseTrial(x, c, metric),
   }));
-  const daily = (state.data?.[0] || []).map((r: Obj, i: number) => ({
+  const [showPages, setPages] = useState(false);
+  const weight = (r: Obj) => (['position', 'ctr'].includes(metric) ? r?.impressions : 1);
+  const pairs = (state.data?.[0] || []).map((r: Obj, i: number) => ({
     date: r.date,
+    wa: weight(r),
+    wb: weight(state.data[1]?.[i]),
     trial: r[metric],
     control: state.data[1]?.[i]?.[metric],
   }));
+  const estimate = inference(pairs, c.start, period(c).after);
+  const daily = pairs.map((r: Obj) => ({
+    date: r.date,
+    trial: r.trial,
+    control: r.control,
+    expected:
+      r.date >= period(c).after && estimate.offset != null && r.control != null
+        ? r.control + estimate.offset
+        : null,
+  }));
+  const ci = estimate.interval;
   const diff = delta(stats[0]?.difference, stats[1]?.difference),
     unit = metric === 'ctr' ? ' 个百分点' : metric === 'position' ? ' 位' : ' / 天';
   const fmt = (v: any) => (metric === 'ctr' ? pct(v, 2) : fixed(v, 2));
@@ -644,15 +735,31 @@ function TrialResult({ trial: c, metric }: { trial: Trial; metric: string }) {
             )}
           </div>
         </div>
+        <div className="row wrap">
+          <span>DiD　{diff == null ? '—' : fmt(diff)}</span>
+          <span>95% CI　{ci ? fmt(ci.lo) + ' ~ ' + fmt(ci.hi) : '—'}</span>
+          <span>
+            {tx('双尾 p 值')}　{ci ? (ci.p < 0.0001 ? '<0.0001' : ci.p.toFixed(4)) : '—'}
+          </span>
+          <span>
+            {tx('基线相关系数')} r　{estimate.r == null ? '—' : estimate.r.toFixed(3)}
+          </span>
+        </div>
+        <p className="fine">
+          {tx(
+            '预期值为对照组当日值加基线组间差。两期各需至少 14 个完整配对日且方差非零，才显示 HAC 正态近似区间和双尾检验。缺失日期不补零，结果不代表因果关系。',
+          )}
+        </p>
         <Chart
           rows={daily}
-          keys={['trial', 'control']}
+          keys={['trial', 'control', 'expected']}
           height={246}
           compare={false}
           markers
           shared
           notes={[{ date: c.start, title: '改动上线日' }]}
           custom={{
+            expected: { title: tx('反事实预期'), color: '#0d9488' },
             trial: { title: '实验组', color: '#4285f4' },
             control: { title: '对照组', color: '#8551cf' },
           }}
@@ -662,6 +769,8 @@ function TrialResult({ trial: c, metric }: { trial: Trial; metric: string }) {
             '点击与展示使用日均值。CTR 使用总点击与总展示的比值，排名按展示量加权。净变化等于实验组的前后变化减去对照组的前后变化，仅供观察。',
           )}
         </Notice>
+        <Btn onClick={() => setPages(!showPages)}>{tx(showPages ? '收起明细' : '按页面明细')}</Btn>
+        {showPages && <TrialPages c={c} metric={metric} />}
       </Wait>
     </div>
   );

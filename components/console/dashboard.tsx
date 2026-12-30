@@ -439,7 +439,7 @@ const filterTrend = (rows: Obj[], mode: string) =>
   rows.filter(
     (r) =>
       mode === '全部' ||
-      (mode === '上升' ? r.clicks > (r.prev_clicks ?? 0) : r.clicks < (r.prev_clicks ?? 0)),
+      (r.prev_clicks != null && (mode === '上升' ? r.clicks > r.prev_clicks : r.clicks < r.prev_clicks)),
   );
 function groupNum(r: Obj, k: string) {
   const n = r[k],
@@ -448,12 +448,31 @@ function groupNum(r: Obj, k: string) {
     <div className="figures stat-val">
       <b>{compact(n)}</b>
       <div>
-        <Arrow n={d} percent signed />
+        <Arrow n={d} percent signed empty={d === 0 ? '0%' : '—'} />
       </div>
     </div>
   );
 }
-function GroupSpark({ g }: { g: Obj }) {
+function TrendMetric({ value, set }: { value: string; set: (v: string) => void }) {
+  const tx = useText();
+  return (
+    <select
+      aria-label={tx('趋势指标')}
+      value={value}
+      onChange={(e) => set(e.target.value)}
+      style={{ background: 'transparent', color: 'inherit', fontSize: 12 }}
+    >
+      {Object.entries({ clicks: '点击', impressions: '展示', ctr: '点击率', position: '排名' }).map(
+        ([k, v]) => (
+          <option key={k} value={k}>
+            {tx(v)}
+          </option>
+        ),
+      )}
+    </select>
+  );
+}
+function GroupSpark({ g, metric }: { g: Obj; metric: string }) {
   const w = useWork();
   const filters = groupFilters(g);
   const state = useRead(
@@ -467,7 +486,12 @@ function GroupSpark({ g }: { g: Obj }) {
       —
     </span>
   ) : rows ? (
-    <RowSpark values={rows.map((r: Obj) => r.clicks)} width={66} height={24} />
+    <RowSpark
+      values={rows.map((r: Obj) => r[metric] ?? null)}
+      rank={metric === 'position'}
+      width={66}
+      height={24}
+    />
   ) : (
     <div className="pulse" />
   );
@@ -482,6 +506,7 @@ export function groupsArgs(w: View) {
   };
 }
 function GroupPanel() {
+  const [trendMetric, setTrendMetric] = useState('clicks');
   const tx = useText();
   const w = useWork(),
     [mode, setMode] = useState('全部');
@@ -565,6 +590,7 @@ function GroupPanel() {
     <Perspective
       kind="关键词分组"
       subtitle={data ? all.length + tx(' 个关键词分组') : ''}
+      extra={<TrendMetric value={trendMetric} set={setTrendMetric} />}
       trend={mode}
       setTrend={setMode}
       onNew={() => w.detail('cluster', {})}
@@ -605,19 +631,10 @@ function GroupPanel() {
               { key: 'impressions', w: 61, render: (r) => groupNum(r, 'impressions') },
               {
                 key: '',
-                label: (
-                  <>
-                    {tx('趋势')}
-                    <div className="trend-dots">
-                      <i />
-                      <i />
-                      <i />
-                    </div>
-                  </>
-                ),
+                label: <>{tx('趋势')}</>,
                 w: 98,
                 sort: false,
-                render: (r) => <GroupSpark g={r} />,
+                render: (r) => <GroupSpark g={r} metric={trendMetric} />,
               },
             ]}
           />
@@ -634,6 +651,7 @@ function GroupPanel() {
   );
 }
 export function PageGroupPanel({ initial }: { initial: Obj[] }) {
+  const [trendMetric, setTrendMetric] = useState('clicks');
   const tx = useText();
   const w = useWork(),
     [mode, setMode] = useState('全部'),
@@ -667,6 +685,7 @@ export function PageGroupPanel({ initial }: { initial: Obj[] }) {
   return (
     <Perspective
       kind="内容分组"
+      extra={<TrendMetric value={trendMetric} set={setTrendMetric} />}
       trend={mode}
       setTrend={setMode}
       onNew={() => w.detail('preset', { kind: 'content', dimension: 'page' })}
@@ -675,7 +694,7 @@ export function PageGroupPanel({ initial }: { initial: Obj[] }) {
       {groups.length ? (
         <div className="group-list">
           {groups.map((g) => (
-            <LocalGroup key={g.id} group={g} mode={mode} />
+            <LocalGroup key={g.id} group={g} mode={mode} trendMetric={trendMetric} />
           ))}
         </div>
       ) : (
@@ -712,10 +731,12 @@ export function PageGroupPanel({ initial }: { initial: Obj[] }) {
 }
 export function LocalGroup({
   group: g,
+  trendMetric = 'clicks',
   mode = '全部',
   tile = false,
 }: {
   group: Obj;
+  trendMetric?: string;
   mode?: string;
   tile?: boolean;
 }) {
@@ -786,7 +807,11 @@ export function LocalGroup({
           <div className="row">
             {groupNum(r, 'clicks')}
             {groupNum(r, 'impressions')}
-            <Spark values={(r.daily || []).map((d: Obj) => d.clicks)} width={60} />
+            <Spark
+              values={(r.daily || []).map((d: Obj) => d[trendMetric] ?? null)}
+              reverse={trendMetric === 'position'}
+              width={60}
+            />
           </div>
         )}
       </Wait>

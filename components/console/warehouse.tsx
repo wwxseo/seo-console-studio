@@ -356,7 +356,9 @@ export function Warehouse({ initial }: { initial: string }) {
       },
       false,
     );
-  const opts = Object.fromEntries(sets.map((k) => [k, f(k)]));
+  const unsupported = (k: string, ch: string) =>
+    ['genai', 'discover'].includes(ch) && ['terms', 'termDays', 'paths', 'breakdown'].includes(k);
+  const opts = Object.fromEntries(sets.filter((k) => !unsupported(k, channel)).map((k) => [k, f(k)]));
   const source = provider(dataset);
   const selected = {
     site,
@@ -762,7 +764,10 @@ export function Warehouse({ initial }: { initial: string }) {
                     aria-label={t('搜索类型', 'Search type')}
                     options={['web', 'image', 'video', 'news', 'discover', 'genai']}
                     value={channel}
-                    onChange={type}
+                    onChange={(v) => {
+                      if (unsupported(dataset, v)) pick('performance');
+                      type(v);
+                    }}
                   />
                 )}
                 {source === 'gsc' && dataset !== 'performance' && (
