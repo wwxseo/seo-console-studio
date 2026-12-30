@@ -1540,5 +1540,16 @@
   "连接旧账号": "Connect existing account",
   "使用独立的站点、数据源和历史记录，无需旧平台密钥。创建后将在当前标签页切换到新账号。": "Use separate sites, connections and history without a legacy key. This tab will switch to the new account.",
   "重新启用后，该账号原有的站点、团队权限、分享链接和应用密钥将恢复使用。": "Enabling this account restores its sites, team permissions, shared links and app keys.",
-  "停用后保留数据，暂停该账号的登录访问、团队权限、分享链接和应用密钥。可在这里重新启用。": "Data is kept. Access to this account, team permissions, shared links and app keys will pause until you re-enable it."
+  "停用后保留数据，暂停该账号的登录访问、团队权限、分享链接和应用密钥。可在这里重新启用。": "Data is kept. Access to this account, team permissions, shared links and app keys will pause until you re-enable it.",
+  "OAuth 续期": "OAuth refresh",
+  "只读 OAuth JSON 文件": "Read-only OAuth JSON file",
+  "选择仅有 webmasters.readonly 权限的 OAuth JSON，包含 client_id、client_secret 和 refresh_token。凭据加密保存，访问令牌按需续期。": "Choose a Google OAuth JSON with webmasters.readonly only, containing client_id, client_secret and refresh_token. Your grant is encrypted, and access tokens are renewed on demand.",
+  "已直连 · 自动续期": "Direct connection · Automatic refresh",
+  "每个账号有独立的站点、授权和历史记录。创建后会在当前标签页打开。": "Each account has separate sites, connections and history. The new account opens in this tab.",
+  "在数据中心一次采集全部已授权属性，支持继续采集和重试失败项。": "Collect all connected properties in the Data Center. Resume a run or retry failed items.",
+  "Google Search Console 支持只读 OAuth 自动续期。": "Google Search Console now supports renewable read-only OAuth credentials.",
+  "搜索数据直接从三个官方平台读取，工作记录保存在自己的数据库。": "Read search data from the official platforms and keep your work records in your database.",
+  "修复 Yandex 外链历史和索引事件分页，提示哪些结果只有部分样本。": "Fixed Yandex link history and index event pagination. Partial samples now show a warning.",
+  "自托管 Node.js 和 SQLite，支持独立数据源与本地导出。": "Self-host with Node.js and SQLite, use independent data sources and export locally.",
+  "提供演示站点、32 项工具和三家站长平台连接。": "Explore demo properties, 32 tools and connections to three search platforms."
 }

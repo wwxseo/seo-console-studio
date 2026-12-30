@@ -33,3 +33,12 @@ drizzle/**
 **/*.csv
 **/*.zip
 **/*.tar.gz
+**/*oauth*.json
+**/*OAuth*.json
+**/*token*.json
+**/client_secret*.json
+**/*.sqlitedb
+**/*.pfx
+**/*.p12
+**/*.secret
+**/*.xlsx

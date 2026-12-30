@@ -9,7 +9,7 @@ import { queryRunner, latestDay, period, prior, archiveQuery, pctDelta, simpleRe
 import { rankReport, keywordReport, clusterReport } from './computed';
 import { pageReports, countries, decayReport, migrationReport } from './page-reports';
 import { metricForGroup } from './segments';
-export { localInventory, importWork } from './owned-records';
+export { localInventory } from './owned-records';
 
 async function updateRange(args: Item, latest: string) {
   let first = args.update_date,

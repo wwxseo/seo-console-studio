@@ -14,7 +14,7 @@ const config = [
   'ADMIN_PASSWORD=' + secret(),
   'SITE_VAULT_KEY=' + secret(),
   'DATA_DIR=./data',
-  'FSEO_API_KEY=',
+  'WEBMASTER_TUN_DNS=0',
   '',
 ].join('\n');
 writeFileSync('.env', config, { flag: 'wx', mode: 0o600 });

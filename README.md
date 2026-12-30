@@ -10,7 +10,7 @@
     <a href="#备份与迁移"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-064e79?style=flat-square"></a>
     <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-161616?style=flat-square"></a>
   </p>
-  <p><a href="#快速体验">快速体验</a> · <a href="#自己部署">自己部署</a> · <a href="#界面截图">16 张截图</a> · <a href="#连接自己的站点">接入平台</a> · <a href="docs/API.md">32 项工具</a> · <a href="#star-趋势">Star 趋势</a></p>
+  <p><a href="#快速体验">快速体验</a> · <a href="#自己部署">自己部署</a> · <a href="#界面截图">16 张截图</a> · <a href="#连接自己的站点">接入平台</a> · <a href="#全站采集">全站采集</a> · <a href="docs/API.md">32 项工具</a> · <a href="#star-趋势">Star 趋势</a></p>
 </div>
 
 ![工作台总览，查看过去 28 天与上期的点击、展示、CTR、排名和分组趋势](docs/images/overview.png)
@@ -19,9 +19,9 @@
 
 - **自己保管历史**。用官方接口采集 Google Search Console、Bing Webmaster Tools 和 Yandex Webmaster 数据。日指标落到 SQLite，明细按时段存档，支持导出和迁移。
 - **用同一套数据查报表、写脚本**。网页、REST API 和 MCP 共用分析逻辑。可以只查本地历史，也能在授权后读实时接口。
-- **分开管理不同项目**。在头像菜单选择「添加账号 → 独立账号」，输入名称即可创建空白账号。站点列表、授权、历史、成员和应用密钥分别管理，不需要其他平台的账号。
+- **分开管理不同项目**。在头像菜单选择「添加账号」，输入名称，点击「创建账号」即可获得一个空白账号。站点列表、授权、历史、成员和应用密钥分别管理，不需要其他平台的账号。
 - **按站点协作**。给成员分配可见站点，记录内容更新、实验、迁移和复盘日期。可撤销成员、分享链接和应用密钥。
-- **独立启动**。无需 ChatGPT Sites、FuckSEO 账号、外部数据库或 AI 模型密钥。演示环境提供 6 个虚构站点。正式部署以空数据库启动。
+- **独立启动**。只需 Node.js 和本地存储。演示环境提供 6 个虚构站点。正式部署以空数据库启动。
 
 > 文档全部截图来自本项目的演示模式。示例网址、账号、搜索词、流量和笔记均由 [演示程序](server/seed.ts) 生成。仓库不附带生产站点、登录凭据或用户历史。示例中的流量不代表任何真实网站的效果。
 
@@ -84,7 +84,7 @@ npm start
 | `PUBLIC_ORIGIN` | 浏览器实际打开的源地址 | 本机默认 `http://127.0.0.1:3470`。远程访问填完整 HTTPS 域名，不带路径 |
 | `HOST`、`PORT` | Node 监听地址和端口 | 默认 `127.0.0.1` 和 `3470`。Compose 内部覆盖这两项 |
 | `DATA_DIR` | 数据目录 | Node 默认 `./data`。Compose 使用 `/app/data` |
-| `FSEO_API_KEY` | 可选的旧服务迁移接口 | 默认留空。只有明确需要读取旧账号时才配置 |
+| `WEBMASTER_TUN_DNS` | 默认为 `0`，启用常规网络检查 | 仅限可信本机代理将官方域名解析到 `198.18.0.0/15` 时才设为 `1`。[查看限制](docs/DEPLOY.md#本机代理与网络) |
 
 `npm run setup` 不会重写已有 `.env`。请用本机编辑器查看它，避免把文件内容打印到共享日志。更换 `SITE_VAULT_KEY` 前先安排迁移，单独替换会导致原有密文无法解密。
 
@@ -94,19 +94,42 @@ npm start
 
 | 数据源 | 在工作台填写 | 可读数据 |
 | --- | --- | --- |
-| [Google Search Console](https://developers.google.com/webmaster-tools/v1/searchanalytics/query) | 拥有该属性读取权的服务账号 JSON，或有效的 OAuth 访问令牌 | 查询词、页面、设备、国家、日期、站点地图及 [URL 索引检查](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect) |
+| [Google Search Console](https://developers.google.com/webmaster-tools/v1/searchanalytics/query) | 服务账号 JSON、只读 OAuth 续期 JSON 或短期访问令牌 | 查询词、页面、设备、国家、日期、站点地图及 [URL 索引检查](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect) |
 | [Bing Webmaster Tools](https://learn.microsoft.com/en-us/bingwebmaster/getting-access) | 拥有已验证站点权限的 API Key | 搜索表现、页面和关键词、抓取、问题及站点地图 |
 | [Yandex Webmaster](https://yandex.com/dev/webmaster/doc/en/concepts/getting-started) | 已验证站点的 OAuth 读取令牌 | [搜索表现](https://yandex.com/dev/webmaster/doc/en/reference/host-search-queries-history-all)、索引事件、外部链接和诊断 |
 | Cloudflare、Google Merchant Center | 分别配置有权读取对应区域或商家账号的凭据 | 可用的爬虫访问统计和商品报表，取决于账户功能 |
 | Resend | 邮件 API Key 和已验证发件人 | 按已配置的条件发送提醒。默认不发送邮件 |
 
-**Google 接入步骤**
+### Google 服务账号
 
 1. 在自己的 Google Cloud 项目启用 Search Console API。创建服务账号并按组织的密钥管理要求生成 JSON。
 2. 在 Search Console 对应属性的「设置 → 用户和权限」中，把服务账号的 `client_email` 添加为有权读取数据的用户。只授予所需权限。
 3. 回到数据中心，选择 Google Search Console，提交服务账号 JSON。工作台核对属性后保存加密凭据。短期测试也可使用访问令牌，令牌失效后需重新授权。
 4. 选择已经出数的结束日，点击「一键采集已连接平台」。批量执行期间保持页面打开。查看每项任务的状态、行数和日期范围。
 5. 需要分析内容衰退时，点「补采 12 个整月的页面数据」。需要精细筛选时，按日期补采匹配的维度组合。
+
+### Google OAuth 续期
+
+有现成的只读 Google 授权时，可以直接选择「OAuth 续期」。先确认授权只包含 [Search Console 只读范围](https://developers.google.com/webmaster-tools/v1/how-tos/authorizing)。若要获取可续期的凭据，需由用户完成 [Google 离线访问授权](https://developers.google.com/identity/protocols/oauth2/web-server#offline)。Google Cloud 下载的客户端配置一般只有客户端信息，完成授权并取得 `refresh_token` 后才能续期。
+
+在自己控制的设备上准备一个 JSON 文件。下方各项仅说明格式，须替换成同一次授权对应的值。
+
+```json
+{
+  "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+  "client_secret": "YOUR_CLIENT_SECRET",
+  "refresh_token": "YOUR_REFRESH_TOKEN",
+  "scope": "https://www.googleapis.com/auth/webmasters.readonly"
+}
+```
+
+选择「只读 OAuth JSON 文件」，保存并确认看到「已直连 · 自动续期」。工作台核对换回的令牌权限，再读取目标属性。授权撤销、刷新令牌过期或权限不符时，需要重新连接。不要将 JSON 保存在源码目录或公开的静态文件目录。
+
+### Bing 与 Yandex
+
+1. 在 [Bing Webmaster Tools](https://learn.microsoft.com/en-us/bingwebmaster/getting-access) 选择有权访问该站点的账号，在数据中心连接 Bing 并填写 API Key。先用搜索表现核对已出数日期，再看抓取和站点地图。
+2. 在 [Yandex Webmaster](https://yandex.com/dev/webmaster/doc/en/concepts/getting-started) 确认站点已验证，用有权读取该站点的 OAuth 令牌连接。注意协议、子域和主机名。外链曲线只显示平台记录的变化日期。
+3. 连接成功后，执行一次[全站采集](#全站采集)。将结果与相同属性、搜索类型和日期的官方报表对照。请分别比较各平台的指标，不要将三个平台的展示数当作去重用户数。
 
 同一组授权覆盖多个属性时，可在目标站点选择已有连接。工作台会向平台再次核实目标属性的权限。**只在自己部署的工作台里配置密钥**，请勿把凭据贴在 GitHub Issue、截图或聊天记录中。
 
@@ -144,16 +167,43 @@ npm start
 | 比较自然流量 | Google 每日表现，前后两期的查询词、页面、国家和设备 | 日总量与明细分组口径可能不同。用每日表现算总量 |
 | 识别优化机会 | 查询词、查询词 × 页面 | 同词多页值得复核。先判断页面意图是否重叠，再决定是否合并 |
 | 跟踪日排名 | 查询词 × 日期 | 用展示量加权计算平均排名。排名数值下降表示位置改善 |
-| 复盘改版 | 每日表现，指定页面另需页面 × 日期 | 独立模式按已保存的日期取变更前后各最多 28 天，去掉变更当天。缺少完整样本时不计算变化 |
+| 复盘改版 | 每日表现，指定页面另需页面 × 日期 | 按已保存的日期取变更前后各最多 28 天，去掉变更当天。缺少完整样本时不计算变化 |
 | 看季节性和衰退 | 过去 12 个整月的页面报表 | 将缺月和零点击分开看。先确认数据覆盖，再判断下滑 |
 | 站点迁移 | 新旧属性、迁移日期、对应时段的页面或查询词 | 按相同窗口和前缀核对。只在有对应数据时比较 |
 | 多语言分析 | 页面、国家 × 页面 | 路径分组可辅助判断语言目录的表现，不能代替实际语言和 canonical 检查 |
 
 日序列按站点、平台数据集、搜索类型和日期保存。同维度同区间明细保留一个当前版本。含日期的明细支持拆分、拼接连续窗口。其他维度需要匹配采集区间。一个报表标记为 `partial` 或 `truncated` 时，说明有缺日、数据源限制或明细达到采集上限，不能按全量推断。
 
-**按需在服务器采集**
+## 全站采集
 
-除了网页按钮，管理员还可以在项目根目录执行一次采集。命令默认使用主账号已绑定的官方凭据。独立账号可通过 `--account` 指定。采集命令不使用迁移接口。先预览将要请求的窗口。
+打开「设置 → 数据中心 → 全站采集」，先确认 Google、Bing、Yandex 的属性数量，点击「采集全部站点」。每完成一个数据集就保存一次进度。网页发起的采集需要保持页面打开，返回后可点「继续采集」。同一账号的网页和命令行共用进度。
+
+在安装目录中也可以用命令行运行一次。请先完成构建，首次启动服务并连接平台。使用 Docker Compose 时，在命令前加 `docker compose exec -T studio`。
+
+```bash
+npm run refresh -- --status
+npm run refresh
+npm run refresh -- --retry
+npm run refresh -- --account "示范项目"
+```
+
+- `--status` 只看进度。省略 `--account` 时使用主账号。没有可用连接时，状态为 `no_connections`。
+- `npm run refresh` 处理当天未完成的项目。重复执行会跳过当日已完成的项目。需要重新采集指定时段时，使用下方的单站命令。
+- `--retry` 重试允许重试的失败项，并继续处理未完成项。遇到 HTTP 429 时该平台暂停一小时。授权错误请先到数据中心核对连接。
+- 日期按北京时间划分。默认统计到前天，重复采集近期数据以接收迟到的报表和修订。已存日期会按站点和数据集更新，窗口重叠时不能把行数直接相加。
+- 命令执行一轮后退出。项目不附带定时任务。网页关闭或电脑关机后，本机不会自行发起下一轮。
+
+| 平台 | 每个已授权属性的采集范围 |
+| --- | --- |
+| Google | 网页搜索日指标 35 天，国家、设备各 28 天，逐日查询词、逐日页面各 7 天，后两项各最多 25,000 行 |
+| Bing | 搜索表现 28 天，抓取 180 天 |
+| Yandex | 搜索表现 90 天，索引和外链各 28 天，另取站点诊断。索引和外链每项最多读取 1,000 条样本 |
+
+`complete` 是采集已结束的项目数。请另看 `failed` 和 `samples`。标记为 `empty` 时该次没有可保存的记录，`preserved` 表示保留了已有结果，`partial` 提示只取得部分数据。Yandex 索引事件和外链属于抽样数据，即使扩大窗口也可能拿不到全部明细。详见[状态与重试](docs/API.md#管理员采集进度)。
+
+### 单站补采
+
+除了网页按钮，管理员还可以在项目根目录执行一次采集。命令默认使用主账号已绑定的官方凭据。独立账号可通过 `--account` 指定。先预览将要请求的窗口。
 
 ```bash
 npm run collect -- --site https://example.com/ --plan core --dry-run
@@ -175,7 +225,7 @@ npm run collect -- --account "示范项目" --site https://example.com/ --plan c
 | `--plan months` | Google 过去 12 个完整自然月的页面数据 |
 | `--dry-run` | 仅输出所选计划的请求范围，不访问平台，不打开数据库 |
 
-Docker 用户可在运行中的服务上执行 `docker compose exec studio npm run collect -- --site https://example.com/ --plan core`。命令顺序执行，遇到授权失败或限流时停止后续请求。没有预置定时任务。
+Docker 用户可在运行中的服务上执行 `docker compose exec studio npm run collect -- --site https://example.com/ --plan core`。命令顺序执行，遇到授权失败或限流时停止后续请求。
 
 ## 备份与迁移
 
@@ -261,7 +311,7 @@ docs/                 部署、接口和演示截图
 
 - 官方平台各自决定可用字段、留存期、权限和配额。授权前可以体验演示、导入已有历史，或使用站内笔记与分析。未采集的历史无法自动还原。
 - Google URL 检查、最新站点地图、品牌分类、Cloudflare 和商家报表等按需联网。图谱和候选词功能可能请求 Wikipedia 或公开搜索建议，请勿把敏感资料用作查询词。
-- `FSEO_API_KEY` 仅用于选择性迁移和兼容。接入后，原账号的相关查询与写入可能由该接口处理。完成核对后可在数据中心切回独立模式。两种模式的写入不会自动双向同步。
+- 自 v1.1.0 起，三个搜索平台只走官方接口。曾经使用旧服务的用户请在升级前[核对已保存的数据并备份](docs/DEPLOY.md#升级)。
 - 凭据和压缩明细使用服务端加密。日统计、部分工作记录、导出文件及配置仍需依靠系统目录权限和备份保护。不要向任何人公开数据目录、`.env` 或容器配置输出。
 - 请参阅 [生产部署与故障排查](docs/DEPLOY.md) 和 [安全与贡献约定](SECURITY.md)。提交问题时用演示数据复现，删除账号、域名、查询词、密钥和原始日志。
 

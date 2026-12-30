@@ -1,6 +1,6 @@
 'use client';
 import React, { useRef, useState } from 'react';
-import { Database, Download, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Database, Download, RefreshCw } from 'lucide-react';
 import { useWork, useAsync, request, clearReads, errorText, csv, download, day, num, type Obj } from './data';
 import { Btn, Select, Notice, Problem, Busy } from './ui';
 import { Setup, useConnections } from './connections';
@@ -31,7 +31,7 @@ const labels: Record<string, [string, string]> = {
   google: ['Google 直连', 'Google direct'],
   bing: ['Bing 直连', 'Bing direct'],
   yandex: ['Yandex 直连', 'Yandex direct'],
-  bridge: ['FuckSEO 迁入', 'Legacy import'],
+  bridge: ['迁入历史', 'Migrated history'],
   import: ['文件导入', 'File import'],
   ok: ['成功', 'OK'],
   partial: ['部分数据', 'Partial'],
@@ -76,7 +76,11 @@ function DirectAccess({ site, onComplete }: { site: string; onComplete: () => vo
             <div className="row wrap">
               <b className="grow">{name}</b>
               <span className={direct ? 'good' : 'muted'}>
-                {direct ? text('已直连', 'Direct') : text('未直连', 'Not connected')}
+                {direct
+                  ? k === 'gsc' && c.saved.providers[k].authKind === 'refresh'
+                    ? text('已直连 · OAuth 自动续期', 'Direct · OAuth refresh')
+                    : text('已直连', 'Direct')
+                  : text('未直连', 'Not connected')}
               </span>
               <Btn
                 sm
@@ -162,7 +166,6 @@ function DirectAccess({ site, onComplete }: { site: string; onComplete: () => vo
                   key={k}
                   name={k}
                   c={c}
-                  directOnly
                   done={() => {
                     set('');
                     onComplete();
@@ -265,6 +268,38 @@ export function Warehouse({ initial }: { initial: string }) {
     }
   }
   const busy = !!progress;
+  const [runningAll, setRunningAll] = useState(false);
+  const [liveBatch, setLiveBatch] = useState<Obj | null>(null);
+  const batchStatus = useAsync('official-refresh:' + rev, () => request('refresh', { action: 'status' }));
+  const refreshInfo = liveBatch || batchStatus.data;
+  const refreshAll = (action: 'next' | 'retry') => {
+    if (busy || runningAll || !refreshInfo?.total) return;
+    stop.current = false;
+    setRunningAll(true);
+    run(t('采集已授权站点', 'Collecting connected properties'), async () => {
+      let info = refreshInfo;
+      try {
+        const today = info.day;
+        for (let i = 0; i < refreshInfo.total + 1 && !stop.current; i++) {
+          info = await request('refresh', { action: i === 0 ? action : 'next', confirmed: true });
+          setLiveBatch(info);
+          setProgress(t('采集进度 ', 'Progress ') + info.complete + ' / ' + info.total);
+          if (info.state !== 'pending' || today !== info.day) break;
+        }
+        return info.state === 'running'
+          ? t('另一轮采集正在进行，请稍后刷新。', 'Another collection is running. Refresh to see progress.')
+          : info.state === 'completed'
+            ? t('本次数据已保存。', 'Collection saved.')
+            : info.failed
+              ? t('有未完成的项目，请核对下方记录。', 'Review incomplete items below.')
+              : t('进度已保存，可继续采集。', 'Progress saved. Resume at any time.');
+      } finally {
+        setRunningAll(false);
+        setLiveBatch(null);
+      }
+    });
+  };
+
   const backup = () =>
     run(
       t('正在备份', 'Exporting'),
@@ -344,8 +379,9 @@ export function Warehouse({ initial }: { initial: string }) {
       show({ label: f(s.dataset), value: r.data });
     }
   };
-  const sync = (mode: string) => {
-    const name = mode === 'bridge' ? f('bridge') : f(source === 'gsc' ? 'google' : source);
+  const sync = () => {
+    const mode = 'direct';
+    const name = f(source === 'gsc' ? 'google' : source);
     run(name, async () => {
       const r = await read({ ...selected, action: 'sync', confirmed: true, mode });
       if (r.count) await inspect(selected);
@@ -388,16 +424,14 @@ export function Warehouse({ initial }: { initial: string }) {
   const available = Array.from(
     new Set<string>([...w.sites, ...(d?.entries || []).map((v: Obj) => v.site), ...(site ? [site] : [])]),
   );
-  const bridge =
-    d?.canBridge && !d.strict && d.entries?.some((v: Obj) => v.site === site && v.origin === 'bridge');
   const connected = (key: string) => !!d?.providers?.[key]?.connected;
   const canCollect = ['gsc', 'bing', 'yandex'].some(connected);
-  const backfill = (mode: 'direct' | 'bridge', monthly = false) => {
+  const backfill = (monthly = false) => {
     if (!end || end > day(0)) {
       fail(t('请选择有效结束日期。', 'Pick a valid end date.'));
       return;
     }
-    const direct = mode === 'direct';
+    const mode = 'direct';
     const jobs: Obj[] = [];
     const add = (dataset: string, n: number, last = end, limit = 5000) =>
       jobs.push({ dataset, start: cutoff(n, last), end: last, limit, channel: 'web' });
@@ -409,7 +443,7 @@ export function Warehouse({ initial }: { initial: string }) {
         anchor.setUTCMonth(anchor.getUTCMonth() - 1);
         add('pages', Number(last.slice(-2)), last, 25000);
       }
-    } else if (!direct || connected('gsc')) {
+    } else if (connected('gsc')) {
       add('performance', 480);
       for (const last of [end, day(-28, end)]) {
         add('terms', 28, last, 50000);
@@ -424,13 +458,13 @@ export function Warehouse({ initial }: { initial: string }) {
         add('pageDays', 7, day(-7 * i, end), 25000);
       }
     }
-    if (!monthly && (!direct || connected('bing'))) {
+    if (!monthly && connected('bing')) {
       add('bingSearch', 28);
       add('bingSearch', 28, day(-28, end));
       add('bingCrawl', 180);
     }
-    if (!monthly && (!direct || connected('yandex'))) {
-      if (direct) add('yandexSearch', 90);
+    if (!monthly && connected('yandex')) {
+      add('yandexSearch', 90);
       add('yandexIndex', 28);
       add('yandexLinks', 28);
       add('yandexHealth', 28);
@@ -440,7 +474,7 @@ export function Warehouse({ initial }: { initial: string }) {
       !confirm(
         t(
           '将从' +
-            (direct ? '已授权的官方平台' : '现有账号') +
+            '已授权的官方平台' +
             '为 ' +
             site +
             ' 读取 ' +
@@ -511,11 +545,6 @@ export function Warehouse({ initial }: { initial: string }) {
     url.searchParams.set('section', 'data');
     history.replaceState({}, '', url.pathname + url.search);
   };
-  const batch = (kind: string) =>
-    run(t('导入中', 'Importing'), async () => {
-      const r = await read({ action: 'work', confirmed: true, site, kind });
-      return f(kind) + ' · ' + t('新增 ', 'Added ') + num(r.added) + t('，共 ', ' of ') + num(r.total);
-    });
   const table = (head: string[], rows: React.ReactNode[][]) => (
     <div className="warehouse-scroll">
       <table>
@@ -547,6 +576,75 @@ export function Warehouse({ initial }: { initial: string }) {
         </Btn>
       </div>
       {status.error && <Problem message={status.error} retry={status.retry} />}
+      {refreshInfo?.total > 0 && (
+        <div className="panel p12 stack">
+          <div className="between wrap">
+            <div>
+              <strong>
+                {t('全站采集', 'All properties')} · {refreshInfo.day}
+              </strong>
+              <div className="fine">
+                Google {refreshInfo.covered.gsc} · Bing {refreshInfo.covered.bing} · Yandex{' '}
+                {refreshInfo.covered.yandex}
+              </div>
+            </div>
+            <div className="row wrap">
+              {runningAll ? (
+                <Btn
+                  sm
+                  onClick={() => {
+                    stop.current = true;
+                  }}
+                >
+                  {t('本批结束后暂停', 'Pause after batch')}
+                </Btn>
+              ) : refreshInfo.state === 'running' ? (
+                <span>{t('采集中', 'In progress')}</span>
+              ) : refreshInfo.state === 'completed' ? (
+                <span>{t('本次已完成', 'Completed')}</span>
+              ) : refreshInfo.remaining > 0 ? (
+                <Btn sm primary disabled={busy} onClick={() => refreshAll('next')}>
+                  {refreshInfo.complete ? t('继续采集', 'Resume') : t('采集全部站点', 'Collect all')}
+                </Btn>
+              ) : (
+                <Btn sm disabled={busy || !refreshInfo.retryable} onClick={() => refreshAll('retry')}>
+                  {refreshInfo.retryable
+                    ? t('重试失败项', 'Retry failures')
+                    : t('接口限流中', 'Rate limited')}
+                </Btn>
+              )}
+            </div>
+          </div>
+          <div className="fine">
+            {t('目标日期截至 ', 'Target through ')}
+            {refreshInfo.through} · {t('已完成 ', 'Completed ')}
+            {refreshInfo.complete} / {refreshInfo.total} · {t('失败 ', 'Failed ')}
+            {refreshInfo.failed} · {t('提示 ', 'Warnings ')}
+            {refreshInfo.warnings}
+          </div>
+          <div className="fine">
+            {t(
+              '按北京时间分批采集官方数据，重复执行只补缺项。手动采集时请保持页面打开，关闭后可从已保存的进度继续。',
+              'Uses official APIs and Beijing time. Keep this page open during a manual run. Resume later without repeating successful work.',
+            )}
+          </div>
+          {(refreshInfo.issues.length > 0 || refreshInfo.samples.length > 0) && (
+            <details>
+              <summary>{t('查看失败与数据范围提示', 'Review failures and coverage')}</summary>
+              {[...refreshInfo.issues, ...refreshInfo.samples].map((x: Obj, i: number) => (
+                <div key={i} className="fine break">
+                  {d?.entries?.[x.property - 1]?.site || '#' + x.property} · {f(x.dataset)} ·{' '}
+                  {x.code
+                    ? 'HTTP ' + x.code + (x.retryAfter ? ' · ' + x.retryAfter + ' s' : '')
+                    : f(x.state) + ' · ' + num(x.rows)}
+                </div>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
+      {batchStatus.error && <Problem message={batchStatus.error} retry={batchStatus.retry} />}
+
       {available.length > 0 && (
         <Select
           aria-label={t('选择数据站点', 'Property')}
@@ -568,24 +666,7 @@ export function Warehouse({ initial }: { initial: string }) {
               <strong className="grow">
                 {t('本站属性', 'Local properties')} · {d.entries.length}
               </strong>
-              <span className="pill">
-                {d.strict ? t('独立模式', 'Independent') : t('兼容模式', 'Hybrid')}
-              </span>
-              {d.canBridge && !d.strict && (
-                <Btn
-                  sm
-                  disabled={busy}
-                  onClick={() =>
-                    run(t('读取站点', 'Reading properties'), async () => {
-                      const r = await read({ action: 'discover', updated: d.updated, confirmed: true });
-                      if (!site && r.entries.length) setSite(r.entries[0].site);
-                      return t('已登记 ', 'Registered ') + r.entries.length + t(' 个站点', ' properties');
-                    })
-                  }
-                >
-                  {t('从现有账号登记站点', 'Register existing properties')}
-                </Btn>
-              )}
+              <span className="pill">{t('独立模式', 'Independent')}</span>
             </div>
             <form
               className="row wrap"
@@ -620,8 +701,8 @@ export function Warehouse({ initial }: { initial: string }) {
             </form>
             <small>
               {t(
-                '登记只保存属性地址。新属性可直接授权，无需创建 FuckSEO 账号。',
-                'Registration stores the property address. New properties can connect without a legacy account.',
+                '登记只保存属性地址。登记后可直接授权搜索平台。',
+                'Registration saves the property address. Connect official accounts after registration.',
               )}
             </small>
           </div>
@@ -732,19 +813,9 @@ export function Warehouse({ initial }: { initial: string }) {
                 ))}
               </div>
               <div className="row wrap">
-                <Btn
-                  primary
-                  sm
-                  disabled={busy || !d.providers?.[source]?.connected}
-                  onClick={() => sync('direct')}
-                >
+                <Btn primary sm disabled={busy || !d.providers?.[source]?.connected} onClick={sync}>
                   {t('直连采集', 'Collect direct')}
                 </Btn>
-                {bridge && dataset !== 'yandexSearch' && (
-                  <Btn sm disabled={busy} onClick={() => sync('bridge')}>
-                    {t('从 FuckSEO 迁入此时段', 'Import this legacy range')}
-                  </Btn>
-                )}
                 <Btn
                   sm
                   disabled={busy}
@@ -773,21 +844,12 @@ export function Warehouse({ initial }: { initial: string }) {
                   sm
                   icon={<Database size={14} />}
                   disabled={!canCollect || busy}
-                  onClick={() => backfill('direct')}
+                  onClick={() => backfill()}
                 >
                   {t('一键采集已连接平台', 'Collect connected platforms')}
                 </Btn>
-                {bridge && (
-                  <Btn sm disabled={busy} onClick={() => backfill('bridge')}>
-                    {t('批量迁入现有报表', 'Import legacy reports')}
-                  </Btn>
-                )}
-                {(connected('gsc') || bridge) && (
-                  <Btn
-                    sm
-                    disabled={busy}
-                    onClick={() => backfill(connected('gsc') ? 'direct' : 'bridge', true)}
-                  >
+                {connected('gsc') && (
+                  <Btn sm disabled={busy} onClick={() => backfill(true)}>
                     {t('补采 12 个整月的页面数据', 'Collect 12 complete months of pages')}
                   </Btn>
                 )}
@@ -1109,10 +1171,7 @@ export function Warehouse({ initial }: { initial: string }) {
                 </Btn>
               </div>
               <small>
-                {t(
-                  '按上方所选日期读取历史记录。只读分析不会调用旧接口。',
-                  'Uses stored records for the selected dates. No legacy requests.',
-                )}
+                {t('按上方所选日期读取已保存的历史记录。', 'Uses saved records for the selected dates.')}
               </small>
               {payload && (
                 <div className="stack tight">
@@ -1204,20 +1263,9 @@ export function Warehouse({ initial }: { initial: string }) {
                     <span className="grow">
                       {f(k)} · {num(d.local[k])}
                     </span>
-                    {bridge && (
-                      <Btn sm disabled={busy} onClick={() => batch(k)}>
-                        {t('迁入', 'Import')}
-                      </Btn>
-                    )}
                   </div>
                 ))}
               </div>
-              <small>
-                {t(
-                  '迁入只新增未保存的记录。已存在的编号、名称和追踪词将跳过。',
-                  'Existing identifiers, names and keywords are preserved.',
-                )}
-              </small>
               <Btn
                 sm
                 disabled={busy}
@@ -1235,53 +1283,13 @@ export function Warehouse({ initial }: { initial: string }) {
                 {t('下载本站工作数据', 'Export work records')}
               </Btn>
               <hr />
-              <h3>{t('账号数据来源', 'Account source policy')}</h3>
+              <h3>{t('独立模式', 'Independent mode')}</h3>
               <p className="fine">
-                {d.strict
-                  ? t(
-                      '所有站点已停用 FuckSEO。直连优先，未连接的平台只能查询匹配的历史。新增笔记、关键词、分组仅在本站保存。',
-                      'Legacy access is disabled. Direct connections or matching history only. Changes are stored locally.',
-                    )
-                  : t(
-                      '兼容模式下，已直连的搜索平台优先读取官方数据。原账号的写入和其余报表仍可使用 FuckSEO。切到独立模式会影响整个账号。',
-                      'Hybrid mode reads connected sources directly. Legacy properties can still use the previous provider for writes and other reports. This setting affects the entire account.',
-                    )}
+                {t(
+                  '搜索数据直接从官方平台采集。未连接的平台可查询已有历史。新增笔记、关键词和分组仅保存在本站。',
+                  'Data comes from official APIs. Saved history remains available if an account is disconnected. New records stay in this workspace.',
+                )}
               </p>
-              <div className="row wrap">
-                <Btn
-                  sm
-                  icon={d.strict ? <Database size={14} /> : <ShieldCheck size={14} />}
-                  disabled={busy || !d.canBridge}
-                  onClick={() => {
-                    if (
-                      !confirm(
-                        d.strict
-                          ? t(
-                              '恢复兼容模式？独立记录会保留，旧账号写入将重新使用旧接口。',
-                              'Restore hybrid behavior? Local data will remain.',
-                            )
-                          : t(
-                              '为整个账号停用 FuckSEO？未授权且没有历史的报表将无法读取。该操作可以撤销。',
-                              'Disable legacy access for this account? Reports without credentials or history will be unavailable.',
-                            ),
-                      )
-                    )
-                      return;
-                    run(t('切换中', 'Switching'), async () => {
-                      await read({ action: 'mode', strict: !d.strict, confirmed: true, updated: d.updated });
-                      clearReads(true);
-                      location.reload();
-                      return '';
-                    });
-                  }}
-                >
-                  {!d.canBridge
-                    ? t('未设置旧数据源', 'No legacy source')
-                    : d.strict
-                      ? t('恢复兼容模式', 'Restore hybrid mode')
-                      : t('切换为独立模式', 'Switch to independent')}
-                </Btn>
-              </div>
             </>
           )}
         </>

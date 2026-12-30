@@ -59,30 +59,18 @@ export function useConnections(site: string) {
   return { state, saved, apply, busy, error, fail };
 }
 type Config = ReturnType<typeof useConnections>;
-export function Setup({
-  name,
-  c,
-  done,
-  directOnly = false,
-}: {
-  name: string;
-  c: Config;
-  done: () => void;
-  directOnly?: boolean;
-}) {
+export function Setup({ name, c, done }: { name: string; c: Config; done: () => void }) {
   const tx = useText();
   const [token, enter] = useState(''),
     [id, edit] = useState(''),
-    [method, pick] = useState('service'),
-    [manual, show] = useState(false);
+    [method, pick] = useState('service');
   const cf = name === 'cloudflare',
     gmc = name === 'gmc',
     gsc = name === 'gsc',
-    google = gsc || gmc,
-    builtin = !cf && !google && !directOnly && !c.saved?.strict;
-  const access = async (direct: boolean) => {
+    google = gsc || gmc;
+  const access = async () => {
     if (
-      await c.apply(name, direct ? 'connect' : 'useProvider', {
+      await c.apply(name, 'connect', {
         account: id.trim(),
         token: token.trim(),
         method,
@@ -128,6 +116,7 @@ export function Setup({
             <Seg
               options={[
                 ['service', '服务账号'],
+                ...(gsc ? [['refresh', 'OAuth 续期'] as [string, string]] : []),
                 ['token', '访问令牌'],
               ]}
               value={method}
@@ -143,7 +132,9 @@ export function Setup({
               ? tx(
                   method === 'service'
                     ? '使用具备当前资源只读权限的 Google 服务账号。请先在该项目启用 Search Console API。'
-                    : '使用具备 webmasters.readonly 权限的访问令牌。令牌过期后需要重新连接。',
+                    : method === 'refresh'
+                      ? '选择仅有 webmasters.readonly 权限的 OAuth JSON，包含 client_id、client_secret 和 refresh_token。凭据加密保存，访问令牌按需续期。'
+                      : '使用具备 webmasters.readonly 权限的访问令牌。令牌过期后需要重新连接。',
                 )
               : tx(
                   method === 'service'
@@ -151,9 +142,9 @@ export function Setup({
                     : '使用带 content 权限的有效 Google OAuth 访问令牌。此方式在令牌过期后需要重新连接。',
                 )}
           </small>
-          {method === 'service' && (
+          {(method === 'service' || (gsc && method === 'refresh')) && (
             <label className="field">
-              <span>{tx('服务账号 JSON 文件')}</span>
+              <span>{tx(method === 'refresh' ? '只读 OAuth JSON 文件' : '服务账号 JSON 文件')}</span>
               <input
                 type="file"
                 accept="application/json,.json"
@@ -173,54 +164,36 @@ export function Setup({
           )}
         </>
       )}
-      {builtin && (
-        <>
-          <div className="row wrap">
-            <Btn sm primary disabled={!!c.busy} onClick={() => access(false)}>
-              {tx('使用已授权的连接')}
-            </Btn>
-            <button className="blue fine" onClick={() => show(!manual)}>
-              {tx(manual ? '收起' : '使用其他凭据')}
-            </button>
-          </div>
-          {manual && (
-            <small>
-              {tx(
-                name === 'bing'
-                  ? '输入已验证当前网址的 Bing Webmaster API Key。'
-                  : '输入已验证当前网址的 Yandex Webmaster OAuth Token。',
-              )}
-            </small>
+      {!google && !cf && (
+        <small>
+          {tx(
+            name === 'bing'
+              ? '输入已验证当前网址的 Bing Webmaster API Key。'
+              : '输入已验证当前网址的 Yandex Webmaster OAuth Token。',
           )}
-        </>
+        </small>
       )}
-      {(!builtin || manual) && (
-        <div className="row wrap">
-          {(!google || method === 'token') && (
-            <input
-              type="password"
-              aria-label="API token"
-              className="textctl grow"
-              placeholder={
-                tx('粘贴 ') +
-                (gsc ? 'Search Console' : service[name]) +
-                (name === 'bing' ? ' API Key' : ' API token')
-              }
-              autoComplete="new-password"
-              maxLength={6000}
-              value={token}
-              onChange={(e) => enter(e.target.value)}
-            />
-          )}
-          <Btn
-            primary
-            disabled={!token.trim() || (gmc && !id.trim()) || !!c.busy}
-            onClick={() => access(true)}
-          >
-            {c.busy ? tx('验证中…') : tx('连接') + ' ' + (gsc ? 'Search Console' : service[name])}
-          </Btn>
-        </div>
-      )}
+      <div className="row wrap">
+        {(!google || method === 'token') && (
+          <input
+            type="password"
+            aria-label="API token"
+            className="textctl grow"
+            placeholder={
+              tx('粘贴 ') +
+              (gsc ? 'Search Console' : service[name]) +
+              (name === 'bing' ? ' API Key' : ' API token')
+            }
+            autoComplete="new-password"
+            maxLength={6000}
+            value={token}
+            onChange={(e) => enter(e.target.value)}
+          />
+        )}
+        <Btn primary disabled={!token.trim() || (gmc && !id.trim()) || !!c.busy} onClick={access}>
+          {c.busy ? tx('验证中…') : tx('连接') + ' ' + (gsc ? 'Search Console' : service[name])}
+        </Btn>
+      </div>
       {c.error && <Problem message={c.error} />}
     </div>
   );
@@ -230,22 +203,11 @@ export function Connections({ site }: { site: string }) {
     tx = useText(),
     c = useConnections(site);
   const [open, show] = useState(''),
-    [revoke, ask] = useState(''),
-    [revision, reload] = useState(0);
+    [revoke, ask] = useState('');
   const p = c.saved?.providers;
-  const check = (provider: string, name: string, args: Obj) =>
-    useAsync(
-      'check-' + site + provider + revision,
-      async () => (await request('data', { name, args: { site_url: site, ...args } })).data,
-      !!p?.[provider]?.preset,
-    );
-  const bing = check('bing', 'get_bing_search', { days: 7, limit: 1 }),
-    yandex = check('yandex', 'get_yandex_diagnostics', {});
-  const status: Obj = { bing, yandex };
   const done = () => {
     show('');
     ask('');
-    reload((n) => n + 1);
     w.notify('已连接');
   };
   const choose = (name: string) => {
@@ -266,8 +228,8 @@ export function Connections({ site }: { site: string }) {
           <div className="grid2 conns">
             {Object.entries({ gsc: 'Google Search Console', ...service }).map(([name, label]) => {
               const row = p?.[name] || {};
-              const waiting = !p || (row.preset && status[name]?.loading);
-              const connected = row.connected || (row.preset && !!status[name]?.data);
+              const waiting = !p;
+              const connected = row.connected;
               const expanded = open === name,
                 cf = name === 'cloudflare';
               return (
@@ -292,14 +254,12 @@ export function Connections({ site }: { site: string }) {
                         <small>
                           {tx(
                             connected
-                              ? row.preset
-                                ? '通过 FuckSEO 读取'
+                              ? row.authKind === 'refresh'
+                                ? '已直连 · 自动续期'
                                 : '已直连'
                               : row.disabled
                                 ? '已断开'
-                                : row.preset && status[name]?.error
-                                  ? '无法读取，请检查连接'
-                                  : '未连接',
+                                : '未连接',
                           )}
                           {cf &&
                             !connected &&

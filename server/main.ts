@@ -18,7 +18,6 @@ async function boot() {
     DB: store,
     SITE_OWNER_EMAIL: config.admin,
     SITE_VAULT_KEY: config.vault,
-    FSEO_API_KEY: config.bridge,
     SITE_BOOTSTRAP: JSON.stringify({ demo }),
   };
   const networkClient = network(demo);

@@ -1,6 +1,6 @@
 import { Issue, check } from './provider';
 import { type Item, dateAt, siteArg } from './store';
-import { googleCredential, googleToken, fetchJSON } from './cloud-data';
+import { googleCredential, googleToken, fetchJSON, readGoogleGrant } from './cloud-data';
 
 // Keep the property fixed to the verified binding. OAuth requests never use token URLs supplied by the client.
 const resource = (s: string) =>
@@ -10,7 +10,7 @@ const auth = async (c: Item) => ({
   'content-type': 'application/json',
 });
 export async function gscConnect(site: string, b: Item) {
-  return verifyGscSite(site, googleCredential(b));
+  return verifyGscSite(site, b.method === 'refresh' ? readGoogleGrant(b.token) : googleCredential(b));
 }
 export async function verifyGscSite(site: string, credential: Item) {
   const info = await fetchJSON('Google Search Console', resource(site), { headers: await auth(credential) });

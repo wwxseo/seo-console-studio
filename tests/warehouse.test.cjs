@@ -381,16 +381,16 @@ for (const tool of catalog)
     assert.deepEqual(forbidden, []);
   });
 
-test('a configured bridge is isolated in independent mode for web, MCP and importer', async () => {
+test('obsolete bridge settings cannot reactivate a remote provider from web, MCP or importer', async () => {
   const env = environment();
   env.FSEO_API_KEY = 'unused';
   const first = await wh(env, { action: 'status' });
-  assert.equal(first.canBridge, true);
+  assert.equal(first.canBridge, false);
   const added = await wh(env, { action: 'register', confirmed: true, updated: first.updated });
   const changed = await wh(env, { action: 'mode', confirmed: true, strict: true, updated: added.updated });
   const s = await wh(env, { action: 'status' });
   assert.equal(s.strict, true);
-  assert.equal(s.canBridge, true);
+  assert.equal(s.canBridge, false);
   assert(!s.providers.bing.preset);
   await fileImport(env, [{ date: sample.end, clicks: 40, impressions: 80, position: 3 }]);
   const response = await call(env, '/mcp', {
@@ -410,8 +410,14 @@ test('a configured bridge is isolated in independent mode for web, MCP and impor
   });
   assert.equal(d.data.rows[0].clicks, 40);
   await wh(env, { action: 'discover', confirmed: true, updated: changed.updated }, 409);
-  await wh(env, { action: 'mode', confirmed: true, strict: false, updated: changed.updated });
-  assert.equal((await wh(env, { action: 'status' })).strict, false);
+  await wh(env, { action: 'mode', confirmed: true, strict: false, updated: changed.updated }, 409);
+  await post(
+    env,
+    'accounts',
+    { action: 'add', name: 'old', token: 'fseo_' + randomSecret(), confirmed: true, updated: 0 },
+    403,
+  );
+  assert.equal((await wh(env, { action: 'status' })).strict, true);
   assert.deepEqual(forbidden, []);
 });
 test('daily records and dimensions survive a connection removal, other dates remain unavailable', async () => {
@@ -655,5 +661,382 @@ test('a local profile isolates its sources, data and API key from a connected pr
     assert.equal(network, 0);
   } finally {
     global.fetch = prev;
+  }
+});
+
+test('Google read-only refresh is scoped to the official service and persisted encrypted', async () => {
+  const env = environment();
+  await setup(env);
+  const scope = 'https://www.googleapis.com/auth/webmasters.readonly';
+  const grant = {
+    client_id: 'sample.apps.googleusercontent.com',
+    client_secret: randomSecret(),
+    refresh_token: randomSecret(),
+    scope,
+  };
+  const initial = {
+    site: site_url,
+    provider: 'gsc',
+    method: 'refresh',
+    action: 'connect',
+    confirmed: true,
+    updated: 0,
+  };
+  const prev = global.fetch;
+  let n = 0;
+  const oauthToken = randomSecret();
+  global.fetch = async (url, opts) => {
+    if (String(url) === 'https://oauth2.googleapis.com/token') {
+      assert.equal(opts.redirect, 'error');
+      assert.equal(opts.method, 'POST');
+      assert.equal(opts.body.get('grant_type'), 'refresh_token');
+      assert.equal(opts.body.get('refresh_token'), grant.refresh_token);
+      n++;
+      return Response.json({ access_token: oauthToken, expires_in: 3600, scope, token_type: 'Bearer' });
+    }
+    assert.ok(String(url).startsWith('https://www.googleapis.com/webmasters/v3/sites/'));
+    assert.equal(new Headers(opts.headers).get('authorization'), 'Bearer ' + oauthToken);
+    if (String(url).endsWith('/searchAnalytics/query')) {
+      const b = JSON.parse(opts.body);
+      return Response.json({
+        rows: [{ keys: [b.endDate], clicks: 7, impressions: 35, position: 4, ctr: 0.2 }],
+      });
+    }
+    return Response.json({ siteUrl: site_url, permissionLevel: 'siteFullUser' });
+  };
+  try {
+    for (const bad of [
+      { scope: scope + ' extra' },
+      { token_uri: 'https://example.test/token' },
+      { client_secret: '' },
+    ]) {
+      await post(env, 'connect', { ...initial, token: JSON.stringify({ ...grant, ...bad }) }, 400);
+    }
+    assert.equal(n, 0);
+    const saved = await post(env, 'connect', { ...initial, token: JSON.stringify(grant) });
+    assert.equal(saved.providers.gsc.authKind, 'refresh');
+    const row = await sync(env);
+    assert.equal(row.source, 'google');
+    assert.equal(n, 1);
+    const view = JSON.stringify([
+      saved,
+      await wh(env, { action: 'status' }),
+      env.sql.prepare('select value from preferences').all(),
+    ]);
+    for (const secret of [grant.refresh_token, grant.client_secret, oauthToken])
+      assert.ok(!view.includes(secret));
+    const { googleToken } = require('../lib/seo/cloud-data.ts');
+    await assert.rejects(googleToken({ method: 'refresh', ...grant }), (e) => e.status === 403);
+  } finally {
+    global.fetch = prev;
+  }
+});
+test('unconfirmed scopes and revoked Google grants fail closed without disclosing secrets', async () => {
+  const env = environment();
+  await setup(env);
+  const grant = {
+    client_id: 'sample.apps.googleusercontent.com',
+    client_secret: randomSecret(),
+    refresh_token: randomSecret(),
+  };
+  const args = {
+    site: site_url,
+    provider: 'gsc',
+    method: 'refresh',
+    action: 'connect',
+    confirmed: true,
+    updated: 0,
+    token: JSON.stringify(grant),
+  };
+  const old = global.fetch;
+  try {
+    global.fetch = async () =>
+      Response.json({ access_token: randomSecret(), token_type: 'Bearer', scope: 'other' });
+    await post(env, 'connect', args, 403);
+    global.fetch = async () =>
+      Response.json({ error: 'invalid_grant', error_description: grant.refresh_token }, { status: 400 });
+    const error = await post(env, 'connect', args, 401);
+    assert.ok(!JSON.stringify(error).includes(grant.refresh_token));
+    assert.equal(
+      (await post(env, 'connect', { action: 'list', site: site_url })).providers.gsc.connected,
+      false,
+    );
+  } finally {
+    global.fetch = old;
+  }
+});
+
+test('TUN resolver compatibility is opt-in and isolated to fixed webmaster HTTPS endpoints', () => {
+  const { validDestination, officialEndpoint } = require('../server/network.ts');
+  for (const addr of ['198.18.0.1', '198.19.255.255', '::ffff:198.18.0.2']) {
+    assert.equal(validDestination(addr, false), false);
+    assert.equal(validDestination(addr, true), true);
+  }
+  for (const addr of [
+    '::1',
+    '127.0.0.1',
+    '::ffff:127.0.0.1',
+    '0.0.0.0',
+    '192.168.1.1',
+    '169.254.169.254',
+    'fe80::10',
+    '10.0.0.1',
+    'invalid',
+  ])
+    assert.equal(validDestination(addr, true), false);
+  for (const url of [
+    'https://oauth2.googleapis.com/token',
+    'https://www.googleapis.com/webmasters/v3/sites/abc',
+    'https://ssl.bing.com/webmaster/api.svc/json/GetUserSites',
+    'https://api.webmaster.yandex.net/v4/user',
+    'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',
+  ])
+    assert.equal(officialEndpoint(new URL(url)), true);
+  for (const url of [
+    'http://oauth2.googleapis.com/token',
+    'https://oauth2.googleapis.com/token/other',
+    'https://ssl.bing.com:448/webmaster/api.svc/json/x',
+    'https://user@api.webmaster.yandex.net/v4/user',
+    'https://ssl.bing.com.example.com/webmaster/api.svc/json/x',
+    'https://example.com/sitemap.xml',
+    'https://www.googleapis.com/other',
+    'https://api.webmaster.yandex.net/v4/users',
+  ])
+    assert.equal(officialEndpoint(new URL(url)), false);
+});
+
+const refresh26 = (env, action = 'status') =>
+  post(env, 'refresh', { action, ...(action === 'status' ? {} : { confirmed: true }) });
+test('collection accepts only authenticated owner, fixed operations and known bindings', async () => {
+  const env = environment();
+  const s = await refresh26(env);
+  assert.equal(s.state, 'no_connections');
+  assert.equal(s.total, 0);
+  assert.equal((await call(env, '/api/refresh', { action: 'status' }, {}, {})).status, 401);
+  assert.equal(
+    (
+      await call(
+        env,
+        '/api/refresh',
+        { action: 'next', confirmed: true },
+        { origin: 'https://elsewhere.example' },
+      )
+    ).status,
+    403,
+  );
+  await post(env, 'refresh', { action: 'next' }, 403);
+  await post(env, 'refresh', { action: 'next', confirmed: true, site: site_url }, 400);
+  await post(env, 'refresh', { action: 'next', confirmed: true, mode: 'bridge' }, 400);
+  await post(env, 'refresh', { action: 'status', token: 'x' }, 400);
+  await setup(env, ['gsc', 'bing', 'yandex']);
+  const initial = await refresh26(env);
+  assert.deepEqual(initial.covered, { gsc: 1, bing: 1, yandex: 1 });
+  assert.equal(initial.total, 11);
+  assert.equal(initial.complete, 0);
+  assert.ok(!JSON.stringify(initial).includes(site_url));
+  const { dateAt } = require('../lib/seo/store.ts');
+  assert.equal(initial.through, dateAt(-2));
+  let result = initial;
+  for (let n = 0; n < 11 && result.state === 'pending'; n++) result = await refresh26(env, 'next');
+  assert.equal(result.state, 'completed');
+  assert.equal(result.complete, 11);
+  assert.equal(result.failed, 0);
+  assert.equal(result.remaining, 0);
+  const count = network.length;
+  assert.deepEqual(await refresh26(env, 'next'), result);
+  assert.deepEqual(await refresh26(env, 'retry'), result);
+  assert.equal(network.length, count);
+  const report = await wh(env, { action: 'status' });
+  assert.ok(report.days.some((r) => r.dataset === 'performance' && r.source === 'google'));
+  assert.ok(report.windows.some((r) => r.dataset === 'yandexHealth' && r.source === 'yandex'));
+  assert.ok(report.windows.some((r) => r.dataset === 'bingSearch' && r.source === 'bing'));
+  assert.equal(report.runs.length, 11);
+  const list = await post(env, 'connect', { site: site_url, action: 'list' });
+  await post(env, 'connect', {
+    action: 'disconnect',
+    confirmed: true,
+    provider: 'gsc',
+    site: site_url,
+    updated: list.updated,
+  });
+  const later = await refresh26(env);
+  assert.equal(later.total, 6);
+  assert.equal(later.complete, 6);
+  assert.equal(later.covered.gsc, 0);
+});
+test('a single failed report can be retried without repeating successful reports', async () => {
+  const env = environment();
+  await setup(env, ['gsc']);
+  const old = global.fetch;
+  let fail = true,
+    calls = 0;
+  try {
+    global.fetch = async (u, options) => {
+      calls++;
+      if (fail && JSON.parse(options.body).dimensions[0] === 'device')
+        return Response.json({ error: { message: token } }, { status: 503 });
+      return old(u, options);
+    };
+    const result = await refresh26(env, 'next');
+    assert.equal(result.complete, 4);
+    assert.equal(result.state, 'needs_attention');
+    assert.equal(result.issues[0].dataset, 'devices');
+    assert.equal(calls, 5);
+    await refresh26(env, 'next');
+    assert.equal(calls, 5);
+    fail = false;
+    const retry = await refresh26(env, 'retry');
+    assert.equal(retry.state, 'completed');
+    assert.equal(retry.complete, 5);
+    assert.equal(calls, 6);
+  } finally {
+    global.fetch = old;
+  }
+});
+test('overlapping callers cannot double-write, and a new Beijing day unlocks the next period', async () => {
+  const env = environment();
+  await setup(env, ['gsc']);
+  const old = global.fetch,
+    real = Date.now;
+  let release, start;
+  const pause = new Promise((y) => {
+      release = y;
+    }),
+    started = new Promise((y) => {
+      start = y;
+    });
+  try {
+    global.fetch = async (u, opts) => {
+      start();
+      await pause;
+      return old(u, opts);
+    };
+    const first = refresh26(env, 'next');
+    await started;
+    const second = await refresh26(env, 'next');
+    assert.equal(second.state, 'running');
+    assert.ok(second.leaseUntil > real());
+    release();
+    const done = await first;
+    assert.equal(done.complete, 5);
+    assert.equal((await wh(env, { action: 'status' })).runs.length, 5);
+    Date.now = () => real() + 86400000;
+    const later = await refresh26(env);
+    assert.equal(later.complete, 0);
+    assert.notEqual(later.day, done.day);
+  } finally {
+    release();
+    global.fetch = old;
+    Date.now = real;
+  }
+});
+test('provider throttle stops additional reads, retains history and allows other engines', async () => {
+  const env = environment();
+  await setup(env, ['gsc', 'bing']);
+  const old = global.fetch,
+    real = Date.now;
+  let clicks = 0;
+  try {
+    global.fetch = async (u, opts) => {
+      if (new URL(u).hostname === 'www.googleapis.com') {
+        clicks++;
+        return Response.json({ error: token }, { status: 429 });
+      }
+      return old(u, opts);
+    };
+    Date.now = () => Date.parse('2026-12-30T02:00:00Z');
+    let r = await refresh26(env, 'next');
+    assert.equal(clicks, 1);
+    assert.equal(r.failed, 5);
+    assert.equal(r.remaining, 2);
+    r = await refresh26(env, 'next');
+    assert.equal(r.complete, 2);
+    r = await refresh26(env, 'retry');
+    assert.equal(r.state, 'needs_attention');
+    assert.equal(r.retryable, 0);
+    assert.equal(clicks, 1);
+    assert.equal(r.issues[0].code, 429);
+    global.fetch = old;
+    Date.now = () => Date.parse('2026-12-30T03:01:00Z');
+    r = await refresh26(env, 'retry');
+    assert.equal(r.complete, 7);
+  } finally {
+    global.fetch = old;
+    Date.now = real;
+  }
+});
+
+test('Yandex link history requests the required indicator and keeps sparse dates', async () => {
+  const env = environment();
+  await setup(env, ['yandex']);
+  const old = global.fetch;
+  let loaded = false;
+  try {
+    global.fetch = async (url, opts) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/links/external/history')) {
+        assert.equal(u.searchParams.get('indicator'), 'LINKS_TOTAL_COUNT');
+        assert.equal(u.hostname, 'api.webmaster.yandex.net');
+        loaded = true;
+        return Response.json({
+          indicators: {
+            LINKS_TOTAL_COUNT: [
+              { date: '2026-11-30T11:00:00+03:00', value: '2' },
+              { date: '2026-12-20T11:00:00+03:00', value: '9' },
+            ],
+          },
+        });
+      }
+      return old(url, opts);
+    };
+    await sync(env, 'yandexLinks', { start: '2026-12-01', end: '2026-12-22' });
+    const actual = await wh(env, {
+      dataset: 'yandexLinks',
+      channel: 'web',
+      action: 'days',
+      start: '2026-12-01',
+      end: '2026-12-22',
+    });
+    assert.ok(loaded);
+    assert.equal(actual.rows.length, 1);
+    assert.equal(actual.rows[0].LINKS_TOTAL_COUNT, 9);
+    assert.equal(actual.rows[0].date, '2026-12-20');
+  } finally {
+    global.fetch = old;
+  }
+});
+test('the Yandex archive distinguishes capped samples from full event lists', async () => {
+  const env = environment();
+  await setup(env, ['yandex']);
+  const old = global.fetch;
+  let pages = 0;
+  try {
+    global.fetch = async (url, opts) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/search-urls/events/samples')) {
+        pages++;
+        const offset = Number(u.searchParams.get('offset'));
+        return Response.json({
+          count: 1001,
+          samples: Array.from({ length: Math.min(100, 1001 - offset) }, (_, i) => ({
+            url: site_url + 'post-' + (offset + i),
+            event_date: '2026-12-20',
+            event: 'APPEARED_IN_SEARCH',
+          })),
+        });
+      }
+      return old(url, opts);
+    };
+    const base = { start: '2026-12-01', end: '2026-12-22' };
+    const limited = await sync(env, 'yandexIndex', { ...base, limit: 1000 });
+    assert.equal(limited.state, 'partial');
+    assert.equal(limited.count, 1000);
+    assert.equal(pages, 10);
+    const complete = await sync(env, 'yandexIndex', { ...base, limit: 5000 });
+    assert.equal(complete.state, 'ok');
+    assert.equal(complete.count, 1001);
+    assert.equal(pages, 21);
+  } finally {
+    global.fetch = old;
   }
 });

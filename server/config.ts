@@ -36,7 +36,6 @@ export function settings(demo = false) {
     dir,
     demo,
     secure: parsed.protocol === 'https:',
-    bridge: demo ? undefined : process.env.FSEO_API_KEY?.trim() || undefined,
   };
 }
 export type Config = ReturnType<typeof settings>;

@@ -508,10 +508,7 @@ export function Accounts({ close }: { close: () => void }) {
     tx = useText(),
     a = useConfig('accounts');
   const [name, edit] = useState(''),
-    [key, enter] = useState(''),
-    [mode, setMode] = useState('local'),
     [remove, choose] = useState('');
-  const legacy = mode === 'legacy';
   const selected = a.db?.accounts?.find((x: Obj) => x.id === remove);
   const action = selected?.local ? (selected.disabled ? 'enable' : 'disable') : 'remove';
   const verb = action === 'enable' ? '启用账号' : action === 'disable' ? '停用账号' : '移除账号';
@@ -525,14 +522,11 @@ export function Accounts({ close }: { close: () => void }) {
         choose('');
       }
     } else {
-      const res = await a.send(
-        legacy ? { action: 'add', name, token: key.trim() } : { action: 'create-local', name },
-      );
+      const res = await a.send({ action: 'create-local', name });
       if (res) {
         edit('');
-        enter('');
-        w.notify(legacy ? '已连接' : '独立账号已创建');
-        if (!legacy) {
+        w.notify('独立账号已创建');
+        {
           const local = res.accounts.find((item: Obj) => item.local && item.name === name.trim());
           if (local) openAccount(local.id);
         }
@@ -553,19 +547,9 @@ export function Accounts({ close }: { close: () => void }) {
             primary={!remove}
             className={remove && action !== 'enable' ? 'danger' : ''}
             onClick={save}
-            disabled={busy || (!remove && (!name.trim() || (legacy && !key.trim())))}
+            disabled={busy || (!remove && !name.trim())}
           >
-            {tx(
-              a.busy
-                ? '处理中…'
-                : remove
-                  ? action === 'remove'
-                    ? '移除'
-                    : verb
-                  : legacy
-                    ? '连接'
-                    : '创建账号',
-            )}
+            {tx(a.busy ? '处理中…' : remove ? (action === 'remove' ? '移除' : verb) : '创建账号')}
           </Btn>
         </>
       }
@@ -617,19 +601,6 @@ export function Accounts({ close }: { close: () => void }) {
                 ))}
               </div>
             </Wait>
-            <Seg
-              value={mode}
-              aria="账号来源"
-              options={[
-                ['local', '独立账号'],
-                ['legacy', '连接旧账号'],
-              ]}
-              onChange={(v) => {
-                setMode(v);
-                enter('');
-                a.fail('');
-              }}
-            />
             <label className="field">
               {tx('账号名称')}
               <input
@@ -641,30 +612,7 @@ export function Accounts({ close }: { close: () => void }) {
                 placeholder={tx('账号名称')}
               />
             </label>
-            {legacy ? (
-              <>
-                {' '}
-                <label className="field">
-                  FuckSEO API Key
-                  <input
-                    autoComplete="new-password"
-                    className="textctl"
-                    type="password"
-                    placeholder="fseo_…"
-                    value={key}
-                    maxLength={500}
-                    onChange={(e) => enter(e.target.value)}
-                  />
-                </label>
-                <p className="fine">
-                  {tx('使用其他已授权账号的 API Key。验证站点列表后加密保存，切换只影响本标签页。')}
-                </p>
-              </>
-            ) : (
-              <p className="fine">
-                {tx('使用独立的站点、数据源和历史记录，无需旧平台密钥。创建后将在当前标签页切换到新账号。')}
-              </p>
-            )}
+            <p className="fine">{tx('每个账号有独立的站点、授权和历史记录。创建后会在当前标签页打开。')}</p>
           </>
         )}
         {a.err && <Problem message={a.err} />}

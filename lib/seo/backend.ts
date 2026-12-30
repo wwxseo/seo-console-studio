@@ -1,3 +1,4 @@
+import { refreshSearchHistory } from './refresh';
 import { scopedSources, dataCenter } from './source-router';
 import { summarizeLanguageDays, validLanguageBatch } from './language';
 import { childFeeds } from './bing-feeds';
@@ -89,13 +90,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.0.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.1.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.0.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.1.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -213,7 +214,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
         email: user.email,
         name: user.name,
         independent: !!env.seo?.strict,
-        connected: !!env.FSEO_API_KEY || !!env.seo?.strict,
+        connected: !!env.seo?.strict,
         count: tools.length,
       });
     if (req.method !== 'POST') throw new Issue(405, '不支持此请求。');
@@ -236,6 +237,11 @@ export async function handle(req: Request, env: Cloudflare.Env) {
         has_more: !!data.has_more,
         count: data.rows.length,
       });
+    }
+    if (url.pathname === '/api/refresh') {
+      if (b.action !== 'status' && b.confirmed !== true) throw new Issue(403, '请确认本次采集。');
+      const { confirmed, ...rest } = b;
+      return json(await refreshSearchHistory(env, user.id, rest));
     }
     if (url.pathname === '/api/warehouse') return json(await dataCenter(env, user.id, b));
     if (url.pathname === '/api/connect') return json(await connections(env, user.id, b));

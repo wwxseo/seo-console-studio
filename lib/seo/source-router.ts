@@ -16,12 +16,12 @@ import {
   validateRange,
   platformNames,
 } from './warehouse';
-import { resolveNative, localInventory, importWork } from './native';
+import { resolveNative, localInventory } from './native';
 const registryKey = '@sites:registry:v1';
 type Registration = { site: string; origin: 'bridge' | 'user'; registered: number };
 type Registry = { independent: boolean; entries: Registration[] };
 export const registry = (env: Cloudflare.Env, id: string) =>
-  read<Registry>(env, id, registryKey, { independent: false, entries: [] });
+  read<Registry>(env, id, registryKey, { independent: true, entries: [] });
 export function registerSite(value: unknown) {
   const s = siteArg(value);
   // Search Console also exports creator-profile property identifiers.
@@ -57,16 +57,10 @@ export function registerSite(value: unknown) {
     throw new Issue(400, '请输入完整的网站地址或 sc-domain: 域名属性。');
   }
 }
-const oldEnv = (env: Cloudflare.Env) => ({
-  ...env,
-  DB: env.DB,
-  FSEO_API_KEY: env.FSEO_API_KEY,
-  seo: undefined,
-});
 export async function scopedSources(env: Cloudflare.Env, id: string): Promise<Cloudflare.Env> {
   if (!env.DB || env.seo?.user === id) return env;
   const book = (await registry(env, id)).value;
-  const strict = book.independent || !env.FSEO_API_KEY;
+  const strict = true;
   const base: Cloudflare.Env = {
     ...env,
     DB: env.DB,
@@ -75,7 +69,6 @@ export async function scopedSources(env: Cloudflare.Env, id: string): Promise<Cl
     SITE_BOOTSTRAP: env.SITE_BOOTSTRAP,
     SITE_OWNER_EMAIL: env.SITE_OWNER_EMAIL,
     SITE_INDEX_HINTS: env.SITE_INDEX_HINTS,
-    FSEO_API_KEY: strict ? undefined : env.FSEO_API_KEY,
   };
   const stored = book.entries.map((e) => e.site);
   const direct = new Map<string, Promise<Item | null>>();
@@ -86,48 +79,18 @@ export async function scopedSources(env: Cloudflare.Env, id: string): Promise<Cl
   base.seo = {
     user: id,
     strict,
-    hasBridge: !!env.FSEO_API_KEY,
     async resolve(name, a, receipt) {
       if (name === 'list_sites') {
         const sites = stored.map((site_url) => ({ site_url }));
-        if (strict) {
-          const tags = (await read<Item>(base, id, 'profile', {})).value.tags || {};
-          const selected = a.tag ? sites.filter((x) => tags[x.site_url]?.includes?.(a.tag)) : sites;
-          return { data: { sites: selected, total: selected.length, source: 'local' } };
-        }
-        if (!stored.length) return null;
-        try {
-          const remote = await runTool(oldEnv(base), name, a);
-          if (!Array.isArray(remote.sites)) throw new Issue(502, '无法获取远程站点列表。');
-          if (a.tag) return { data: remote };
-          const out = [
-            ...remote.sites,
-            ...sites.filter((v) => !remote.sites.some((x: Item) => (x.site_url || x) === v.site_url)),
-          ];
-          return { data: { ...remote, sites: out, total: out.length } };
-        } catch (e) {
-          if (a.tag) throw e;
-          return { data: { sites, total: sites.length, source: 'local', remote_unavailable: true } };
-        }
+        const tags = (await read<Item>(base, id, 'profile', {})).value.tags || {};
+        const selected = a.tag ? sites.filter((x) => tags[x.site_url]?.includes?.(a.tag)) : sites;
+        return { data: { sites: selected, total: selected.length, source: 'local' } };
       }
       const site = a.site_url;
       if (site && strict && !stored.includes(site)) throw new Issue(403, '请先在本站登记并选择该站点。');
-      const registered = book.entries.find((x) => x.site === site);
-      const managed = strict || registered?.origin === 'user';
-      if (name.startsWith('get_bing_') || name.startsWith('get_yandex_')) {
-        if (!managed) return null;
+      if (name.startsWith('get_bing_') || name.startsWith('get_yandex_'))
         return { data: await storedPlatform(base, id, name, a) };
-      }
-      if (
-        !managed &&
-        (!site ||
-          ['create_note', 'get_notes', 'add_rank_tracking_keywords', 'save_topic_clusters'].includes(name))
-      )
-        return null;
       const auth = site ? await secret(site) : null;
-      if (!auth && !managed) return null;
-      if (!managed && ['get_rank_tracking', 'get_topic_clusters', 'get_segment_trends'].includes(name))
-        return null;
       return { data: await resolveNative(base, id, name, a, auth, stored, receipt) };
     },
   };
@@ -233,7 +196,7 @@ async function storedPlatform(env: Cloudflare.Env, user: string, name: string, a
 }
 export async function dataCenter(env: Cloudflare.Env, id: string, b: Item) {
   const { value: book, updated } = await registry(env, id);
-  const strict = !!env.seo?.strict;
+  const strict = true;
   const site = b.site ? siteArg(b.site) : '';
   const known = book.entries.some((x) => x.site === site);
   if (b.action === 'reusable') {
@@ -252,7 +215,7 @@ export async function dataCenter(env: Cloudflare.Env, id: string, b: Item) {
   if (b.action === 'status') {
     return {
       strict,
-      canBridge: env.seo?.hasBridge ?? !!env.FSEO_API_KEY,
+      canBridge: false,
       updated,
       entries: book.entries,
       registered: known,
@@ -271,26 +234,13 @@ export async function dataCenter(env: Cloudflare.Env, id: string, b: Item) {
   };
   if (['register', 'discover', 'mode'].includes(b.action)) {
     change();
-    if (b.action === 'mode') {
-      if (!b.strict && !env.seo?.hasBridge) throw new Issue(409, '未配置旧数据源。');
-      if (typeof b.strict !== 'boolean' || (!book.entries.length && b.strict))
-        throw new Issue(409, '请先登记站点。');
-      book.independent = b.strict;
-    } else {
-      let incoming: string[];
-      if (b.action === 'discover') {
-        if (strict || !env.FSEO_API_KEY) throw new Issue(409, '已关闭旧数据源。');
-        const list = await runTool(oldEnv(env), 'list_sites', {});
-        if (!Array.isArray(list.sites)) throw new Issue(502, '无法读取站点列表。');
-        incoming = list.sites.map((x: Item) => siteArg(x.site_url || x));
-      } else incoming = [registerSite(site)];
-      for (const s of incoming)
-        if (!book.entries.some((x) => x.site === s))
-          book.entries.push({
-            site: s,
-            registered: Date.now(),
-            origin: b.action === 'register' ? 'user' : 'bridge',
-          });
+    if (b.action === 'discover' || (b.action === 'mode' && b.strict !== true))
+      throw new Issue(409, '此安装仅使用独立数据源。');
+    book.independent = true;
+    if (b.action === 'register') {
+      const s = registerSite(site);
+      if (!book.entries.some((x) => x.site === s))
+        book.entries.push({ site: s, registered: Date.now(), origin: 'user' });
       if (book.entries.length > 150) throw new Issue(413, '最多登记 150 个属性。');
     }
     const saved = await put(env, id, registryKey, book, updated);
@@ -301,19 +251,13 @@ export async function dataCenter(env: Cloudflare.Env, id: string, b: Item) {
   if (b.action === 'sync' || b.action === 'import') {
     if (
       b.confirmed !== true ||
-      !['direct', 'bridge', 'file'].includes(b.mode) ||
+      !['direct', 'file'].includes(b.mode) ||
       (b.action === 'import') !== (b.mode === 'file')
     )
       throw new Issue(403, '请检查数据来源并确认采集。');
-    if (b.mode === 'bridge' && !book.entries.some((e) => e.site === site && e.origin === 'bridge'))
-      throw new Issue(403, '仅可从原账号中已登记的站点迁入。');
     return ingestWindow(env, id, b);
   }
-  if (b.action === 'work') {
-    if (b.confirmed !== true || strict || !book.entries.some((e) => e.site === site && e.origin === 'bridge'))
-      throw new Issue(403, '请确认从已授权站点导入。');
-    return importWork(oldEnv(env), id, site, b.kind);
-  }
+  if (b.action === 'work') throw new Issue(403, '请从自己的备份恢复工作记录。');
   if (b.action === 'preview') {
     const allowed = [
       'get_dashboard',
@@ -342,10 +286,7 @@ export async function dataCenter(env: Cloudflare.Env, id: string, b: Item) {
     check(b.name, args);
     const asOf = b.asOf ? localDate(b.asOf) : undefined;
     if (asOf && asOf > dateAt(0)) throw new Issue(400, '请选择截至今天的日期。');
-    const standalone = await scopedSources(
-      { ...env, seo: undefined, DB: env.DB, FSEO_API_KEY: undefined },
-      id,
-    );
+    const standalone = await scopedSources({ ...env, seo: undefined, DB: env.DB }, id);
     const archive: Cloudflare.Env = {
       ...standalone,
       DB: env.DB,

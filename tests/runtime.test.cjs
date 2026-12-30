@@ -17,7 +17,6 @@ const local = {
   ADMIN_PASSWORD: secret(),
   SITE_VAULT_KEY: secret(),
   HOST: '127.0.0.1',
-  FSEO_API_KEY: '',
 };
 const site = 'https://trails.example/';
 const prop = 'https://trailatlas.example/';
@@ -340,6 +339,33 @@ test('one-shot collector covers leap months and adjacent days and refuses unboun
   const noKey = run(['dist/collect.cjs', '--site', site], x.env);
   assert.equal(noKey.status, 2);
   assert.ok(noKey.stderr.includes('授权'));
+});
+
+test('all-property CLI can read an empty plan without exposing sites or running a job', async (t) => {
+  const x = await boot(t, workspace(t));
+  await x.login();
+  await register(x);
+  const cli = (...args) => run(['dist/collect.cjs', '--all', ...args], x.env);
+  const inspect = cli('--status');
+  assert.equal(inspect.status, 0);
+  const state = JSON.parse(inspect.stdout);
+  assert.equal(state.state, 'no_connections');
+  assert.equal(state.total, 0);
+  assert.equal(state.updated, 0);
+  assert.equal(inspect.stdout.includes(site), false);
+  assert.equal(cli().status, 2);
+  assert.equal(cli('--retry').status, 2);
+  for (const input of [
+    ['--status', '--retry'],
+    ['--site', site],
+    ['--source', 'gsc'],
+    ['--dry-run'],
+    ['--account', 'missing'],
+  ]) {
+    const rejected = cli(...input);
+    assert.equal(rejected.status, 2);
+    assert.equal(rejected.stdout, '');
+  }
 });
 
 test('local account selection for collection never falls back to the main account', async (t) => {

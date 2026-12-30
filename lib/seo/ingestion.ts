@@ -1,5 +1,5 @@
 import { boundSecret } from './connections';
-import { Issue, runTool } from './provider';
+import { Issue } from './provider';
 import { googleAnalytics } from './gsc';
 import { bingData, yandexData } from './webmaster';
 import { type Item, dateAt } from './store';
@@ -50,23 +50,14 @@ export async function ingestWindow(env: Cloudflare.Env, owner: string, b: Item) 
   const days = span(s.start, s.end),
     started = Date.now();
   const provider = s.dataset.startsWith('bing') ? 'bing' : s.dataset.startsWith('yandex') ? 'yandex' : 'gsc';
-  const source: Source =
-    b.action === 'import'
-      ? 'import'
-      : b.mode === 'bridge'
-        ? 'bridge'
-        : provider === 'gsc'
-          ? 'google'
-          : provider;
-  if (source === 'bridge' && (env.seo?.strict || !env.FSEO_API_KEY || s.dataset === 'yandexSearch'))
-    throw new Issue(409, '此来源不可用，请使用直连。');
+  if (
+    !['direct', 'file'].includes(b.mode) ||
+    !['import', 'sync'].includes(b.action) ||
+    (b.mode === 'file') !== (b.action === 'import')
+  )
+    throw new Issue(403, '请选择官方直连或文件导入。');
+  const source: Source = b.action === 'import' ? 'import' : provider === 'gsc' ? 'google' : provider;
   try {
-    const credential =
-      source === 'bridge' || source === 'import' ? null : await boundSecret(env, owner, s.site, provider);
-    if (!credential && source !== 'bridge' && source !== 'import')
-      throw new Issue(409, '请先在数据连接中完成该平台的授权。');
-    // Bridge reads are explicit. Bypass the product router to avoid recursion and accidental source changes.
-    const bridge = { ...env, DB: env.DB, seo: undefined, FSEO_API_KEY: env.FSEO_API_KEY };
     if (source === 'import') {
       if (!Array.isArray(b.rows) || b.rows.length > 5000 || !b.rows.length)
         throw new Issue(400, '导入应包含 1 至 5,000 行。');
@@ -80,6 +71,8 @@ export async function ingestWindow(env: Cloudflare.Env, owner: string, b: Item) 
       if (rows.length !== b.rows.length) throw new Issue(400, '文件包含重复日期或超出区间，请检查后再导入。');
       return await saveResult(env, owner, s, source, started, rows, null, rows.length);
     }
+    const credential = await boundSecret(env, owner, s.site, provider);
+    if (!credential) throw new Issue(409, '请先在数据连接中完成该平台的授权。');
     if (provider === 'gsc') {
       const dims = dimensions[s.dataset],
         rows: Item[] = [];
@@ -95,9 +88,7 @@ export async function ingestWindow(env: Cloudflare.Env, owner: string, b: Item) 
           start_row: rows.length,
           data_state: 'final',
         };
-        const r = credential
-          ? await googleAnalytics(credential, args)
-          : await runTool(bridge, 'query_gsc', args);
+        const r = await googleAnalytics(credential, args);
         if (
           !Array.isArray(r.rows) ||
           r.site_url !== s.site ||
@@ -148,11 +139,10 @@ export async function ingestWindow(env: Cloudflare.Env, owner: string, b: Item) 
     let args: Item = { site_url: s.site, days, end_date: s.end, include_daily: true, limit: 100 };
     if (s.dataset === 'yandexHealth') args = { site_url: s.site, include_absent: true };
     if (s.dataset === 'bingCrawl') args = { site_url: s.site, include_daily: true, limit: 100 };
-    const r: Item = credential
-      ? provider === 'bing'
+    const r: Item =
+      provider === 'bing'
         ? await bingData(credential, method, { ...args, limit: 1000 })
-        : await yandexData(credential, method, { ...args, limit: 1000 })
-      : await runTool(bridge, method, args);
+        : await yandexData(credential, method, { ...args, limit: Math.min(5000, limit) });
     if (!r || r.site_url !== s.site) throw new Issue(502, '返回的站点无效。');
     if (r.period && (r.period.start !== s.start || r.period.end !== s.end))
       throw new Issue(409, '平台的实际结果区间与选定日期不同，请改用已出数日期。');
@@ -166,6 +156,8 @@ export async function ingestWindow(env: Cloudflare.Env, owner: string, b: Item) 
             ? r.links?.length || daily.length
             : daily.length;
     const clipped =
+      r.total_events_reported > r.sampled_events ||
+      r.total_links > r.sampled_links ||
       r.total_matching_samples > (r.events || []).length ||
       r.total_queries > (r.queries || []).length ||
       r.total_pages > (r.pages || []).length ||

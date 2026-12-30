@@ -260,10 +260,11 @@ export async function yandexData(c: Item, name: string, a: Item) {
       change_pct: value == null ? null : pct(value, prev),
     };
   }
+  const sampleCap = cap >= 5000 ? 5000 : 1000;
   const samples = async (method: string, key: string) => {
     let count = 0;
     const rows: Item[] = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < sampleCap / 100; i++) {
       const d = await call(method + '?limit=100&offset=' + i * 100);
       const arr = d[key] || [];
       rows.push(...arr);
@@ -283,7 +284,9 @@ export async function yandexData(c: Item, name: string, a: Item) {
   };
   if (name === 'get_yandex_links') {
     const [h, result] = await Promise.all([
-      call('links/external/history' + period),
+      // This endpoint requires an explicit indicator. The provider returns
+      // a sparse series; only include observed points in the selected range.
+      call('links/external/history?indicator=LINKS_TOTAL_COUNT'),
       samples('links/external/samples', 'links'),
     ]);
     merge(h.indicators);
@@ -292,7 +295,7 @@ export async function yandexData(c: Item, name: string, a: Item) {
       total_links: result.count,
       history_total: stats('LINKS_TOTAL_COUNT'),
       sampled_links: result.rows.length,
-      sample_cap: 1000,
+      sample_cap: sampleCap,
       links: result.rows.slice(0, cap).map((v) => ({
         source: v.source_url,
         destination: v.destination_url,
@@ -323,8 +326,9 @@ export async function yandexData(c: Item, name: string, a: Item) {
     events_totals: totals(['APPEARED_IN_SEARCH', 'REMOVED_FROM_SEARCH']),
     http_totals: totals(['HTTP_2XX', 'HTTP_3XX', 'HTTP_4XX', 'HTTP_5XX', 'OTHER']),
     event_filter: a.event,
-    sample_cap: 1000,
+    sample_cap: sampleCap,
     total_events_reported: sample.count,
+    sampled_events: sample.rows.length,
     total_matching_samples: matches.length,
     events: matches.slice(0, cap).map((x) => ({
       url: x.url,

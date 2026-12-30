@@ -4,13 +4,11 @@ declare namespace Cloudflare {
     BUCKET?: R2Bucket;
     SITE_OWNER_EMAIL?: string;
     SITE_BOOTSTRAP?: string;
-    FSEO_API_KEY?: string;
     SITE_VAULT_KEY?: string;
     SITE_INDEX_HINTS?: string;
     seo?: {
       user: string;
       strict: boolean;
-      hasBridge?: boolean;
       resolve: (name: string, args: Record<string, any>, receipt?: string) => Promise<{ data: any } | null>;
     };
     profileRef?: string;

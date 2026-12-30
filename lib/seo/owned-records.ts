@@ -1,9 +1,7 @@
 import { RE2JS } from 're2js';
 import { dateAt, type Item, read, modify, once } from './store';
-import { Issue, runTool } from './provider';
-import { withKeywords } from './tracking';
+import { Issue } from './provider';
 import { addNoteStats } from './local-note-stats';
-import { baseline } from './baseline';
 
 export type Records = {
   notes: Item[];
@@ -56,93 +54,6 @@ export const testRule = (r: { type: string; value: string }) => {
           : text.includes(term);
   };
 };
-export async function importWork(env: Cloudflare.Env, id: string, site: string, kind: string) {
-  const args = { site_url: site };
-  if (!['notes', 'tracking', 'topics', 'groups'].includes(kind)) throw new Issue(400, '未知的工作数据。');
-  let records: Item[] = [];
-  let tracked: string[] = [];
-  if (kind === 'notes') {
-    const r = await runTool(env, 'get_notes', { ...args, limit: 500, include_metrics: false });
-    if (!Array.isArray(r.notes)) throw new Issue(502, '无法读取笔记。');
-    records = r.notes.map(
-      ({ id, date, title, description, scope, page_urls, shared, author, remind_on }: Item) => ({
-        id,
-        date,
-        title,
-        description,
-        scope,
-        page_urls,
-        shared,
-        author,
-        remind_on,
-      }),
-    );
-  } else if (kind === 'tracking') {
-    const r = await runTool(env, 'get_rank_tracking', { ...args, days: 28, limit: 100 });
-    const seed = await withKeywords(env, id, site, await baseline(env, { site, kind: 'tracking' }));
-    tracked = [...(r.keywords || []).map((k: Item) => k.keyword), ...(seed.tracked || [])].filter(
-      (v) => typeof v === 'string' && v.trim(),
-    );
-    if (!Array.isArray(r.keywords)) throw new Issue(502, '无法读取追踪词。');
-  } else if (kind === 'topics') {
-    const r = await runTool(env, 'get_topic_clusters', { ...args, days: 28, include_queries: false });
-    if (!Array.isArray(r.clusters)) throw new Issue(502, '无法读取主题。');
-    records = r.clusters.map(({ id, name, rules: all, exclude }: Item) => ({
-      id,
-      name,
-      rules: rules(all),
-      exclude: rules(exclude),
-    }));
-  } else {
-    const r = await runTool(env, 'get_segment_trends', { ...args, days: 28 });
-    if (!Array.isArray(r.groups)) throw new Issue(502, '无法读取分组。');
-    records = r.groups.map(({ id, name, dimension, operator, expression, more_conditions }: Item) => ({
-      id,
-      name,
-      dimension,
-      operator,
-      expression,
-      more_conditions,
-    }));
-  }
-  let added = 0;
-  const merged = await modify<Records>(env, id, key(site), empty(), (v) => {
-    if (kind === 'tracking') {
-      const seen = new Set(v.words.map(norm));
-      for (const text of tracked) {
-        if (!seen.has(norm(text))) {
-          v.words.push(text.trim());
-          seen.add(norm(text));
-          added++;
-        }
-      }
-    } else {
-      const list = kind === 'notes' ? v.notes : kind === 'topics' ? v.topics : v.groups;
-      for (const item of records) {
-        if (
-          list.some((old) => old.id === item.id || (kind !== 'notes' && norm(old.name) === norm(item.name)))
-        )
-          continue;
-        list.push(item);
-        added++;
-      }
-    }
-    v.imports[kind] = Date.now();
-    return v;
-  });
-  return {
-    kind,
-    added,
-    total: (kind === 'tracking'
-      ? merged.value.words
-      : kind === 'notes'
-        ? merged.value.notes
-        : kind === 'topics'
-          ? merged.value.topics
-          : merged.value.groups
-    ).length,
-  };
-}
 export async function writeRecord(
   env: Cloudflare.Env,
   id: string,

@@ -29,3 +29,10 @@ coverage/
 .openai/
 tmp/
 backups/
+*oauth*.json
+*OAuth*.json
+*token*.json
+*.zip
+*.tar.gz
+*.sqlitedb
+*.pfx

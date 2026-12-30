@@ -15,7 +15,10 @@ export async function fetchJSON(label: string, url: string, opts: RequestInit = 
       : res.status === 429
         ? '已达到接口请求上限。'
         : '暂时无法读取数据。';
-    throw new Issue(res.status === 429 ? 429 : 502, label + ' HTTP ' + res.status + ' · ' + message);
+    throw new Issue(
+      [401, 403, 429].includes(res.status) ? res.status : 502,
+      label + ' HTTP ' + res.status + ' · ' + message,
+    );
   }
   const obj = (await res.json().catch(() => null)) as Item;
   if (!obj || typeof obj !== 'object' || obj.error || obj.success === false)
@@ -150,10 +153,96 @@ export async function cloudLog(connection: Item, args: Item) {
   return { rows, missing, truncated, host: connection.host, end, days };
 }
 const utf8 = new TextEncoder();
+const gscScope = 'https://www.googleapis.com/auth/webmasters.readonly';
+type Expiring = { token: string; validUntil: number };
+// Only short-lived access tokens are cached. The key covers the exact client,
+// refresh credential and scope. Never retain a Worker request's in-flight I/O.
+const accessCache = new Map<string, Expiring>();
+export function readGoogleGrant(raw: unknown): Item {
+  let parsed: Item;
+  try {
+    parsed = JSON.parse(textArg(raw, 16000));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error();
+  } catch {
+    throw new Issue(400, '请提供有效的只读 OAuth JSON。');
+  }
+  const { client_id, client_secret, refresh_token, scope, token_uri } = parsed;
+  const scopes = scope ?? parsed.scopes;
+  if (
+    (scopes !== undefined && (Array.isArray(scopes) ? scopes.join(' ') : scopes) !== gscScope) ||
+    (token_uri !== undefined && token_uri !== 'https://oauth2.googleapis.com/token') ||
+    typeof client_id !== 'string' ||
+    !/^[-a-zA-Z0-9_]{4,384}\.apps\.googleusercontent\.com$/.test(client_id)
+  )
+    throw new Issue(400, '请使用仅有 webmasters.readonly 权限的 Google OAuth 授权。');
+  return {
+    method: 'refresh',
+    client_id,
+    client_secret: tokenArg(client_secret),
+    refresh_token: tokenArg(refresh_token),
+  };
+}
+async function renewReadOnly(info: Item) {
+  const fingerprint = toBase64(
+    new Uint8Array(
+      await crypto.subtle.digest(
+        'SHA-256',
+        utf8.encode(JSON.stringify([gscScope, info.client_id, info.client_secret, info.refresh_token])),
+      ),
+    ),
+  );
+  const now = Date.now();
+  for (const [key, v] of accessCache) if (v.validUntil <= now) accessCache.delete(key);
+  const active = accessCache.get(fingerprint);
+  if (active) return active.token;
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    client_id: info.client_id,
+    client_secret: info.client_secret,
+    refresh_token: info.refresh_token,
+  });
+  let response: Response;
+  try {
+    response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: AbortSignal.timeout(22000),
+    });
+  } catch {
+    throw new Issue(502, 'Google 授权服务暂时无法连接。');
+  }
+  const result = (await response.json().catch(() => null)) as Item | null;
+  if (response.status === 429) throw new Issue(429, 'Google 授权服务限流，请稍后重试。');
+  if (!response.ok || !result?.access_token) {
+    if (
+      result?.error === 'invalid_grant' ||
+      result?.error === 'invalid_client' ||
+      [400, 401, 403].includes(response.status)
+    )
+      throw new Issue(401, 'Google 只读授权失效，请重新授权。');
+    throw new Issue(502, '无法续期 Google 授权，请稍后重试。');
+  }
+  if (result.scope !== gscScope || String(result.token_type || '').toLowerCase() !== 'bearer')
+    throw new Issue(403, 'Google 未确认仅含 Search Console 只读权限，连接已停止。');
+  const token = tokenArg(result.access_token);
+  const lifetime = Math.min(Number(result.expires_in), 3600) - 120;
+  if (Number.isFinite(lifetime) && lifetime > 0) {
+    if (accessCache.size >= 24) accessCache.delete(accessCache.keys().next().value!);
+    accessCache.set(fingerprint, { token, validUntil: now + lifetime * 1000 });
+  }
+  return token;
+}
+
 export async function googleToken(
   info: Item,
   scope: 'content' | 'webmasters.readonly' = 'content',
 ): Promise<string> {
+  if (info.method === 'refresh') {
+    if (scope !== 'webmasters.readonly') throw new Issue(403, '只读搜索授权不能用于其他服务。');
+    return renewReadOnly(info);
+  }
   if (info.method === 'token') return info.token;
   if (info.method !== 'service') throw new Issue(400, '未指定 Merchant Center 凭据类型。');
   const url = 'https://oauth2.googleapis.com/token',
