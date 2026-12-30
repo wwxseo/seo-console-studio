@@ -217,3 +217,94 @@ test('email HTML is escaped, rank-aware and available with plain fallback', () =
     html,
   );
 });
+test('tab cache isolates keys and accounts, ignores errors and clears pending writes', async () => {
+  const { startViews, viewSlot, resetViews, cacheable } = require('../components/console/quick-view.ts');
+  const { randomSecret } = require('../lib/seo/seal.ts');
+  const old = global.sessionStorage;
+  try {
+    const items = {};
+    global.sessionStorage = new Proxy(
+      { getItem: (k) => items[k], setItem: (k, v) => (items[k] = v), removeItem: (k) => delete items[k] },
+      {
+        ownKeys: () => Object.keys(items),
+        getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }),
+      },
+    );
+    const secret = randomSecret();
+    startViews(secret, 'one');
+    const slot = await viewSlot('one', 'private query');
+    assert.equal(await viewSlot('two', 'private query'), undefined);
+    await slot.save({ items: [{ error: 'failed' }] });
+    assert.equal(await slot.get(), undefined);
+    await slot.save({ title: 'private query' });
+    assert.ok(!JSON.stringify(items).includes('private query'));
+    assert.equal((await slot.get()).value.title, 'private query');
+    startViews(randomSecret(), 'one');
+    assert.equal(await (await viewSlot('one', 'private query')).get(), undefined);
+    resetViews();
+    await slot.save({ x: 1 });
+    assert.equal(Object.keys(items).length, 0);
+    for (const n of ['inspect_urls', 'get_notes', '@mail', '@access', '@session', '@changes'])
+      assert.equal(cacheable(n, {}), false);
+    assert.equal(cacheable('query_gsc', { data_state: 'all' }), false);
+  } finally {
+    global.sessionStorage = old;
+    startViews('', '');
+  }
+});
+test('monthly batches preserve clicks, isolate bindings, refresh on demand and retry failed months', async () => {
+  const { monthPack, windowMonths } = require('../lib/seo/fast-months.ts');
+  const { randomSecret } = require('../lib/seo/seal.ts');
+  const { dateAt } = require('../lib/seo/store.ts');
+  const site = 'https://example.org/',
+    months = windowMonths(dateAt()).slice(0, 2);
+  const rows = new Map();
+  let calls = 0;
+  const env = {
+    SITE_VAULT_KEY: randomSecret(),
+    seo: {
+      strict: true,
+      resolve: async (n, a) => {
+        calls++;
+        assert.equal(n, 'query_gsc');
+        assert.equal(a.row_limit, 25000);
+        if (calls === 2) throw Error('temporary');
+        return { data: { source: 'google', rows: [{ page: site + 'test', clicks: 3, impressions: 23 }] } };
+      },
+    },
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              first: async () => rows.get(args.join('|')),
+              run: async () => {
+                const [u, k, v, t] = sql.startsWith('INSERT') ? args : [args[2], args[3], args[0], args[1]];
+                rows.set(u + '|' + k, { value: v, updated: t });
+                return { meta: { changes: 1 } };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  rows.set('u|@sites:registry:v1', { updated: 1, value: JSON.stringify({ entries: [{ site }] }) });
+  rows.set('u|@bindings:' + site, { updated: 2, value: JSON.stringify({ gsc: { sealed: true } }) });
+  const run = (args = {}) => monthPack(env, 'u', { site, months, ...args });
+  const first = await run();
+  assert.ok(first.items[1].error);
+  assert.deepEqual(first.items[0].rows, [[site + 'test', 3, 23]]);
+  assert.equal((await run()).items.length, 2);
+  assert.equal(calls, 3);
+  await run();
+  assert.equal(calls, 3);
+  await run({ force: true });
+  assert.equal(calls, 5);
+  rows.get('u|@bindings:' + site).updated++;
+  await run();
+  assert.equal(calls, 7);
+  await assert.rejects(run({ site: 'https://other.example/' }));
+  await assert.rejects(run({ months: ['2000-01'] }));
+  assert.equal(calls, 7);
+});

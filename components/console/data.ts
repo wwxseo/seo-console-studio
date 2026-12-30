@@ -1,4 +1,5 @@
 'use client';
+import { activeView, viewSlot, cacheable, resetViews, startViews } from './quick-view';
 import { useCallback, useState, useEffect, createContext, useContext, useRef } from 'react';
 import snapshot from '../../lib/seo/updates.json';
 import { rolloutWindow } from '../../lib/seo/compare';
@@ -271,6 +272,7 @@ export async function request(route: string, b?: any): Promise<any> {
     b = { ...b, account: new URLSearchParams(location.search).get('account') || '' };
   const account = activeAccount();
   const attrs: Record<string, string> = account && route !== 'reader' ? { 'x-seo-account': account } : {};
+  if (route === 'session') attrs['x-studio-start'] = '1';
   const res = await fetch(
     '/api/' + route,
     b === undefined
@@ -282,6 +284,7 @@ export async function request(route: string, b?: any): Promise<any> {
           cache: 'no-store',
         },
   );
+  if (res.status === 401 || res.status === 403) resetViews();
   if (res.redirected && res.url.includes('signin')) throw new Failure(401, '请登录后继续。');
   const data: any = await res.json().catch(() => null);
   if (!res.ok || data == null)
@@ -290,6 +293,17 @@ export async function request(route: string, b?: any): Promise<any> {
       data?.message || '暂时无法读取数据 (' + res.status + ')。',
       res.status === 429 ? retrySeconds(res.headers.get('retry-after')) : 0,
     );
+  if (route === 'session' && !grantId()) {
+    startViews(data.viewKey || '', account);
+    delete data.viewKey;
+    if (data.initialReads && activeAccount() === account) {
+      const { sites, profile } = data.initialReads;
+      if (sites) cache.set(keyOf('list_sites', {}), { value: sites, until: Date.now() + 300000 });
+      if (profile)
+        cache.set(keyOf('@prefs', { key: 'profile' }), { value: profile, until: Date.now() + 300000 });
+    }
+    delete data.initialReads;
+  }
   return data;
 }
 const cache = new Map<string, { value: any; until: number }>(),
@@ -312,6 +326,7 @@ const delayed = async <T>(fn: () => Promise<T>) => {
   }
 };
 export function clearReads(refreshReports = false) {
+  resetViews();
   reloadReports = refreshReports ? new Set([...cache.keys(), ...pending.keys()]) : new Set();
   epoch++;
   cache.clear();
@@ -350,16 +365,26 @@ export function loadData(name: string, args: Obj = {}, force = false): Promise<a
     old = cache.get(key),
     busy = pending.get(requestKey),
     stamp = epoch;
+  if (!force && pending.has('manual:' + key)) return pending.get('manual:' + key)!;
   if (busy) return busy;
-  if (!force && old && old.until > Date.now()) return Promise.resolve(old.value);
+  if (!force && !reloadReports.has(key) && old && old.until > Date.now()) return Promise.resolve(old.value);
   if (force) {
     pending.delete(key);
     cache.delete(key);
   }
   const p = delayed(async () => {
     if (stamp !== epoch) throw new Error('已刷新');
+    const eligible = activeView(activeAccount()) && !grantId() && cacheable(name, args);
+    const slot = eligible ? await viewSlot(activeAccount(), key) : undefined;
+    const refresh = force || reloadReports.has(key);
+    const recent = refresh || !slot ? undefined : await slot.get();
+    if (stamp !== epoch) throw new Error('已刷新');
     let value: any;
-    if (name[0] === '@') value = await request(name.slice(1), name === '@session' ? undefined : args);
+    if (recent !== undefined) value = recent.value;
+    else if (name === '@month-pack') {
+      value = await request('month-pack', { ...args, force: refresh });
+      reloadReports.delete(key);
+    } else if (name[0] === '@') value = await request(name.slice(1), name === '@session' ? undefined : args);
     else {
       const passive = !force && !grantId() && reportRead(name);
       const scope = activeAccount();
@@ -392,7 +417,32 @@ export function loadData(name: string, args: Obj = {}, force = false): Promise<a
       !(name === 'query_gsc' && value?.rows?.length > 4000)
     ) {
       if (cache.size >= 170) cache.delete(cache.keys().next().value!);
-      cache.set(key, { value, until: Date.now() + (name === '@updates' ? 1800000 : 300000) });
+      if (!value?.items?.some?.((v: any) => v.error)) {
+        if (recent === undefined && slot) void slot.save(value);
+        if (name.startsWith('@')) reloadReports.delete(key);
+        cache.set(key, {
+          value,
+          until: recent?.until ?? Date.now() + (name === '@updates' ? 1800000 : 300000),
+        });
+      }
+    }
+    if (
+      recent &&
+      name !== '@month-pack' &&
+      recent.until - Date.now() < 180000 &&
+      pending.get(requestKey) === p &&
+      stamp === epoch &&
+      !backoff.has(activeAccount())
+    ) {
+      setTimeout(() => {
+        if (stamp === epoch && cache.get(key)?.value === value && !pending.has('manual:' + key))
+          void loadData(name, args, true)
+            .then((fresh) => {
+              if (stamp === epoch && cache.get(key)?.value === fresh)
+                for (const cb of listeners.get(key) ?? []) cb(fresh);
+            })
+            .catch(() => {});
+      }, 0);
     }
     return value;
   }).finally(() => {
@@ -403,9 +453,10 @@ export function loadData(name: string, args: Obj = {}, force = false): Promise<a
 }
 export async function mutate(name: string, args: Obj, requestId = crypto.randomUUID()) {
   const d = await request('data', { name, args, confirmed: true, requestId });
-  cache.clear();
+  clearReads();
   return d.data;
 }
+const listeners = new Map<string, Set<(value: any) => void>>();
 export function useAsync(key: string, fn: () => Promise<any>, enabled = true, recoverRead = false): State {
   const work = useContext(Work);
   const version = work?.revision || 0;
@@ -451,8 +502,16 @@ export function useAsync(key: string, fn: () => Promise<any>, enabled = true, re
           }
           if (!off) set({ id: token, data: null, error: errorText(e) });
         });
+    const notify = (data: any) => {
+      if (!off && stamp === epoch) set({ id: token, data, error: '' });
+    };
+    const callbacks = listeners.get(key) ?? new Set<(value: any) => void>();
+    callbacks.add(notify);
+    listeners.set(key, callbacks);
     void read(true);
     return () => {
+      callbacks.delete(notify);
+      if (!callbacks.size) listeners.delete(key);
       off = true;
       clearTimeout(timer);
     };
@@ -463,6 +522,7 @@ export function useAsync(key: string, fn: () => Promise<any>, enabled = true, re
     loading: enabled && r.id !== token,
     retry: () => {
       cache.delete(key);
+      reloadReports.add(key);
       setReload((x) => x + 1);
     },
   };

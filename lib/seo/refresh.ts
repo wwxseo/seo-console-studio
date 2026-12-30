@@ -2,6 +2,7 @@ import { dateAt, needDB, put, read, type Item } from './store';
 import { Issue } from './provider';
 import { registry } from './source-router';
 import { ingestWindow } from './ingestion';
+import { warmLast } from './fast-months';
 import { forgetReports } from './browser-reads';
 import { toBase64 } from './seal';
 
@@ -248,5 +249,12 @@ export async function refreshSearchHistory(env: Cloudflare.Env, owner: string, a
     delete ledger.lease;
     await put(env, owner, ledgerKey, ledger, version);
   }
+  if (
+    first.source === 'gsc' &&
+    Date.now() - start < 12000 &&
+    batch.some((j) => j.dataset === 'pageDays' && ledger.done[j.id]?.state === 'ok') &&
+    batch.every((j) => !ledger.done[j.id]?.code)
+  )
+    await warmLast(env, owner, first.site);
   return status();
 }

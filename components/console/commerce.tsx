@@ -1,16 +1,14 @@
 'use client';
 import React, { useState } from 'react';
 import { RefreshCw, Settings } from 'lucide-react';
-import { request, useRead, useAsync, useWork, num, fixed, pct, path, domain, day, type Obj } from './data';
+import { useRead, useWork, num, fixed, pct, path, domain, day, type Obj } from './data';
 import { Btn, Wait, Seg, Select, Table, Export, IconBtn, Input, TotalStrip, Notice, Problem } from './ui';
 import { useText } from './i18n';
 import { Chart } from './chart';
 
 function useData(provider: string, args: Obj) {
   const w = useWork();
-  return useAsync('channel:' + provider + w.site + JSON.stringify(args), () =>
-    request('connect', { action: 'data', provider, site: w.site, ...args }),
-  );
+  return useRead('@connect', { action: 'data', provider, site: w.site, ...args });
 }
 const count = (rows: Obj[], field: string) => rows.reduce((n, t) => n + (+t[field] || 0), 0);
 const search = (rows: Obj[], term: string) =>

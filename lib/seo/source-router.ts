@@ -82,7 +82,7 @@ export async function scopedSources(env: Cloudflare.Env, id: string): Promise<Cl
     async resolve(name, a, receipt) {
       if (name === 'list_sites') {
         const sites = stored.map((site_url) => ({ site_url }));
-        const tags = (await read<Item>(base, id, 'profile', {})).value.tags || {};
+        const tags = a.tag ? (await read<Item>(base, id, 'profile', {})).value.tags || {} : {};
         const selected = a.tag ? sites.filter((x) => tags[x.site_url]?.includes?.(a.tag)) : sites;
         return { data: { sites: selected, total: selected.length, source: 'local' } };
       }

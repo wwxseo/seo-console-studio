@@ -22,6 +22,7 @@ import {
   aggregate,
   csv,
   loadData,
+  grantId,
   errorText,
   pair,
   type Obj,
@@ -79,11 +80,35 @@ export function Decay() {
   const state = useAsync('decay' + w.site + w.type + months[0], async () => {
     const job = ++stamp.current;
     progress(0);
+    const packs = new Map<number, Promise<any>>();
     const batches = await Promise.allSettled(
-      months.map(async (m) => {
+      months.map(async (m, index) => {
         const d = new Date(m + '-01T00:00:00Z');
         d.setUTCMonth(d.getUTCMonth() + 1);
         try {
+          if (w.user.independent && !w.user.reader && !grantId()) {
+            const offset = index - (index % 4);
+            if (!packs.has(offset))
+              packs.set(
+                offset,
+                loadData('@month-pack', {
+                  site: w.site,
+                  type: w.type,
+                  months: months.slice(offset, offset + 4),
+                }),
+              );
+            const pack = await packs.get(offset);
+            const item = pack.items[index - offset];
+            if (item.error) throw Error(item.error);
+            return {
+              has_more: item.has_more,
+              rows: item.rows.map(([page, clicks, impressions]: [string, number, number]) => ({
+                page,
+                clicks,
+                impressions,
+              })),
+            };
+          }
           return await loadData('query_gsc', {
             site_url: w.site,
             start_date: m + '-01',

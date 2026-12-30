@@ -59,6 +59,7 @@ async function boot() {
       'origin',
       'sec-fetch-site',
       'x-seo-account',
+      'x-studio-start',
       'idempotency-key',
     ]) {
       const v = input.headers[h];

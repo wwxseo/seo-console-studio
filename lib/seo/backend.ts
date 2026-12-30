@@ -10,6 +10,7 @@ import { mailControl } from './mail';
 import { indexControl } from './coverage';
 import { manageKeys, serviceIdentity, usesLocalKey, documentation } from './keys';
 import { getAccount, accounts } from './accounts';
+import { monthPack, tabKey } from './fast-months';
 import { browserRead } from './browser-reads';
 import { manageAccess, reader, teamBoard } from './access';
 import { editedRead, workspaceEdit, restoreKeywords } from './workspace';
@@ -90,13 +91,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.3.1' },
+      serverInfo: { name: 'seo-console-studio', version: '1.4.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.3.1' },
+      serverInfo: { name: 'seo-console-studio', version: '1.4.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -208,6 +209,13 @@ export async function handle(req: Request, env: Cloudflare.Env) {
     user.id = active.id;
     if (req.method === 'GET' && url.pathname === '/api/session')
       return json({
+        ...(env.seo?.strict && req.headers.get('x-studio-start') === '1'
+          ? await Promise.all([
+              tabKey(env, user.id),
+              runTool(env, 'list_sites', {}).catch(() => null),
+              preference(env, user.id, { key: 'profile' }).catch(() => null),
+            ]).then(([viewKey, sites, profile]) => ({ viewKey, initialReads: { sites, profile } }))
+          : {}),
         bootstrap: { ...JSON.parse(env.SITE_BOOTSTRAP || '{}'), seed: undefined },
         account: env.profileRef || '',
         accountName: env.profileName || '',
@@ -284,6 +292,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
     if (url.pathname === '/api/keys') return json(await manageKeys(env, principal, b));
     if (url.pathname === '/api/team-notes') return json(await teamBoard(env, user, b));
     if (url.pathname === '/api/access') return json(await manageAccess(env, user, b));
+    if (url.pathname === '/api/month-pack') return json(await monthPack(env, user.id, b));
     if (url.pathname === '/api/baseline') {
       const seed = await baseline(env, b);
       if (b.kind === 'tracking') return json(await withKeywords(env, user.id, b.site, seed));
