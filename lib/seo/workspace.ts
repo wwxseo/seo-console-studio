@@ -1,3 +1,7 @@
+import { put } from './store';
+import { lock, unlock } from './seal';
+import { registry } from './source-router';
+import { localBook } from './owned-records';
 import { noteExpressions } from './compare';
 import { editedSegments } from './segments';
 import { runTool, Issue, check } from './provider';
@@ -355,4 +359,121 @@ export async function editedRead(env: Cloudflare.Env, user: string, name: string
       ? ranked(env, user, args, edits[args.site_url].removed)
       : portfolioRank(env, user, args, edits);
   return null;
+}
+
+export const noteTools = ['preview_note_change', 'apply_note_change'].map((name, i) => ({
+  name,
+  description: i
+    ? '仅在用户明确确认本次预览后原样提交参数和令牌，软删除或合并本站私有笔记。'
+    : '预览本站私有笔记删除或同日合并。先用 get_notes 查 ID。合并保留首条，展示完整结果并等待用户确认。',
+  annotations: { readOnlyHint: !i, destructiveHint: !!i, openWorldHint: false, idempotentHint: false },
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      site_url: { type: 'string' },
+      action: { type: 'string', enum: ['delete', 'merge'] },
+      note_ids: {
+        type: 'array',
+        items: { type: 'integer', minimum: 1 },
+        minItems: 1,
+        maxItems: 20,
+        uniqueItems: true,
+      },
+      title: { type: 'string', description: '仅合并时可指定新标题' },
+      ...(i ? { confirmed: { type: 'boolean', enum: [true] }, preview_token: { type: 'string' } } : {}),
+    },
+    required: ['site_url', 'action', 'note_ids', ...(i ? ['confirmed', 'preview_token'] : [])],
+  },
+}));
+export async function noteChange(env: Cloudflare.Env, user: string, name: string, b: Item) {
+  const site = siteArg(b?.site_url),
+    ids: number[] = b.note_ids,
+    merge = b.action === 'merge',
+    apply = name === 'apply_note_change';
+  if (
+    !noteTools.some((t) => t.name === name) ||
+    Object.keys(b).some(
+      (k) =>
+        ![
+          'site_url',
+          'action',
+          'note_ids',
+          ...(merge ? ['title'] : []),
+          ...(apply ? ['confirmed', 'preview_token'] : []),
+        ].includes(k),
+    ) ||
+    (!merge && b.action !== 'delete') ||
+    !Array.isArray(ids) ||
+    ids.length < (merge ? 2 : 1) ||
+    ids.length > 20 ||
+    new Set(ids).size !== ids.length ||
+    ids.some((n) => !Number.isSafeInteger(n) || n <= 0)
+  )
+    throw new Issue(400, '请检查操作和笔记 ID，最多选择 20 条。');
+  const secret = env.SITE_VAULT_KEY;
+  if (!secret || !env.seo?.strict || !(await registry(env, user)).value.entries.some((e) => e.site === site))
+    throw new Issue(403, '仅支持已登记的本站独立数据。');
+  const { value: all, updated } = await read<AccountEdits>(env, user, changesKey, {});
+  const v = all[site] || empty(),
+    book = await localBook(env, user, site);
+  const before = ids.map((n) => {
+    const found = book.notes.filter((r) => r.id === n);
+    const r: Item = { ...found[0], ...v.notes[n] };
+    if (found.length !== 1 || found[0].shared || r.shared || r.deleted)
+      throw new Issue(409, '仅可选择当前站点有效的私有笔记。');
+    return r;
+  });
+  let kept: Item | null = null;
+  if (merge) {
+    const first = before[0];
+    if (before.some((r) => r.date !== first.date || (r.remind_on || null) !== (first.remind_on || null)))
+      throw new Issue(400, '合并需要相同的日期和提醒设置。');
+    const scope = before.some((r) => r.scope === 'all') ? 'all' : 'specific';
+    const page_urls = scope === 'all' ? [] : [...new Set(before.flatMap((r) => r.page_urls))];
+    const title = textArg(b.title === undefined ? first.title : b.title);
+    const description = textArg(
+      [...new Set(before.map((r) => [r.title, r.description].filter(Boolean).join('\n')))].join('\n\n'),
+      2000,
+    );
+    if (page_urls.length > 100) throw new Issue(400, '合并后页面超过 100 个。');
+    check('create_note', {
+      site_url: site,
+      title,
+      description,
+      note_date: first.date,
+      page_scope: scope,
+      ...(scope === 'specific' ? { page_urls } : {}),
+      shared: false,
+    });
+    kept = {
+      id: first.id,
+      date: first.date,
+      title,
+      description,
+      scope,
+      page_urls,
+      shared: false,
+      remind_on: first.remind_on || null,
+    };
+  }
+  const result = { site_url: site, action: b.action, before, kept, deleted_ids: ids.slice(merge ? 1 : 0) };
+  const context = JSON.stringify(['note-change-v1', user, updated, result]);
+  if (!apply) {
+    const expires_at = Date.now() + 600000;
+    return { ...result, expires_at, preview_token: await lock(expires_at, secret, context) };
+  }
+  if (
+    b.confirmed !== true ||
+    typeof b.preview_token !== 'string' ||
+    b.preview_token.length > 256 ||
+    (await unlock(b.preview_token, secret, context).catch(() => 0)) <= Date.now()
+  )
+    throw new Issue(409, '请重新预览并确认。');
+  if (kept) v.notes[kept.id] = kept;
+  for (const r of before.slice(merge ? 1 : 0))
+    v.notes[r.id] = { ...v.notes[r.id], id: r.id, title: r.title, date: r.date, deleted: true };
+  all[site] = v;
+  await put(env, user, changesKey, all, updated);
+  return { success: true, ...result };
 }

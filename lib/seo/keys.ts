@@ -11,6 +11,7 @@ type Entry = {
   owner: string;
   profile: string;
   scope: 'read' | 'write';
+  manageNotes?: boolean;
   created: number;
   kind: 'api' | 'mcp';
   until: number;
@@ -56,6 +57,7 @@ export async function manageKeys(env: Cloudflare.Env, user: string, b: Item) {
       profile,
       created: Date.now(),
       scope: b.scope,
+      manageNotes: b.kind === 'mcp' && b.scope === 'write' && b.manageNotes === true,
       kind: b.kind,
       until: ttl ? Date.now() + ttl * 86400000 : 0,
     });
@@ -78,6 +80,11 @@ export async function serviceIdentity(req: Request, env: Cloudflare.Env, kind: '
   if (!k || (k.until && k.until <= Date.now())) throw new Issue(401, '密钥无效、已撤销或已到期。');
   const actor = req.headers.get('x-workspace-user-id');
   if (actor && actor !== k.owner) throw new Issue(403, '请以密钥所有者的身份访问。');
+  if (
+    ['preview_note_change', 'apply_note_change'].includes(name) &&
+    (kind !== 'mcp' || k.scope !== 'write' || !k.manageNotes)
+  )
+    throw new Issue(403, '请创建允许删除与合并私有笔记的 MCP 读写密钥。');
   if (k.scope !== 'write' && (writes.has(name) || name === 'inspect_urls'))
     throw new Issue(403, '该密钥不允许写入或消耗 URL 检查配额。');
   return getAccount(env, k.owner, k.profile);
@@ -123,7 +130,7 @@ export const documentation = (origin: string, kind: string) => {
   if (kind !== 'openapi.json') throw new Issue(404, '未找到该文档。');
   return {
     openapi: '3.1.0',
-    info: { title: 'Search Console Studio · Private API', version: '1.5.2', description: notice },
+    info: { title: 'Search Console Studio · Private API', version: '1.6.0', description: notice },
     servers: [{ url: origin }],
     components: {
       securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Site API Key' } },

@@ -97,6 +97,7 @@ export function Keys({ kind }: { kind: 'api' | 'mcp' }) {
     [scope, select] = useState('read'),
     [days, duration] = useState('0'),
     [ack, agree] = useState(false);
+  const [manageNotes, setManageNotes] = useState(false);
   const [modal, set] = useState(''),
     [id, choose] = useState(''),
     [token, show] = useState('');
@@ -110,6 +111,7 @@ export function Keys({ kind }: { kind: 'api' | 'mcp' }) {
     show('');
     data.fail('');
     agree(false);
+    setManageNotes(false);
     select('read');
     duration('0');
   }
@@ -122,6 +124,7 @@ export function Keys({ kind }: { kind: 'api' | 'mcp' }) {
         scope,
         days: +days,
         writeConfirmed: ack,
+        manageNotes: mcp && scope === 'write' && manageNotes,
       });
       if (r) {
         show(r.token);
@@ -168,7 +171,8 @@ export function Keys({ kind }: { kind: 'api' | 'mcp' }) {
             <div className="grow">
               <b className="break">{k.name}</b>
               <small>
-                {k.hint} · {tx(k.scope === 'write' ? '读写' : '只读')} ·{' '}
+                {k.hint} {k.manageNotes ? tx('允许删除与合并私有笔记') : null} ·{' '}
+                {tx(k.scope === 'write' ? '读写' : '只读')} ·{' '}
                 {new Date(k.created).toLocaleDateString('zh-CN')}
                 {k.until > 0 &&
                   ' · ' +
@@ -241,6 +245,7 @@ export function Keys({ kind }: { kind: 'api' | 'mcp' }) {
                     onChange={(v) => {
                       select(v);
                       agree(false);
+                      setManageNotes(false);
                     }}
                   />
                 </div>
@@ -259,6 +264,16 @@ export function Keys({ kind }: { kind: 'api' | 'mcp' }) {
                     onChange={duration}
                   />
                 </div>
+                {mcp && scope === 'write' ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={manageNotes}
+                      onChange={(e) => setManageNotes(e.target.checked)}
+                    />{' '}
+                    {tx('允许删除与合并私有笔记')}
+                  </label>
+                ) : null}
                 {scope === 'write' ? (
                   <label className="row">
                     <input type="checkbox" checked={ack} onChange={(e) => agree(e.target.checked)} />

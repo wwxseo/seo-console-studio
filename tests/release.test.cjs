@@ -483,3 +483,107 @@ test('verified cross-tab reports expire, isolate sessions and tolerate unavailab
     startViews('', '');
   }
 });
+
+test('MCP private note change safeguards', async () => {
+  const { DatabaseSync } = require('node:sqlite'),
+    db = new DatabaseSync(':memory:');
+  db.exec(
+    'CREATE TABLE preferences(user_id TEXT,pref_key TEXT,value TEXT,updated INTEGER,PRIMARY KEY(user_id,pref_key))',
+  );
+  const env = {
+    SITE_VAULT_KEY: require('../lib/seo/seal.ts').randomSecret(),
+    DB: {
+      prepare(sql) {
+        const s = db.prepare(sql);
+        return {
+          bind(...v) {
+            return {
+              first: () => s.get(...v),
+              all: () => ({ results: s.all(...v) }),
+              run: () => ({ meta: s.run(...v) }),
+            };
+          },
+        };
+      },
+      batch: (list) => list.map((s) => s.run()),
+    },
+  };
+  env.seo = { strict: true };
+  const { noteChange, workspaceEdit } = require('../lib/seo/workspace.ts');
+  const site = 'https://example.com/',
+    user = 'sample';
+  const seed = (key, value) =>
+    db.prepare('INSERT INTO preferences VALUES(?,?,?,1)').run(user, key, JSON.stringify(value));
+  seed('@sites:registry:v1', { independent: true, entries: [{ site }] });
+  seed('@owned:v1:' + site, {
+    notes: [1, 2, 3].map((id) => ({
+      id,
+      title: 'entry' + id,
+      description: 'description' + id,
+      date: new Date().toISOString().slice(0, 10),
+      scope: 'specific',
+      page_urls: [site + id],
+      shared: id === 3,
+    })),
+    words: [],
+    groups: [],
+    topics: [],
+    imports: {},
+  });
+  const input = { site_url: site, action: 'merge', note_ids: [1, 2], title: 'merged' };
+  const preview = (b) => noteChange(env, user, 'preview_note_change', b);
+  const apply = (b, p) =>
+    noteChange(env, user, 'apply_note_change', { confirmed: true, ...b, preview_token: p.preview_token });
+  const list = () => workspaceEdit(env, user, { site, action: 'list' });
+  for (const note_ids of [[1, 1], [1, 3], [1, 4], [1]]) await assert.rejects(preview({ ...input, note_ids }));
+  const p = await preview(input);
+  assert.deepEqual(p.kept.page_urls, [site + '1', site + '2']);
+  assert.match(p.kept.description, /description2/);
+  await assert.rejects(apply({ ...input, confirmed: false }, p));
+  await assert.rejects(apply({ ...input, title: 'different' }, p));
+  assert.equal((await list()).notes.length, 0);
+  const del = { site_url: site, action: 'delete', note_ids: [1] };
+  const stale = await preview(del);
+  await apply(input, p);
+  const scoped = await require('../lib/seo/source-router.ts').scopedSources({ ...env, seo: undefined }, user);
+  const readNotes = async () => {
+    const args = { site_url: site, include_metrics: false };
+    return (
+      (await require('../lib/seo/workspace.ts').editedRead(scoped, user, 'get_notes', args)) ??
+      (await require('../lib/seo/provider.ts').runTool(scoped, 'get_notes', args))
+    ).notes;
+  };
+  assert.deepEqual(
+    (await readNotes()).filter((r) => r.id !== 3).map((r) => r.title),
+    ['merged'],
+  );
+  await assert.rejects(apply(input, p));
+  await assert.rejects(apply(del, stale));
+  assert.equal((await list()).notes.find((n) => n.id === 2).deleted, true);
+  await apply(del, await preview(del));
+  assert.equal((await list()).notes.filter((n) => n.deleted).length, 2);
+  assert.equal((await readNotes()).length, 1);
+  for (const id of [1, 2])
+    await workspaceEdit(env, user, {
+      action: 'note.reset',
+      site,
+      id,
+      confirmed: true,
+      updated: (await list()).updated,
+    });
+  assert.deepEqual((await readNotes()).map((r) => r.title).sort(), ['entry1', 'entry2', 'entry3']);
+  const { manageKeys, serviceIdentity } = require('../lib/seo/keys.ts');
+  const keys = await manageKeys(env, user, { action: 'list' });
+  const { token } = await manageKeys(env, user, {
+    action: 'create',
+    name: 'test',
+    kind: 'mcp',
+    scope: 'write',
+    confirmed: true,
+    writeConfirmed: true,
+    updated: keys.updated,
+  });
+  const req = new Request(site, { headers: { authorization: 'Bearer ' + token } });
+  await assert.rejects(serviceIdentity(req, env, 'mcp', 'apply_note_change'), /MCP/);
+  db.close();
+});

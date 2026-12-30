@@ -1,3 +1,4 @@
+import { noteTools, noteChange } from './workspace';
 import { refreshSearchHistory } from './refresh';
 import { scopedSources, dataCenter } from './source-router';
 import { summarizeLanguageDays, validLanguageBatch } from './language';
@@ -91,13 +92,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.5.2' },
+      serverInfo: { name: 'seo-console-studio', version: '1.6.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.5.2' },
+      serverInfo: { name: 'seo-console-studio', version: '1.6.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -111,20 +112,35 @@ async function mcp(req: Request, env: Cloudflare.Env) {
   }
   if (method === 'tools/list')
     return ok({
-      tools: tools.map((t) => ({
-        ...t,
-        annotations: {
-          readOnlyHint: !writes.has(t.name),
-          destructiveHint: t.name === 'save_topic_clusters',
-          openWorldHint: true,
-          idempotentHint: !writes.has(t.name) && t.name !== 'inspect_urls',
-        },
-      })),
+      tools: [
+        ...tools.map((t) => ({
+          ...t,
+          annotations: {
+            readOnlyHint: !writes.has(t.name),
+            destructiveHint: t.name === 'save_topic_clusters',
+            openWorldHint: true,
+            idempotentHint: !writes.has(t.name) && t.name !== 'inspect_urls',
+          },
+        })),
+        ...noteTools,
+      ],
     });
   if (method !== 'tools/call') return err(-32601, 'Unknown method');
   const name = params?.name;
   const who = usesLocalKey(req) ? await serviceIdentity(req, env, 'mcp', name) : { ...owner(req, env), env };
   env = await scopedSources(who.env, who.id);
+  if (noteTools.some((t) => t.name === name)) {
+    try {
+      const data = await noteChange(env, who.id, name, params.arguments);
+      return ok({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+    } catch (e) {
+      return ok({
+        isError: true,
+        content: [{ type: 'text', text: e instanceof Issue ? e.message : '操作失败，请重新查询笔记。' }],
+      });
+    }
+  }
+
   if (!tools.some((t) => t.name === name)) return err(-32602, 'Unknown tool');
   try {
     const result = await invoke(

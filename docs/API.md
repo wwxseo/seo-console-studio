@@ -1,6 +1,6 @@
 # REST API 和 MCP
 
-工作台提供 32 个工具。网页的「MCP 工具」页面、REST 和 MCP 使用同一份 [参数定义](../lib/seo/schema.json)。这里用本机正式部署的默认地址举例。远程部署时请替换为自己的 HTTPS 域名。
+工作台提供 32 个通用工具和 2 个 MCP 专用笔记管理工具。网页的「MCP 工具」页面、REST 和 MCP 使用同一份 [参数定义](../lib/seo/schema.json)。这里用本机正式部署的默认地址举例。远程部署时请替换为自己的 HTTPS 域名。
 
 ## 先验证访问
 
@@ -133,3 +133,14 @@ curl --fail-with-body -sS -X POST "$BASE/mcp" \
 服务支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`、`prompts/list` 和 `prompts/get`。工具运行结果可从 `result.content` 读取。还要检查 JSON-RPC 的 `error` 和 `result.isError`。发现工具清单不代表已有读取个人数据的权限。
 
 远程托管的客户端无法访问用户电脑的 `127.0.0.1`。需要远程连接时，请先按[部署文档](DEPLOY.md)配置自己的 HTTPS 服务。
+
+## 私有笔记管理
+
+在设置中创建 MCP 读写密钥并勾选「允许删除与合并私有笔记」。仅支持独立模式下当前账号已登记站点的本地私有笔记。现有密钥无法执行这两个工具。
+
+1. 使用 `get_notes`（`include_metrics=false`）核对站点、日期和 ID。
+2. 调用 `preview_note_change`，例如 `{"site_url":"https://example.com/","action":"merge","note_ids":[1,2],"title":"页面调整"}`。删除时使用 `delete` 并省略标题。
+3. 向用户展示原文、保留项及待删除 ID。获得明确确认后，用相同参数加上 `confirmed=true` 和返回的 `preview_token` 调用 `apply_note_change`。客户端负责询问用户。令牌有效期十分钟，工作台编辑记录变化后需重新预览。提交超时先回读核对。
+4. 用 `get_notes` 回读。删除为软删除。需要恢复时，在工作台逐条恢复原始笔记，恢复会一并清除该条的后续编辑。
+
+每次最多 20 条。合并至少两条，日期和提醒时间须一致。保留首条 ID 和默认标题，拼接去重后的标题与正文，页面取并集，包含全站记录时范围为全站。正文超过 2000 字符或指定页面超过 100 个时拒绝提交。
