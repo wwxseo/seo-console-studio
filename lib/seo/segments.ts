@@ -118,28 +118,32 @@ export async function editedSegments(env: Cloudflare.Env, user: string, args: It
   const preceding =
     base.previous_period ||
     (days <= 240 ? { start: dateAt(-days, current.start), end: dateAt(-1, current.start) } : undefined);
-  for (const item of active.slice(0, 10)) {
-    try {
-      added.push(
-        await metricForGroup(
-          env,
-          user,
-          args.site_url,
-          item,
-          current,
-          preceding,
-          args.search_type || 'web',
-          !!args.include_daily,
-        ),
-      );
-    } catch (err) {
-      // Keep the other groups available and never turn a failure into a zero.
-      added.push({
-        ...item,
-        local: true,
-        error: err instanceof Issue ? err.message : '暂时无法读取该分组。',
-      });
-    }
+  for (let offset = 0; offset < Math.min(active.length, 10); offset += 2) {
+    added.push(
+      ...(await Promise.all(
+        active.slice(offset, offset + 2).map(async (item) => {
+          try {
+            return await metricForGroup(
+              env,
+              user,
+              args.site_url,
+              item,
+              current,
+              preceding,
+              args.search_type || 'web',
+              !!args.include_daily,
+            );
+          } catch (err) {
+            // Keep the other groups available and never turn a failure into a zero.
+            return {
+              ...item,
+              local: true,
+              error: err instanceof Issue ? err.message : '暂时无法读取该分组。',
+            };
+          }
+        }),
+      )),
+    );
   }
   const groups = [...retained, ...added];
   const hidden = local.filter((g) => g.hidden && g.provider).length,

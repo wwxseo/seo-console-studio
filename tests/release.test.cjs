@@ -356,6 +356,16 @@ test('server snapshots isolate accounts, binding revisions, requests and manual 
       },
     );
   assert.equal((await run()).matched, 2);
+  const whole = await snapshot(
+    env,
+    'a',
+    'get_rank_tracking',
+    a,
+    { enabled: true, rankRequest: a },
+    async () => assert.fail('expected warm ranking snapshot'),
+  );
+  assert.equal(whole.keywords.length, 2);
+  assert.equal((await run()).keywords.length, 1);
   assert.equal((await run('a', { search: 'Beta' })).keywords[0].keyword, 'beta term');
   assert.equal((await run('a', { view: 'improved' })).matched, 1);
   assert.equal(calls, 1);

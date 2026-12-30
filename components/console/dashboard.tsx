@@ -87,6 +87,21 @@ export const defaultDates = (w: View) =>
   w.days <= 90 && !w.start && w.compare !== 'year' && w.compare !== 'custom' && !w.filters.length;
 export async function pairQueries(w: View, dim: string[], limit = 1000) {
   const raw = rawArgs(w, dim, { row_limit: limit });
+  if (w.compare !== 'off' && w.days <= 242 && dim.length === 1 && dim[0] === 'date') {
+    const estimate = previous(w, w.end || day(-2));
+    const [a, b] = await Promise.all([
+      loadData('query_gsc', raw),
+      loadData('query_gsc', { ...raw, ...estimate }).then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      ),
+    ]);
+    const actual = previous(w, a.end_date);
+    if (actual.start_date !== estimate.start_date || actual.end_date !== estimate.end_date)
+      return { a, b: await loadData('query_gsc', { ...raw, ...actual }) };
+    if ('error' in b) throw b.error;
+    return { a, b: b.value };
+  }
   const a = await loadData('query_gsc', raw);
   const b =
     w.compare !== 'off' && w.days <= 242

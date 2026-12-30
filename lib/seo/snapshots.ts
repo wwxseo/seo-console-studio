@@ -1,13 +1,15 @@
 import { gzipSync, gunzipSync, strFromU8 } from 'fflate';
 import { bytesOf, toBase64, lock, unlock } from './seal';
 import { read, dateAt, type Item } from './store';
-export type SnapshotMode = { enabled: boolean; refresh: boolean; hit: boolean };
+export type SnapshotMode = { enabled: boolean; refresh: boolean; hit: boolean; rankRequest?: Item };
 const prefix = '@view15:';
 const lifetime = 6 * 3600000;
 const names = new Set([
   'query_gsc',
   'get_dashboard',
   'get_rank_tracking',
+  'get_topic_clusters',
+  'get_segment_trends',
   'get_site_sparkline',
   'get_new_pages',
   'get_cannibalization',
@@ -90,14 +92,22 @@ export async function snapshot(
     !a.end_date &&
     (a.days || 28) <= 365 &&
     (a.row_limit || 1000) > (a.days || 28);
-  const deliver = (data: Item) => (rank ? sliceRanks(data, a) : data);
+  const deliver = (data: Item) =>
+    rank ? sliceRanks(data, mode.rankRequest === a ? { ...a, limit: 10000 } : a) : data;
   let key: string, ctx: string, prior: Item | undefined;
   try {
     const versions = await db
       .prepare(
         'SELECT pref_key,updated FROM preferences WHERE user_id=? AND pref_key IN (?,?,?) ORDER BY pref_key',
       )
-      .bind(id, '@sites:registry:v1', '@bindings:' + site, rank ? '@owned:v1:' + site : '@sites:registry:v1')
+      .bind(
+        id,
+        '@sites:registry:v1',
+        '@bindings:' + site,
+        rank || name === 'get_topic_clusters' || name === 'get_segment_trends'
+          ? '@owned:v1:' + site
+          : '@sites:registry:v1',
+      )
       .all();
     const fingerprint = JSON.stringify([
       id,
@@ -152,7 +162,9 @@ export async function snapshot(
     !data.error &&
     !data.partial &&
     !data.partial_failure &&
-    !data.truncated &&
+    (!data.truncated ||
+      (name === 'get_topic_clusters' && data.unclustered?.matched_queries?.length === a.unclustered_limit)) &&
+    !data.groups?.some?.((g: Item) => g.error) &&
     !data.has_more &&
     dateAt() === today
   ) {

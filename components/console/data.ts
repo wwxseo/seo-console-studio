@@ -397,6 +397,9 @@ export function loadData(name: string, args: Obj = {}, force = false): Promise<a
             name,
             args,
             ...(passive ? { viewRead: true } : {}),
+            ...(passive && name === 'get_rank_tracking' && args.limit === 100 && args.days === 90
+              ? { completeRanks: true }
+              : {}),
             ...(passive && reloadReports.has(key) ? { refreshView: true } : {}),
           })
         ).data;

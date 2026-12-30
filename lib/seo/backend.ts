@@ -91,13 +91,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.5.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.5.1' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.5.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.5.1' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -205,7 +205,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
       return json(await accounts(env, principal, await payload(req)));
     }
     const active = await getAccount(env, principal, req.headers.get('x-seo-account'));
-    const snapshotMode = { enabled: false, refresh: false, hit: false };
+    const snapshotMode: import('./snapshots').SnapshotMode = { enabled: false, refresh: false, hit: false };
     env = await scopedSources(active.env, active.id, snapshotMode);
     user.id = active.id;
     if (req.method === 'GET' && url.pathname === '/api/session')
@@ -312,6 +312,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
     const fresh = () => invoke(env, user.id, b.name, b.args ?? {}, b.requestId);
     if (b.viewRead === true && !writes.has(b.name) && b.name !== 'inspect_urls') {
       snapshotMode.enabled = true;
+      if (b.completeRanks === true && b.name === 'get_rank_tracking') snapshotMode.rankRequest = b.args;
       snapshotMode.refresh = b.refreshView === true;
       const result = await browserRead(env, user.id, b.name, b.args ?? {}, fresh, b.refreshView === true);
       return json({ data: result.data }, 200, {
