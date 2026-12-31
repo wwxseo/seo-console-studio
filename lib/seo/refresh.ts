@@ -7,7 +7,8 @@ import { warmLast } from './fast-months';
 import { forgetReports } from './browser-reads';
 import { toBase64 } from './seal';
 
-type SourceName = 'gsc' | 'bing' | 'yandex';
+import { collectGA } from './ga';
+type SourceName = 'gsc' | 'bing' | 'yandex' | 'ga4';
 type SliceJob = {
   id: string;
   slot: number;
@@ -32,7 +33,7 @@ type Ledger = {
   last?: number;
 };
 const ledgerKey = '@official-refresh:v1';
-const sources = ['gsc', 'bing', 'yandex'] as const;
+const sources = ['gsc', 'bing', 'yandex', 'ga4'] as const;
 // Re-read overlapping periods to pick up late, corrected and finalized values. A
 // date dimension makes adjacent windows reusable without adding overlapping rows.
 const ranges: Record<SourceName, Array<[string, number, number?]>> = {
@@ -49,6 +50,7 @@ const ranges: Record<SourceName, Array<[string, number, number?]>> = {
     ['bingQueries', 180],
     ['bingPages', 180],
   ],
+  ga4: [['gaDaily', 7]],
   yandex: [
     ['yandexSearch', 90],
     ['yandexIndex', 28, 1000],
@@ -113,8 +115,8 @@ async function plan(env: Cloudflare.Env, owner: string, day: string) {
 const fresh = (day: string): Ledger => ({ day, done: {} });
 const pauseMs = 60000 * 60;
 function summary(ledger: Ledger, jobs: SliceJob[], now: number) {
-  const covered = { gsc: 0, bing: 0, yandex: 0 };
-  const progress = { gsc: 0, bing: 0, yandex: 0 };
+  const covered = { gsc: 0, bing: 0, yandex: 0, ga4: 0 };
+  const progress = { gsc: 0, bing: 0, yandex: 0, ga4: 0 };
   const failed: { property: number; source: string; dataset: string; code: number; retryAfter: number }[] =
     [];
   const warnings: { property: number; dataset: string; state: string; rows: number }[] = [];
@@ -219,20 +221,22 @@ export async function refreshSearchHistory(env: Cloudflare.Env, owner: string, a
       let outcome: Outcome;
       try {
         const r =
-          j.dataset === 'bingQueries' || j.dataset === 'bingPages'
-            ? await collectBingDetails(env, owner, j.site, j.dataset === 'bingQueries' ? 'QUERY' : 'URL')
-            : j.dataset === 'yandexQueries' || j.dataset === 'yandexPages'
-              ? await collectDetails(env, owner, j.site, j.dataset === 'yandexQueries' ? 'QUERY' : 'URL')
-              : await ingestWindow(env, owner, {
-                  action: 'sync',
-                  mode: 'direct',
-                  site: j.site,
-                  dataset: j.dataset,
-                  channel: 'web',
-                  start: j.start,
-                  end: j.end,
-                  limit: j.limit,
-                });
+          j.dataset === 'gaDaily'
+            ? await collectGA(env, owner, j.site)
+            : j.dataset === 'bingQueries' || j.dataset === 'bingPages'
+              ? await collectBingDetails(env, owner, j.site, j.dataset === 'bingQueries' ? 'QUERY' : 'URL')
+              : j.dataset === 'yandexQueries' || j.dataset === 'yandexPages'
+                ? await collectDetails(env, owner, j.site, j.dataset === 'yandexQueries' ? 'QUERY' : 'URL')
+                : await ingestWindow(env, owner, {
+                    action: 'sync',
+                    mode: 'direct',
+                    site: j.site,
+                    dataset: j.dataset,
+                    channel: 'web',
+                    start: j.start,
+                    end: j.end,
+                    limit: j.limit,
+                  });
         outcome = { state: r.state as Outcome['state'], rows: r.count, at: Date.now(), attempts };
       } catch (e) {
         const code = e instanceof Issue ? e.status : 500;

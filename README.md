@@ -379,3 +379,11 @@ node scripts/gmail-authorize.mjs "$HOME/client_secret.json" "$HOME/gmail-grant.j
 3. 用 HTTPS 或本机回环地址登录自己的工作台。在设置的发件服务中选 Gmail API，填授权账号邮箱，导入生成的 gmail-grant.json 并保存。文件包含长期凭证，成功后从电脑删除或加密保管。不要提交到 Git、公开目录或问题反馈。
 4. 逐站核对收件地址、监测对象与阈值，预览报告再试发，确认收到后开启每日异常提醒及每周报告。每天检查已追踪关键词、页面组与主题组，无异常时不发提醒。每周一独立发送周报。后台运行条件见每日采集说明。
 5. 全账号共用一项发件配置。也可以选择 Resend，填写已验证域名的邮箱和发送密钥。更换后需要逐站重新确认。断开会删除本服务保存的发件配置，如需撤销 Google 授权请到 Google 账号管理第三方访问权限，留意同一项目下的其他授权。
+
+## Google Analytics 4
+
+在 Google Cloud 开启 Analytics Admin API 和 Analytics Data API，下载桌面应用 OAuth 客户端 JSON。在本机运行 `node scripts/ga4-authorize.mjs ~/client.json ~/ga4-readonly.json`，使用有权读取属性的账号同意单独的 `analytics.readonly` 权限。授权文件仅在自己的工作台导入，切勿提交到仓库。在已登记站点的「Google Analytics」输入数字属性 ID，选择授权文件并连接。断开会停止采集，归档仍加密保留。可在 Google 账号中撤销授权。
+
+「补采全部历史」从属性创建日开始按最多 366 天分批查询到昨日。保持页面打开至结束。启用后台采集后每日复查最近 7 天，临近日期可能调整。仅持久保存按日汇总的流量和联系事件。历史归档每次查看最多 480 天，缺失日期不会补零。实时和封闭漏斗按整个属性读取，漏斗顺序为 page_view → form_start → form_submit → generate_lead。其他报表按主机名筛选，按需查询 GA4。区间用户及会话以单独的区间报告为准。AI 引荐按已知来源域名识别。
+
+MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","view":"seo"}`，可传 start_date 和 end_date，最多返回 500 行。联合分析去除查询参数，按路径匹配 GSC 网页搜索前 25,000 行和 GA4 google / organic。点击、会话及联系事件口径不同，不能按关键词归因或直接视为有效询盘。邮件设置可选 GA4，沿用点击变化阈值与最低基数。

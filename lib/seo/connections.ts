@@ -1,3 +1,4 @@
+import { gaConnect } from './ga-client';
 import { gscConnect, verifyGscSite, isBrandQuery, brandQuery } from './gsc';
 import { forgetReports } from './browser-reads';
 import { Issue, check } from './provider';
@@ -24,7 +25,7 @@ export async function connections(env: Cloudflare.Env, user: string, b: Item) {
   const list = () => ({
     updated: all.updated,
     providers: Object.fromEntries(
-      ['bing', 'yandex', 'cloudflare', 'gmc', 'gsc'].map((x) => [
+      ['bing', 'yandex', 'cloudflare', 'gmc', 'gsc', 'ga4'].map((x) => [
         x,
         { ...metadata(x, all.value[x] || {}), ...(env.seo?.strict ? { preset: false } : {}) },
       ]),
@@ -34,7 +35,8 @@ export async function connections(env: Cloudflare.Env, user: string, b: Item) {
     const out = list();
     return { ...out, strict: !!env.seo?.strict };
   }
-  if (!['bing', 'yandex', 'cloudflare', 'gmc', 'gsc'].includes(name)) throw new Issue(400, '无效的平台。');
+  if (!['bing', 'yandex', 'cloudflare', 'gmc', 'gsc', 'ga4'].includes(name))
+    throw new Issue(400, '无效的平台。');
   const k = key(site) + '|' + name;
   const v = all.value[name] || {};
   if (b.action === 'data') {
@@ -63,13 +65,22 @@ export async function connections(env: Cloudflare.Env, user: string, b: Item) {
         : await webmasterConnect(site, name, shared.token)
       : name === 'gsc'
         ? await gscConnect(site, b)
-        : name === 'gmc'
-          ? await merchantConnect(b)
-          : name === 'cloudflare'
-            ? await cfConnect(site, tokenArg(b.token))
-            : await webmasterConnect(site, name, tokenArg(b.token));
+        : name === 'ga4'
+          ? await gaConnect(site, b)
+          : name === 'gmc'
+            ? await merchantConnect(b)
+            : name === 'cloudflare'
+              ? await cfConnect(site, tokenArg(b.token))
+              : await webmasterConnect(site, name, tokenArg(b.token));
     const sealed = await encrypt(env, user, k, credential);
-    const label = name === 'gmc' ? credential.account : name === 'cloudflare' ? credential.domain : site;
+    const label =
+      name === 'ga4'
+        ? credential.property
+        : name === 'gmc'
+          ? credential.account
+          : name === 'cloudflare'
+            ? credential.domain
+            : site;
     all.value[name] = {
       sealed,
       label,

@@ -848,7 +848,7 @@ test('collection accepts only authenticated owner, fixed operations and known bi
   await post(env, 'refresh', { action: 'status', token: 'x' }, 400);
   await setup(env, ['gsc', 'bing', 'yandex']);
   const initial = await refresh26(env);
-  assert.deepEqual(initial.covered, { gsc: 1, bing: 1, yandex: 1 });
+  assert.deepEqual(initial.covered, { gsc: 1, bing: 1, yandex: 1, ga4: 0 });
   assert.equal(initial.total, 15);
   assert.equal(initial.complete, 0);
   assert.ok(!JSON.stringify(initial).includes(site_url));
@@ -1338,5 +1338,97 @@ test('weekly mail retries rejection but never replays unknown delivery', async (
     Date.now = now;
     provider.runTool = original;
     global.fetch = old;
+  }
+});
+
+test('GA4 joins only the selected host, keeps absent rows and weights positions', () => {
+  const { joinSEO } = require('../lib/seo/ga.ts');
+  const out = joinSEO(
+    [{ name: '/x', sessions: 50, whatsapp_click: 0, generate_lead: 0 }, { name: '/new' }],
+    ['/x?a', '/x', '/other']
+      .map((p, i) => ({
+        page: 'https://example.org' + p,
+        clicks: 1,
+        impressions: i ? 30 : 10,
+        position: i ? 4 : 8,
+      }))
+      .concat([{ page: 'https://other.org/x', clicks: 100 }]),
+    'example.org',
+  );
+  assert.equal(out.length, 3);
+  assert.equal(out[0].position, 5);
+  assert.equal(out[0].clicks, 2);
+  assert.equal(out[0].opportunity, '检查联系入口');
+  assert.equal(out.find((r) => r.name === '/new').clicks, undefined);
+});
+test('GA4 read-only binding, confirmed encrypted history, restricted data and disconnect', async () => {
+  const env = environment();
+  await setup(env);
+  const prev = global.fetch;
+  const scope = 'https://www.googleapis.com/auth/analytics.readonly';
+  let limited = false;
+  try {
+    global.fetch = async (url, init) => {
+      if (url.includes('oauth2.googleapis.com'))
+        return Response.json({ access_token: token, scope, token_type: 'Bearer', expires_in: 3600 });
+      if (url.includes('/dataStreams'))
+        return Response.json({ dataStreams: [{ webStreamData: { defaultUri: site_url } }] });
+      if (url.includes('analyticsadmin.'))
+        return Response.json({
+          name: 'properties/12345',
+          timeZone: 'UTC',
+          createTime: '2025-01-01T00:00:00Z',
+        });
+      assert.ok(url.includes('analyticsdata.googleapis.com'));
+      const b = JSON.parse(init.body);
+      return Response.json({
+        dimensionHeaders: b.dimensions,
+        metricHeaders: b.metrics,
+        metadata: { subjectToThresholding: limited },
+        rowCount: 1,
+        rows: [
+          {
+            dimensionValues: [{ value: '20250102' }, { value: 'whatsapp_click' }],
+            metricValues: b.metrics.map((m) => ({ value: m.name === 'sessions' ? '42' : '2' })),
+          },
+        ],
+      });
+    };
+    const connect = {
+      site: site_url,
+      action: 'connect',
+      provider: 'ga4',
+      confirmed: true,
+      updated: 0,
+      property: '12345',
+    };
+    const grant = {
+      client_id: 'mock-client.apps.googleusercontent.com',
+      client_secret: token,
+      refresh_token: token,
+      scope,
+    };
+    await post(
+      env,
+      'connect',
+      { ...connect, token: JSON.stringify({ ...grant, scope: scope + ' extra' }) },
+      400,
+    );
+    const r = await post(env, 'connect', { ...connect, token: JSON.stringify(grant) });
+    assert.ok(r.providers.ga4.connected);
+    const b = { site_url, start_date: '2025-01-01', end_date: '2025-01-03', action: 'collect' };
+    await post(env, 'ga4', b, 403);
+    await post(env, 'ga4', { ...b, confirmed: true });
+    limited = true;
+    await post(env, 'ga4', { ...b, confirmed: true }, 502);
+    const history = { ...b, action: 'read', view: 'archive' };
+    const x = await post(env, 'ga4', history);
+    assert.equal(x.rows.length, 1);
+    assert.equal(x.rows[0].sessions, 42);
+    assert.equal(x.rows[0].whatsapp_click, 2);
+    await post(env, 'connect', { ...connect, action: 'disconnect', updated: r.updated });
+    await post(env, 'ga4', history, 409);
+  } finally {
+    global.fetch = prev;
   }
 });

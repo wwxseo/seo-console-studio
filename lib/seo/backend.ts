@@ -1,3 +1,4 @@
+import { gaTool, gaRead, gaControl } from './ga';
 import { noteTools, noteChange } from './workspace';
 import { refreshSearchHistory } from './refresh';
 import { scopedSources, dataCenter } from './source-router';
@@ -94,13 +95,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.9.1' },
+      serverInfo: { name: 'seo-console-studio', version: '2.0.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.9.1' },
+      serverInfo: { name: 'seo-console-studio', version: '2.0.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -125,12 +126,24 @@ async function mcp(req: Request, env: Cloudflare.Env) {
           },
         })),
         ...noteTools,
+        gaTool,
       ],
     });
   if (method !== 'tools/call') return err(-32601, 'Unknown method');
   const name = params?.name;
   const who = usesLocalKey(req) ? await serviceIdentity(req, env, 'mcp', name) : { ...owner(req, env), env };
   env = await scopedSources(who.env, who.id);
+  if (name === gaTool.name) {
+    try {
+      const data = await gaRead(env, who.id, params.arguments || {}, true);
+      return ok({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+    } catch (e) {
+      return ok({
+        isError: true,
+        content: [{ type: 'text', text: e instanceof Issue ? e.message : 'GA4 查询失败' }],
+      });
+    }
+  }
   if (noteTools.some((t) => t.name === name)) {
     try {
       const data = await noteChange(env, who.id, name, params.arguments);
@@ -272,6 +285,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
     }
     if (url.pathname === '/api/warehouse') return json(await dataCenter(env, user.id, b));
     if (url.pathname === '/api/connect') return json(await connections(env, user.id, b));
+    if (url.pathname === '/api/ga4') return json(await gaControl(env, user.id, b));
     if (url.pathname === '/api/mail') return json(await mailControl(env, user, b));
     if (url.pathname === '/api/bing-history' && ['collectDetails', 'history'].includes(b.kind))
       return json(await detailHistory(env, user.id, b, true));

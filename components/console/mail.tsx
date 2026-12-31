@@ -288,6 +288,14 @@ function MailForm({ initial, site, retry }: { initial: Obj; site: string; retry:
           <div className="stack">
             <p className="fine">{tx('自定义监测范围与突发变动的触发阈值，保存后立即生效。')}</p>
             {email}
+            <label>
+              <input
+                type="checkbox"
+                checked={!!draft.ga4}
+                onChange={(e) => update({ ga4: e.target.checked })}
+              />{' '}
+              包含 GA4 会话和联系事件（沿用点击变化阈值及最低基数）
+            </label>
             <div className="stack tight">
               <h3>{tx('监测范围')}</h3>
               <div className="row wrap">

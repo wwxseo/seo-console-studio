@@ -1,4 +1,5 @@
 'use client';
+import { GA } from './ga';
 import { Detail, RowInfo, ShareDialog, Settings, Changelog, OpenShare } from './details';
 import { Accounts, Feedback } from './settings-tools';
 import { ToolsPanel, Across } from './tools';
@@ -25,6 +26,7 @@ export function Report() {
   if (w.tab === 'ab_tests') return <Experiments />;
   if (w.tab === 'migration') return <Migration />;
   if (w.tab === 'export') return <ExportData />;
+  if (w.tab === 'ga4') return <GA />;
   if (w.tab === 'bing') return <Bing />;
   if (w.tab === 'yandex') return <Yandex />;
   if (w.tab === 'gmc' || w.tab === 'cloudflare') return <ConnectPanel kind={w.tab} />;
@@ -59,7 +61,7 @@ export function Overlay({ type, value, close }: { type: string; value: any; clos
   if (type === 'clusterView') return <ClusterInfo g={value} close={close} />;
   if (
     type === 'cluster' ||
-    (type === 'preset' && (value.kind === 'content' || String(value.id??'').startsWith('page-')))
+    (type === 'preset' && (value.kind === 'content' || String(value.id ?? '').startsWith('page-')))
   )
     return <RuleEditor g={value} content={type === 'preset'} close={close} />;
   if (type === 'preset') return <EditPreset g={value} close={close} />;

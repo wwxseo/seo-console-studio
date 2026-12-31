@@ -96,6 +96,7 @@ export const sections: [string, Section[]][] = [
     [
       ['bing', 'Bing', Search],
       ['yandex', 'Yandex', Compass],
+      ['ga4', 'Google Analytics', ChartSpline],
       ['cloudflare', 'Cloudflare', Cloud],
       ['gmc', 'Merchant Center', ShoppingBag],
     ],
@@ -534,6 +535,7 @@ function PrivateConsole() {
                 'google_updates',
                 'bing',
                 'yandex',
+                'ga4',
                 'gmc',
                 'cloudflare',
                 'notes',

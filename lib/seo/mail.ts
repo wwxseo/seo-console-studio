@@ -1,3 +1,4 @@
+import { gaRead } from './ga';
 import { layout, type MailGroup } from './mail-layout';
 import { parseGmail, refreshGmail, sendGmail } from './gmail';
 import { Issue, runTool } from './provider';
@@ -39,6 +40,7 @@ const scope = (data: Item) => {
     ...rules,
     email: emailAddress(data.email),
     watch: Object.fromEntries(Object.keys(labels).map((k) => [k, data.watch[k]])),
+    ga4: data.ga4 === true,
     weekly: data.weekly === true,
     alert: data.alert === true,
   };
@@ -163,6 +165,43 @@ export async function mailReport(
           .join('\n') || '暂无匹配项'),
     );
   }
+  let ga = '';
+  if (config.ga4) {
+    try {
+      const values = await Promise.all(
+        [period.previous, period.current].map(async (p) => {
+          const out = await gaRead(env, user, {
+            site_url: site,
+            view: 'totals',
+            start_date: p.start,
+            end_date: p.end,
+          });
+          if (out.limited || !out.rows.length) throw Error();
+          return out.rows[0] as Item;
+        }),
+      );
+      ga =
+        'GA4 · ' +
+        [
+          ['sessions', '会话'],
+          ['whatsapp_click', 'WhatsApp 点击'],
+          ['generate_lead', 'generate_lead'],
+          ['form_submit', '表单提交'],
+        ]
+          .map(([k, l]) => {
+            const [a, b] = values.map((x) => x[k]);
+            const alert =
+              a > 0 && Math.max(a, b) >= config.minClicks && Math.abs(b - a) * 100 >= a * config.clicks;
+            if (alert) matched++;
+            return l + ' ' + a + ' → ' + b + (alert ? '（达到阈值）' : '');
+          })
+          .join('　') +
+        '。事件不代表有效询盘。';
+    } catch {
+      ga = 'GA4 数据不可用，本次未判定 GA4 异常。';
+    }
+    sections.push(ga);
+  }
   const subject = strip(site) + ' · ' + variant(kind) + ' · ' + period.current.end;
   const text = [
     subject,
@@ -181,7 +220,10 @@ export async function mailReport(
   return {
     subject,
     text,
-    html: layout(strip(site), kind, period, totals, groups, !!anyPartial),
+    html: layout(strip(site), kind, period, totals, groups, !!anyPartial).replace(
+      '</body>',
+      ga ? '<div style="max-width:640px;margin:16px auto;font-size:14px">' + ga + '</div></body>' : '</body>',
+    ),
     matched,
     kind,
     partial: !!anyPartial,
