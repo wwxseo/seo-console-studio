@@ -49,6 +49,9 @@ export function mergeVisit(old: Item | null, b: Item, now: number, edge:EdgeLoca
   if (p.path !== b.path) return null;
   p.seconds = Math.max(p.seconds, Math.min(1800, Math.round(Number(b.seconds) || 0)));
   p.events = events.filter((e) => p.events.includes(e) || (Array.isArray(b.events) && b.events.includes(e)));
+  // Snapshots are cumulative per page. Retries and older reports must not add clicks.
+  if (p.events.includes('WhatsApp') && Number.isInteger(b.waClicks) && b.waClicks > 0 && b.waClicks <= 120)
+    p.waClicks = Math.max(p.waClicks || 0, b.waClicks);
   if (!page) pages.push(p);
   pages.sort((a, b) => a.at - b.at);
   return {

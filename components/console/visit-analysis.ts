@@ -1,4 +1,4 @@
-type Page = {path:string; at:number; seconds:number; events:string[]};
+type Page = {waClicks?:number; path:string; at:number; seconds:number; events:string[]};
 type Evidence={source?:string;via?:string;host?:string;utm?:string;click?:string;inferred?:boolean;conflict?:boolean;restored?:boolean};
 export function diagnosis(r:Evidence){
   if(r.conflict)return '标记冲突';
@@ -13,7 +13,7 @@ export function confidence(r:Evidence){
   const d=diagnosis(r);
   return d==='来源明确'?'高':d==='推测来源'?'中':d==='标记冲突'?'低':'未知';
 }
-type Session = Evidence & {automatedClient?:boolean; sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; pages:Page[]};
+type Session = Evidence & {intent?:boolean; automatedClient?:boolean; sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; pages:Page[]};
 export const depthNames = ['1 页','2 页','3–5 页','6 页以上'];
 export function depth(n:number){return n<=2?n-1:n<=5?2:3}
 export function suspect(pages:Page[],automatedClient=false){
@@ -32,6 +32,7 @@ export function suspect(pages:Page[],automatedClient=false){
   return '';
 }
 export function analyze(rows:Session[]){
+  const hours=Array.from({length:24},(_,hour)=>({hour,total:0,intent:0,contacts:0,wa:0,clicks:0,legacy:false,forms:0}));
   const groups=new Map<string,Set<string>>();
   function add(key:string,sid:string){
     if(!groups.has(key)) groups.set(key,new Set());
@@ -50,6 +51,21 @@ export function analyze(rows:Session[]){
     group.n++;
     group.views+=pages.length;
     const events=pages.reduce((sum,p)=>sum+p.events.length,0);
+    const hour=(new Date(first.at).getUTCHours()+8)%24;
+    const bucket=hours[hour];
+    if(bucket){
+      bucket.total++;
+      add('hour:'+hour,sid);
+      if(events||r.intent){bucket.intent++;add('intentHour:'+hour,sid)}
+      if(events){bucket.contacts++;add('contactsHour:'+hour,sid)}
+      if(pages.some(p=>p.events.includes('提交表单')))bucket.forms++;
+      const wa=pages.filter(p=>p.events.includes('WhatsApp'));
+      if(wa.length)bucket.wa++;
+      for(const p of wa){
+        if(!p.waClicks)bucket.legacy=true;
+        bucket.clicks+=p.waClicks||1;
+      }
+    }
     group.events+=events;
     if(events)group.contacts++;
     sources.set(label,group);
@@ -107,6 +123,6 @@ export function analyze(rows:Session[]){
     }
   }
   const count=(k:string)=>groups.get(k)?.size||0;
-  return {sources:[...sources.values()].sort((a,b)=>b.n-a.n),groups,count,eligible,transitions,actions:[...actions.values()].sort((a,b)=>b.n-a.n),entries:[...entries.values()].sort((a,b)=>b.n-a.n),
+  return {hours,sources:[...sources.values()].sort((a,b)=>b.n-a.n),groups,count,eligible,transitions,actions:[...actions.values()].sort((a,b)=>b.n-a.n),entries:[...entries.values()].sort((a,b)=>b.n-a.n),
     edges:[...edges.values()].sort((a,b)=>b.n-a.n)};
 }

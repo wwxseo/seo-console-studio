@@ -109,7 +109,7 @@
       index = layer.length;
       const geo=p.geo||{}
       const ip=String(geo.ip||'').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.)\d{1,3}$/)?.[1]||String(geo.ip||'').match(/^((?:[a-f\d]{1,4}:){3})/i)?.[1]
-      const body=JSON.stringify({install,...entry,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],events:[...events]})
+      const body=JSON.stringify({install,...entry,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],events:[...events],waClicks:p.actions.filter(a=>a==='whatsapp_click').length||undefined})
       if (body === last || body.length > 1500) return;
       last = body;
       fetch(endpoint, {

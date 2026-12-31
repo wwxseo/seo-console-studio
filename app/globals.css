@@ -13175,3 +13175,19 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
  .vi-track {grid-row:2;grid-column:1/-1}
  .vi-panel .vi-body {padding-inline:10px}
 }
+
+.vh-scroll{overflow-x:auto}
+.vh-bars{display:grid;grid-template-columns:repeat(24,minmax(36px,1fr));gap:3px}
+.vi-panel .vh-bars button{display:flex;align-items:center;justify-content:flex-end;flex-direction:column;height:242px;padding:4px 0;font-size:12px;font-variant-numeric:tabular-nums}
+.vh-bars i,.vh-key{background:#7da4ee;display:inline-block}
+.vh-bars i{width:73%;max-width:32px;overflow:hidden;border-radius:4px 4px 0 0;margin:6px 0}
+.vh-key{width:11px;height:11px;border-radius:2px}
+.vh-bars i span,.vh-green{background:#0db566}
+.vh-bars i span{display:block;min-height:1px}
+.vh-bars strong{color:#07865b;font-size:14px}
+.vh-bars button:is(:hover,:focus-visible,[aria-pressed=true]) i{background:#295ed1}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+ .vh-bars :is(strong,i){transition:transform .18s ease-out,box-shadow .18s,background-color .18s}
+ .vh-bars button:is(:hover,:focus-visible) :is(strong,i){transform:translateY(-4px)}
+ .vh-bars button:hover i{box-shadow:0 4px 8px #254b9326}
+}

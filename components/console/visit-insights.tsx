@@ -2,7 +2,7 @@ import {SourceIcon} from './visitor-icons';
 import {useState} from 'react';
 import {analyze,depthNames} from './visit-analysis';
 type Stats=ReturnType<typeof analyze>;
-const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源','来源诊断'];
+const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源','来源诊断','活跃时段'];
 const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
 export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
   const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
@@ -25,6 +25,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
       <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
       {!total?<p>暂无匹配会话</p>:<>
+        {tab===7&&<Hours stats={s} active={active} pick={pick}/>}
         {tab===6&&<>
           <p className="fine">识别率含明确与推测来源。缺失率统计未记录或没有来源依据的会话。异常仅作提示，各项可能重叠。</p>
           {metric('identified','来源识别率','明确来源和推测来源合计')}
@@ -83,4 +84,30 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
       </>}
     </div>
   </details>
+}
+
+function Hours({stats,active,pick}:{stats:Stats;active:string;pick:(k:string,l:string)=>void}){
+  const modes={total:['进站会话','hour'],intent:['高意向会话','intentHour'],contacts:['联系会话','contactsHour']};
+  const [mode,setMode]=useState<keyof typeof modes>('total');
+  const [label,prefix]=modes[mode], hours=stats.hours;
+  const max=Math.max(...hours.map(h=>h[mode]));
+  const hour=(h:number)=>String(h).padStart(2,'0')+':00';
+  const peak=hours.filter(h=>h[mode]===max).map(h=>hour(h.hour));
+  const legacy=hours.some(h=>h.legacy);
+  return <>
+    <div className="row wrap">{(Object.keys(modes) as Array<keyof typeof modes>).map(k=>
+      <button key={k} type="button" aria-pressed={mode===k} onClick={()=>{setMode(k);if(k!==mode&&/^(hour|intentHour|contactsHour):/.test(active))pick('','')}}>{modes[k][0]}</button>)}</div>
+    <p className="fine">按所选日期首次进站时间统计（北京时间） · {max?label+'峰值 '+peak[0]+(peak.length>1?' 等 '+peak.length+' 个时段':'')+'（'+max+' 条）':'暂无'+label}</p>
+    <div className="vh-scroll"><div className="vh-bars">{hours.map(h=>{
+      const n=h[mode], k=prefix+':'+h.hour;
+      const title=hour(h.hour)+' 进站 · '+label+' '+n+' 条 · 其中 '+h.wa+' 条会话点击 WhatsApp，'+(h.legacy?'至少':'共')+h.clicks+' 次 · 提交表单 '+h.forms+' 条会话';
+      return <button key={k} type="button" title={title} aria-label={title} aria-pressed={active===k} disabled={!n}
+        onClick={()=>pick(k,hour(h.hour)+' 进站 · '+label)}>
+        {h.clicks>0&&<strong>{h.legacy?'≥':''}{h.clicks}</strong>}
+        <i style={{height:max?174*n/max:0}}>{h.wa>0&&<span style={{height:174*h.wa/max}}/>}</i>
+        {hour(h.hour).slice(0,2)}
+      </button>
+    })}</div></div>
+    <p className="fine"><span className="vh-key"/> 未点击 WhatsApp　<span className="vh-key vh-green"/> 点击过 WhatsApp　柱顶数字为 WhatsApp 点击次数，按进站时段归类。{legacy?'≥ 表示含旧记录，每个有点击的旧页面只能确认至少一次。':''}</p>
+  </>;
 }
