@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const labels = ['国家 / 城市', '终端', '进站来源', '浏览 / 可见时间', '联系事件', '最后访问 ↓'];
-const minimum = [158, 64, 110, 146, 96, 120];
+const minimum = [158, 86, 150, 146, 96, 120];
 const key = 'studio.visitors.widths.v1';
 type Widths = number[] | null;
 
@@ -13,9 +13,9 @@ export function useVisitWidths() {
       if (
         Array.isArray(saved) &&
         saved.length === labels.length &&
-        saved.every((w, i) => Number.isFinite(w) && w >= minimum[i] && w <= 4096)
+        saved.every((w, i) => Number.isFinite(w) && w > 0 && w <= 4096)
       )
-        set(saved);
+        set(saved.map((w, i) => Math.max(w, minimum[i])));
     } catch {
       /* Storage may be unavailable. */
     }

@@ -1,4 +1,5 @@
 'use client';
+import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
 import { useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
@@ -271,7 +272,7 @@ function Report({ site }: { site: string }) {
                           </div>
                         </td>
                         <td>
-                          {r.device}
+                          <span className="visit-device"><DeviceIcon device={r.device} />{r.device}</span>
                           <div className="fine">{r.repeat == null ? '—' : r.repeat ? '回访' : '新访'}</div>
                         </td>
                         <td>
@@ -287,6 +288,7 @@ function Report({ site }: { site: string }) {
                               color: r.ai ? '#07695f' : r.source.includes('搜索') ? '#166534' : '#384e73',
                             }}
                           >
+                            <SourceIcon source={r.source} />
                             {r.source}
                           </span>
                         </td>

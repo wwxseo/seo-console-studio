@@ -13103,7 +13103,11 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
 .visits220 .visit-grip::after {content:''; position:absolute; inset:25% 4px; border-right:1px solid currentColor; opacity:.35}
 .visits220 .visit-grip:is(:hover,:active,:focus-visible)::after {inset-block:0; border-right:2px solid #3975ea; opacity:1}
 .visits220 .visit-sized :is(td,.fine,.bare) {white-space:normal; overflow-wrap:anywhere; max-width:100%}
-.visits220 .visit-sized td:nth-child(3) span {display:inline-block; max-width:100%; box-sizing:border-box}
+.visits220 .visit-device, .visits220 td:nth-child(3) > span {
+  display:inline-flex; align-items:center; gap:6px; vertical-align:middle; max-width:100%; box-sizing:border-box;
+}
+.visits220 td :is(img,svg) {flex:none}
+.visits220 .visit-device + .fine {padding-left:22px}
 .visits220 .visit-reset {margin-left:auto; font-size:13px; color:var(--muted)}
 @media (max-width:880px) {
   .visits220 .visit-sized {width:100%!important}

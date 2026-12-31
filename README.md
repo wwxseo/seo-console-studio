@@ -394,7 +394,9 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
-### 实时访客明细（v2.2.3）
+### 实时访客明细（v2.2.4）
+
+实时访客明细在终端和进站来源旁显示设备及平台图标，保留原始文字和来源分类。 图标随应用提供，无需请求第三方服务。
 
 实时访客明细支持拖动表头右侧分隔线调整六列宽度，也可用左右方向键调整。当前浏览器记住列宽，点击「恢复默认列宽」可还原自动布局。
 
