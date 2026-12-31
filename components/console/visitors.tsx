@@ -101,7 +101,7 @@ function Report({ site }: { site: string }) {
     <div className="stack ga-report visits220">
       <div className="panel p20 stack">
         <div className="ga-bar">
-          <strong>实时访客</strong>
+          <strong>实时访客明细</strong>
           <div className="row wrap">
             <input
               className="textctl"

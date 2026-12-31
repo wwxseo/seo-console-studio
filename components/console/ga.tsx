@@ -60,7 +60,7 @@ const views: Record<string, string> = {
   devices: '设备',
   languages: '语言',
   funnel: '表单漏斗',
-  realtime: '实时',
+  realtime: 'GA4 实时概览',
   archive: '历史归档',
 };
 const detailOptions: Record<string, string> = {
@@ -369,6 +369,9 @@ function Panel({ site }: { site: string }) {
                   Q('');
                 }}
               />
+            )}
+            {view === 'realtime' && (
+              <Btn onClick={() => w.nav({ tab: 'visitors' })}>查看访客明细</Btn>
             )}
             <Btn onClick={() => R((x) => x + 1)}>刷新</Btn>
             <button className="ga-manage" aria-expanded={manage} onClick={() => setManage(!manage)}>
