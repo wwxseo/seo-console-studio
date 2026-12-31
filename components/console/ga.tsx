@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { request, useAsync, useWork, day, previous, type Obj, num } from './data';
-import { Select, Table, Problem, Export, Btn, TotalStrip } from './ui';
+import { Select, Table, Problem, Export, Btn, Seg } from './ui';
 import { FilterBar } from './filters';
 const views: Record<string, string> = {
   overview: '流量概览',
@@ -67,6 +67,8 @@ function Panel({ site }: { site: string }) {
     [metric, T] = useState('sessions'),
     [rev, R] = useState(0);
   const [coverage, C] = useState<string[]>([]);
+  const [group, setGroup] = useState('core');
+  const [manage, setManage] = useState(false);
   const [detail, D] = useState('overview');
   const history = view === 'archive' && detail !== 'overview';
   const mode = history ? detail : view;
@@ -143,6 +145,7 @@ function Panel({ site }: { site: string }) {
           n += x.count;
           d = day(1, until);
         }
+        setGroup('core');
         Q('');
         let failures = 0,
           done = 0;
@@ -248,9 +251,7 @@ function Panel({ site }: { site: string }) {
     );
   const all: Obj[] = data.data?.rows || [],
     rows = all.filter((r) =>
-      String(r.name + ' ' + (r.opportunity || ''))
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+      [r.date, r.name, r.opportunity].join(' ').toLowerCase().includes(query.toLowerCase()),
     );
   const keys =
     mode === 'events'
@@ -263,6 +264,25 @@ function Panel({ site }: { site: string }) {
               ...(view === 'seo' ? ['clicks', 'impressions', 'ctr', 'position', 'opportunity'] : []),
               ...Object.keys(names).slice(0, 15),
             ];
+  const grouped = keys.length > 3;
+  const groups: Record<string, string[]> = {
+    core:
+      view === 'seo'
+        ? ['clicks', 'impressions', 'ctr', 'position', 'sessions', 'keyEvents', 'opportunity']
+        : ['sessions', 'activeUsers', 'newUsers', 'screenPageViews', 'bounceRate', 'keyEvents'],
+    engagement: ['sessions', 'totalUsers', 'engagedSessions', 'bounceRate', 'avgSeconds'],
+    conversion: [
+      'keyEvents',
+      'sessionKeyEventRate',
+      'whatsapp_click',
+      'generate_lead',
+      'form_start',
+      'form_submit',
+      'email_copy',
+    ],
+    all: keys,
+  };
+  const visible = grouped ? groups[group] : keys;
   const series = trend
     ? all.map((r) => ({
         date: r.date,
@@ -274,19 +294,21 @@ function Panel({ site }: { site: string }) {
       }))
     : [];
   return (
-    <div className="stack loose">
+    <div className="stack ga-report">
       {view !== 'realtime' && <FilterBar basic />}
       <div className="panel p20 stack">
-        <div className="headrow">
+        <div className="ga-bar">
           <strong>Google Analytics 4</strong>
           <div className="row wrap">
             <Select
               disabled={busy}
+              aria-label="GA4 报表"
               options={views}
               value={view}
               onChange={(v) => {
                 C([]);
                 V(v);
+                setGroup('core');
                 Q('');
               }}
             />
@@ -300,31 +322,39 @@ function Panel({ site }: { site: string }) {
                   D(v);
                   if (v === 'realtime' && end < day(0))
                     w.nav({ start: day(-27), end: day(0), days: 28, compare: 'off' });
+                  setGroup('core');
                   Q('');
                 }}
               />
             )}
             <Btn onClick={() => R((x) => x + 1)}>刷新</Btn>
+            <button className="ga-manage" aria-expanded={manage} onClick={() => setManage(!manage)}>
+              数据管理 {manage ? '▴' : '▾'}
+            </button>
           </div>
         </div>
-        <div className="row wrap fine">
-          {link.display} · {data.data?.zone}{' '}
-          {['funnel', 'realtime'].includes(mode)
-            ? '整个属性 · ' + (mode === 'realtime' ? '最近 30 分钟' : '按顺序完成步骤的用户')
-            : '按站点主机名筛选'}
-          {view === 'archive' && (
-            <Btn disabled={busy} onClick={() => action('check')}>
-              核对明细覆盖
+        {['funnel', 'realtime'].includes(mode) && (
+          <div className="fine">
+            整个属性 · {mode === 'realtime' ? '最近 30 分钟' : '按顺序完成步骤的用户'}
+          </div>
+        )}
+        {manage && (
+          <div className="row wrap fine ga-tools">
+            {link.display} · {data.data?.zone} {!['funnel', 'realtime'].includes(mode) && '按站点主机名筛选'}
+            {view === 'archive' && (
+              <Btn disabled={busy} onClick={() => action('check')}>
+                核对明细覆盖
+              </Btn>
+            )}
+            <Btn disabled={busy || !data.data} onClick={() => action('collect')}>
+              {busy ? '采集中…' : '补采全部历史'}
             </Btn>
-          )}
-          <Btn disabled={busy || !data.data} onClick={() => action('collect')}>
-            {busy ? '采集中…' : '补采全部历史'}
-          </Btn>
-          <Btn disabled={busy} onClick={() => action('disconnect')}>
-            断开 GA4
-          </Btn>
-          {msg}
-        </div>
+            <Btn disabled={busy} onClick={() => action('disconnect')}>
+              断开 GA4
+            </Btn>
+          </div>
+        )}
+        {msg && <div role="status">{msg}</div>}
         {coverage.length > 0 && (
           <div className="fine">
             {coverage.map((x) => (
@@ -342,17 +372,24 @@ function Panel({ site }: { site: string }) {
               (totals.error ? (
                 <Problem message={totals.error} retry={totals.retry} />
               ) : (
-                <TotalStrip
-                  items={['sessions', 'activeUsers', 'screenPageViews', 'keyEvents'].map((k) => [
-                    names[k],
-                    fmt(k, totals.data?.rows?.[0]?.[k]),
-                  ])}
-                />
+                <div className="ga-kpis">
+                  {['sessions', 'activeUsers', 'screenPageViews', 'keyEvents'].map((k) => (
+                    <button key={k} aria-pressed={metric === k} onClick={() => T(k)}>
+                      <span>{names[k]}</span>
+                      <strong>{fmt(k, totals.data?.rows?.[0]?.[k])}</strong>
+                    </button>
+                  ))}
+                </div>
               ))}
             {trend && (
               <>
-                <div className="row wrap">
+                <div className="ga-bar">
+                  <div className="ga-legend fine">
+                    <span>本期</span>
+                    {w.compare !== 'off' && <span>对比期</span>}
+                  </div>
                   <Select
+                    aria-label="趋势指标"
                     value={metric}
                     onChange={T}
                     options={Object.fromEntries(keys.map((k) => [k, names[k]]))}
@@ -364,14 +401,43 @@ function Panel({ site }: { site: string }) {
                   )}
                 </div>
                 {compare.error && <Problem message={compare.error} retry={compare.retry} />}
-                <ResponsiveContainer width="100%" height={245}>
-                  <LineChart data={series}>
-                    <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="#ddd" />
-                    <XAxis dataKey="date" tickFormatter={(s) => s.slice(5)} minTickGap={28} />
-                    <YAxis width={65} tickFormatter={(v) => fmt(metric, v)} />
-                    <Tooltip formatter={(v) => fmt(metric, Number(v))} />
+                <ResponsiveContainer width="100%" height={215}>
+                  <LineChart data={series} margin={{ top: 10, right: 24, left: 0, bottom: 4 }}>
+                    <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
+                    <XAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 12, fill: 'var(--muted)' }}
+                      tickMargin={9}
+                      dataKey="date"
+                      tickFormatter={(s) => s.slice(5)}
+                      minTickGap={28}
+                    />
+                    <YAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 12, fill: 'var(--muted)' }}
+                      width={56}
+                      tickFormatter={(v) => fmt(metric, v)}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: 'var(--bg)',
+                        border: '1px solid var(--line)',
+                        borderRadius: 6,
+                      }}
+                      formatter={(v) => fmt(metric, Number(v))}
+                    />
                     <Line dataKey="now" name="本期" stroke="#235bff" strokeWidth={2} dot={false} />
-                    <Line dataKey="before" name="对比期" stroke="#8996ae" strokeDasharray="4 4" dot={false} />
+                    {w.compare !== 'off' && (
+                      <Line
+                        dataKey="before"
+                        name="对比期"
+                        stroke="#8996ae"
+                        strokeDasharray="4 4"
+                        dot={false}
+                      />
+                    )}
                   </LineChart>
                 </ResponsiveContainer>
               </>
@@ -405,41 +471,87 @@ function Panel({ site }: { site: string }) {
             <div className="fine">
               联系事件不代表有效询盘。{data.data?.limited ? '存在抽样、阈值或行数限制。' : ''}
             </div>
-            <div className="headrow">
-              <input
-                className="textctl"
-                placeholder="搜索名称或建议"
-                value={query}
-                onChange={(e) => Q(e.target.value)}
-              />
-              <span>{rows.length} 项</span>
-              <Export rows={rows} name={'GA4-' + mode} />
-            </div>
-            <Table
-              rows={rows}
-              cols={[
-                ...(history
-                  ? [
-                      { key: 'date', label: '日期' },
-                      ...(detail === 'realtime' ? [{ key: 'captured', label: '采集时间 UTC' }] : []),
-                    ]
-                  : []),
-                {
-                  key: 'name',
-                  label: trend ? '日期' : history ? detailOptions[detail] : views[view],
-                  render: (r) => (trend ? r.date : r.name),
-                },
-                ...keys.map((key) => ({
-                  key,
-                  label: names[key],
-                  render: (r: Obj) => (key === 'opportunity' ? r[key] : fmt(key, r[key])),
-                })),
-              ]}
-              defaultSort={history ? 'date' : trend ? 'name' : mode === 'funnel' ? '' : keys[0]}
-            />
           </>
         )}
       </div>
+      {!data.loading && !data.error && (
+        <div className="panel ga-details">
+          <div className="ga-bar">
+            <div className="row wrap">
+              {grouped ? (
+                <Seg
+                  small
+                  aria="指标分组"
+                  options={[
+                    ['core', '核心指标'],
+                    ['engagement', '互动'],
+                    ['conversion', '转化'],
+                    ['all', '全部指标'],
+                  ]}
+                  value={group}
+                  onChange={setGroup}
+                />
+              ) : (
+                <strong>{history ? detailOptions[detail] : views[view]}</strong>
+              )}
+              <span className="fine">{num(rows.length)} 项</span>
+            </div>
+            <div className="row wrap">
+              <input
+                className="textctl"
+                aria-label="搜索明细"
+                placeholder={trend ? '搜索日期' : view === 'seo' ? '搜索路径或建议' : '搜索名称或日期'}
+                value={query}
+                onChange={(e) => Q(e.target.value)}
+              />
+              <Export rows={rows} name={'GA4-' + mode} />
+            </div>
+          </div>
+          <Table
+            key={[view, detail, group].join('-')}
+            sticky
+            classname="ga-grid"
+            rows={rows}
+            cols={[
+              ...(history
+                ? [
+                    { key: 'date', label: '日期' },
+                    ...(detail === 'realtime' ? [{ key: 'captured', label: '采集时间 UTC' }] : []),
+                  ]
+                : []),
+              {
+                key: 'name',
+                align: 'left',
+                label:
+                  view === 'seo' ? '落地页' : trend ? '日期' : history ? detailOptions[detail] : views[view],
+                render: (r) =>
+                  trend ? (
+                    r.date
+                  ) : (
+                    <span className="ga-path" tabIndex={0} title={r.name}>
+                      {r.name}
+                    </span>
+                  ),
+              },
+              ...visible.map((key) => ({
+                key,
+                label: names[key],
+                render: (r: Obj) =>
+                  key === 'opportunity' ? (
+                    r[key] ? (
+                      <span className="ga-tag">{r[key]}</span>
+                    ) : (
+                      '—'
+                    )
+                  ) : (
+                    fmt(key, r[key])
+                  ),
+              })),
+            ]}
+            defaultSort={history ? 'date' : trend ? 'name' : mode === 'funnel' ? '' : visible[0]}
+          />
+        </div>
+      )}
     </div>
   );
 }

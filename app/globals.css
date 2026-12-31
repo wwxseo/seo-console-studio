@@ -12907,3 +12907,176 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
   border-radius: 6px;
   font-size: 13px;
 }
+
+/* GA4 report */
+.ga-report .filter-space {
+  margin-bottom: -8px;
+}
+.ga-report .ga-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ga-report .ga-bar > .row {
+  min-width: 0;
+  gap: 8px;
+}
+.ga-report .ga-manage {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 7px;
+}
+.ga-report .ga-tools {
+  padding: 10px;
+  background: var(--paper);
+}
+.ga-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  box-shadow: var(--shadow);
+  border-radius: 5px;
+  overflow: hidden;
+  gap: 1px;
+  background: var(--line);
+}
+.ga-kpis button {
+  text-align: left;
+  padding: 14px 18px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+}
+.ga-kpis button:hover {
+  background: var(--paper);
+}
+.ga-kpis strong {
+  display: block;
+  font-size: clamp(21px, 2vw, 28px);
+  line-height: 1.3;
+  color: var(--ink);
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.ga-kpis button[aria-pressed="true"] {
+  background: var(--bluebg);
+  box-shadow: inset 0 3px var(--blue);
+}
+.ga-kpis button[aria-pressed="true"] strong {
+  color: color-mix(in srgb, var(--blue) 80%, var(--ink));
+}
+.ga-legend {
+  display: flex;
+  gap: 18px;
+}
+.ga-legend span:before {
+  content: "";
+  display: inline-block;
+  width: 22px;
+  border-top: 2px solid #235bff;
+  vertical-align: middle;
+  margin-right: 7px;
+}
+.ga-legend span + span:before {
+  border-top: 2px dashed #8996ae;
+}
+.ga-report .ga-details {
+  min-width: 0;
+}
+.ga-details .ga-bar {
+  padding: 14px 18px;
+}
+.ga-report .ga-grid {
+  overflow: auto;
+  max-height: 72dvh;
+  isolation: isolate;
+}
+.ga-report .ga-grid table {
+  table-layout: auto !important;
+  width: 100%;
+  min-width: 100%;
+}
+.ga-report .ga-grid :is(td, th) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  padding: 11px 13px;
+  font-size: 13px;
+  border-top: 1px solid var(--hair);
+  font-variant-numeric: tabular-nums;
+}
+.ga-report .ga-grid th {
+  background: var(--paper);
+  font-size: 12px;
+}
+.ga-report .ga-grid th button {
+  max-width: none;
+}
+.ga-report .ga-grid td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  z-index: 1;
+  box-shadow: 1px 0 var(--line);
+}
+.ga-report .ga-grid tr:hover td {
+  background: var(--hover);
+}
+.ga-report .ga-grid th {
+  z-index: 2;
+}
+.ga-report .ga-grid th:first-child {
+  left: 0;
+  z-index: 3;
+  box-shadow: 1px 0 var(--line);
+}
+.ga-grid td:has(> .ga-path) {
+  min-width: clamp(230px, 25vw, 420px);
+  max-width: 0;
+  width: 38%;
+}
+.ga-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.ga-path:focus {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  outline: 1px solid var(--blue);
+}
+.ga-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--bluebg);
+  color: color-mix(in srgb, var(--blue) 65%, var(--ink));
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .ga-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ga-kpis button {
+    padding: 10px;
+  }
+  .ga-details .ga-bar {
+    padding: 12px;
+  }
+  .ga-details .textctl {
+    width: min(44vw, 180px);
+    min-width: 0;
+  }
+  .ga-report .ga-grid :is(td, th) {
+    padding: 10px 9px;
+  }
+  .ga-grid td:has(> .ga-path) {
+    min-width: 40vw;
+    width: 40vw;
+  }
+  .ga-report .ga-bar .select {
+    max-width: 100%;
+  }
+}
