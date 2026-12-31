@@ -1,4 +1,6 @@
 {
+  "2027年1月1日 · v2.20.1": "January 1, 2027 · v2.20.1",
+  "日期选择器支持滑动翻月和选中回弹。自定义范围和对比可选单日，也可跨月选择区间。": "The calendar slides between months and highlights your selection with a subtle pop. Choose a single day or a range across months for both the report and the comparison.",
   "当前地图与导入范围": "Current sitemap and import scope",
   "下方列出当前地图和历史导入时排除的地图。覆盖率只统计已导入、同步或单独检查过的网址。": "Sitemaps excluded at import are shown below. Only imported, synced or individually inspected URLs are tracked.",
   "历史导入忽略": "Excluded at import",

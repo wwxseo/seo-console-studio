@@ -1,5 +1,6 @@
 'use client';
 import { useText } from './i18n';
+import { RangeCalendar } from './calendar';
 import React, { useState } from 'react';
 import {
   Calendar,
@@ -95,6 +96,7 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
         <div className="relative date-anchor">
           <button
             type="button"
+            aria-expanded={pop === 'date'}
             className={'bare ' + (pop === 'date' ? 'open' : '')}
             onClick={() => set(pop === 'date' ? '' : 'date')}
           >
@@ -186,8 +188,8 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
   const tx = useText();
   const w = useWork(),
     [custom, setCustom] = useState(''),
-    [a, setA] = useState(w.start || day(-w.days - 1)),
-    [b, setB] = useState(w.end || day(-2));
+    a = w.start || day(-w.days - 1),
+    b = w.end || day(-2);
   const e = day(-2),
     m = new Date(e).getUTCMonth() % 3;
   const choices: [string, string, string][] = [
@@ -197,48 +199,20 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
     ['今年至今', e.slice(0, 4) + '-01-01', e],
   ];
   const applyRange = (a: string, b: string) => apply({ start: a, end: b, days: countDays(a, b) });
-  if (custom)
+  if (custom) {
+    const compare = custom === 'compare';
     return (
-      <div className="menu custom-date stack">
-        <h3>{custom === 'compare' ? tx('自定义对比') : tx('自定义范围')}</h3>
-        <div className="grid2">
-          <label className="field">
-            {tx('开始日期')}
-            <input
-              type="date"
-              className="textctl"
-              value={a}
-              max={b}
-              min={day(-486)}
-              onChange={(e) => setA(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            {tx('结束日期')}
-            <input
-              type="date"
-              className="textctl"
-              value={b}
-              min={a}
-              max={day(0)}
-              onChange={(e) => setB(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="row end">
-          <Btn onClick={() => setCustom('')}>{tx('返回')}</Btn>
-          <Btn
-            disabled={!a || !b || b < a || b > day(0) || countDays(a, b) > 486 || a < day(-486)}
-            primary
-            onClick={() =>
-              custom === 'compare' ? apply({ prevStart: a, prevEnd: b, compare: 'custom' }) : applyRange(a, b)
-            }
-          >
-            {tx('应用')}
-          </Btn>
-        </div>
-      </div>
+      <RangeCalendar
+        title={compare ? tx('自定义对比') : tx('自定义范围')}
+        initialStart={compare ? w.prevStart || day(-w.days, a) : a}
+        initialEnd={compare ? w.prevEnd || day(-1, a) : b}
+        onBack={() => setCustom('')}
+        onApply={(start, end) => compare
+          ? apply({ prevStart: start, prevEnd: end, compare: 'custom' })
+          : applyRange(start, end)}
+      />
     );
+  }
   return (
     <div className="menu dates">
       <section>
@@ -270,8 +244,6 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
             key={v}
             onClick={() => {
               if (v === 'custom') {
-                setA(w.prevStart || day(-w.days, a));
-                setB(w.prevEnd || day(-1, a));
                 setCustom('compare');
               } else apply({ compare: v, prevStart: '', prevEnd: '' });
             }}

@@ -1,7 +1,8 @@
 'use client';
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, ChevronDown, Calendar, Check } from 'lucide-react';
+import { ChevronDown, Calendar, Check } from 'lucide-react';
+import { MonthCalendar } from './calendar';
 import { useText } from './i18n';
 import { day, domain } from './data';
 
@@ -63,7 +64,7 @@ function usePicker() {
     (
       el.querySelector<HTMLElement>('input') ??
       el.querySelector<HTMLElement>('[aria-selected=true]') ??
-      el.querySelector<HTMLElement>('button.current:not(:disabled)') ??
+      el.querySelector<HTMLElement>('[data-calendar-day][tabindex="0"]:not(:disabled)') ??
       el.querySelector<HTMLElement>('button:not(:disabled)')
     )?.focus({ preventScroll: true });
     window.addEventListener('pointerdown', outside, true);
@@ -252,37 +253,12 @@ export function DayField({
   const tx = useText(),
     p = usePicker(),
     today = day(0);
-  const [month, move] = useState((value || today).slice(0, 7));
-  const first = month + '-01';
-  const shift = (diff: number) => {
-    const d = new Date(first + 'T00:00:00Z');
-    d.setUTCMonth(d.getUTCMonth() + diff);
-    return d.toISOString().slice(0, 7);
-  };
-  const start = day(-((new Date(first + 'T00:00:00Z').getUTCDay() + 6) % 7), first);
-  const cells = Math.ceil((Date.parse(shift(1) + '-01') - Date.parse(start)) / 86400000 / 7) * 7;
   const blocked = (s: string) => !!((minimum && s < minimum) || (maximum && s > maximum));
   const choose = (s: string) => {
     if (!s || !blocked(s)) {
       onChange(s);
       p.close();
     }
-  };
-  const en = tx<string>('今天') === 'Today';
-  const weekday = en ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['一', '二', '三', '四', '五', '六', '日'];
-  const keyboard = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const d = (e.target as HTMLElement).dataset.calendarDay;
-    const steps: Record<string, number> = { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 };
-    if (!d || !Object.hasOwn(steps, e.key)) return;
-    e.preventDefault();
-    const next = day(steps[e.key], d);
-    if (blocked(next)) return;
-    if (next.slice(0, 7) !== month) move(next.slice(0, 7));
-    requestAnimationFrame(() =>
-      p.panel.current
-        ?.querySelector<HTMLButtonElement>('[data-calendar-day="' + next + '"]')
-        ?.focus({ preventScroll: true }),
-    );
   };
   return (
     <>
@@ -294,10 +270,7 @@ export function DayField({
         aria-controls={p.open ? p.id : undefined}
         aria-haspopup="dialog"
         aria-expanded={p.open}
-        onClick={() => {
-          move((value || today).slice(0, 7));
-          p.toggle(!p.open);
-        }}
+        onClick={() => p.toggle(!p.open)}
       >
         <Calendar size={16} />
         {value ? value.replaceAll('-', '/') : tx('选择日期')}
@@ -310,54 +283,17 @@ export function DayField({
             role="dialog"
             aria-label={tx('选择日期')}
             className="calendar-surface"
-            onKeyDown={keyboard}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="row">
-              <strong className="grow">
-                {en
-                  ? new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
-                      Date.parse(first),
-                    )
-                  : month.slice(0, 4) + '年' + Number(month.slice(-2)) + '月'}
-              </strong>
-              {clearable && value && (
-                <button type="button" onClick={() => choose('')}>
-                  {tx('清空')}
+            <MonthCalendar start={value} minimum={minimum} maximum={maximum} onPick={choose}
+              tools={<>
+                {clearable && value && (
+                  <button type="button" onClick={() => choose('')}>{tx('清空')}</button>
+                )}
+                <button type="button" onClick={() => choose(today)} disabled={blocked(today)}>
+                  {tx('今天')}
                 </button>
-              )}
-              <button type="button" onClick={() => choose(today)} disabled={blocked(today)}>
-                {tx('今天')}
-              </button>
-              <button type="button" aria-label={tx('上个月')} onClick={() => move(shift(-1))}>
-                <ChevronLeft size={16} />
-              </button>
-              <button type="button" aria-label={tx('下个月')} onClick={() => move(shift(1))}>
-                <ChevronRight size={16} />
-              </button>
-            </div>
-            <div className="calendar-days">
-              {weekday.map((s, i) => (
-                <span key={i}>{s}</span>
-              ))}
-              {Array.from({ length: cells }, (_, i) => {
-                const d = day(i, start);
-                return (
-                  <button
-                    type="button"
-                    key={d}
-                    data-calendar-day={d}
-                    aria-label={d}
-                    aria-selected={value === d}
-                    disabled={blocked(d)}
-                    className={d === today ? 'current' : d.slice(0, 7) === month ? '' : 'muted'}
-                    onClick={() => choose(d)}
-                  >
-                    {+d.slice(-2)}
-                  </button>
-                );
-              })}
-            </div>
+              </>} />
           </div>,
           document.body,
         )}
