@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { request, useAsync, useWork, day, previous, type Obj, num } from './data';
 import { Select, Table, Problem, Export, Btn, TotalStrip } from './ui';
@@ -19,6 +19,12 @@ const views: Record<string, string> = {
   funnel: '表单漏斗',
   realtime: '实时',
   archive: '历史归档',
+};
+const detailOptions: Record<string, string> = {
+  overview: '每日汇总',
+  ...Object.fromEntries(Object.entries(views).filter(([k]) => !['overview', 'archive'].includes(k))),
+  seo: 'Google 自然搜索落地页',
+  realtime: '实时快照',
 };
 const names: Record<string, string> = {
   sessions: '会话',
@@ -60,18 +66,37 @@ function Panel({ site }: { site: string }) {
     [query, Q] = useState(''),
     [metric, T] = useState('sessions'),
     [rev, R] = useState(0);
+  const [coverage, C] = useState<string[]>([]);
+  const [detail, D] = useState('overview');
+  const history = view === 'archive' && detail !== 'overview';
+  const mode = history ? detail : view;
   const file = useRef<HTMLInputElement>(null);
   const binding = useAsync('ga-bind' + site, () => request('connect', { site, action: 'list' }));
   const link = binding.data?.providers?.ga4;
   const end = w.end || day(-2),
     start = w.start || day(1 - w.days, end),
     prev = previous(w, end);
+  useEffect(() => C([]), [start, end]);
   const enabled = !!link?.connected;
-  const trend = ['overview', 'archive'].includes(view);
+  const trend = !history && ['overview', 'archive'].includes(view);
   const read = (view: string, dates: Obj) => request('ga4', { site_url: site, view, ...dates });
   const dates = { start_date: start, end_date: end };
-  const id = JSON.stringify([site, binding.data?.updated, view, dates, rev]);
-  const data = useAsync(id, () => read(view, dates), enabled);
+  const id = JSON.stringify([site, binding.data?.updated, view, detail, dates, rev]);
+  const data = useAsync(
+    id,
+    async () => {
+      if (!history) return read(view, dates);
+      const result = await read(view, { ...dates, detail });
+      while (result.limited) {
+        const page = await read(view, { ...dates, detail, offset: result.rows.length });
+        if (!page.rows.length || page.count !== result.count) throw Error('归档已更新，请刷新');
+        result.rows.push(...page.rows);
+        result.limited = page.limited;
+      }
+      return result;
+    },
+    enabled,
+  );
   const totals = useAsync(id + 'total', () => read('totals', dates), enabled && view === 'overview');
   const compare = useAsync(
     id + JSON.stringify(prev),
@@ -82,7 +107,28 @@ function Panel({ site }: { site: string }) {
     B(true);
     M('');
     try {
-      if (action === 'collect') {
+      if (action === 'check') {
+        C([]);
+        const result: string[] = [];
+        for (const [key, label] of Object.entries(detailOptions)) {
+          if (key === 'overview') continue;
+          const r = await read('archive', { ...dates, detail: key, summary: true });
+          result.push(
+            label +
+              '　' +
+              r.covered +
+              ' 天 · ' +
+              r.count +
+              ' 条 · 空结果 ' +
+              r.empty +
+              ' 天 · 缺失 ' +
+              r.missing.length +
+              ' 天',
+          );
+          C([...result]);
+        }
+      } else if (action === 'collect') {
+        C([]);
         let d = data.data.first,
           n = 0;
         while (d <= day(-1)) {
@@ -98,7 +144,53 @@ function Panel({ site }: { site: string }) {
           d = day(1, until);
         }
         Q('');
-        M('已采集 ' + n + ' 天');
+        let failures = 0,
+          done = 0;
+        const jobs: { detail: string; start_date: string; end_date: string }[] = [];
+        for (const key of Object.keys(detailOptions).filter((k) => !['realtime', 'overview'].includes(k))) {
+          for (let start = data.data.first; start <= day(-1);) {
+            const monthEnd = day(-1, day(32, start.slice(0, 7) + '-01').slice(0, 7) + '-01');
+            const end = [day(-1), monthEnd, key === 'funnel' ? day(6, start) : monthEnd].sort()[0];
+            jobs.push({ detail: key, start_date: start, end_date: end });
+            start = day(1, end);
+          }
+        }
+        async function worker(queue: typeof jobs) {
+          for (;;) {
+            const j = queue.shift();
+            if (!j) return;
+            try {
+              const r = await request('ga4', {
+                site_url: site,
+                action: 'backfillDetail',
+                confirmed: true,
+                ...j,
+              });
+              if (r.kept) failures++;
+            } catch {
+              failures++;
+            }
+            done++;
+            M('明细补采 ' + done + ' / ' + total + ' · 待复查 ' + failures);
+          }
+        }
+        const total = jobs.length;
+        // Keep all chunks for a single dimension in order to avoid concurrent monthly writes.
+        await Promise.all(
+          [0, 1].map((n) =>
+            worker(jobs.filter((j) => Object.keys(detailOptions).indexOf(j.detail) % 2 === n)),
+          ),
+        );
+        D('overview');
+        M(
+          '汇总 ' +
+            n +
+            ' 天 · 明细批次 ' +
+            done +
+            ' · 待复查 ' +
+            failures +
+            (failures ? '，可再次补采缺失日期' : ''),
+        );
         V('archive');
         const first = data.data.first > day(-480) ? data.data.first : day(-480);
         w.nav({
@@ -161,11 +253,11 @@ function Panel({ site }: { site: string }) {
         .includes(query.toLowerCase()),
     );
   const keys =
-    view === 'events'
+    mode === 'events'
       ? ['eventCount', 'totalUsers', 'keyEvents']
-      : view === 'funnel'
+      : mode === 'funnel'
         ? ['activeUsers', 'funnelStepCompletionRate', 'funnelStepAbandonments']
-        : view === 'realtime'
+        : mode === 'realtime'
           ? ['activeUsers', 'screenPageViews']
           : [
               ...(view === 'seo' ? ['clicks', 'impressions', 'ctr', 'position', 'opportunity'] : []),
@@ -189,21 +281,42 @@ function Panel({ site }: { site: string }) {
           <strong>Google Analytics 4</strong>
           <div className="row wrap">
             <Select
+              disabled={busy}
               options={views}
               value={view}
               onChange={(v) => {
+                C([]);
                 V(v);
                 Q('');
               }}
             />
+            {view === 'archive' && (
+              <Select
+                aria-label="归档维度"
+                options={detailOptions}
+                disabled={busy}
+                value={detail}
+                onChange={(v) => {
+                  D(v);
+                  if (v === 'realtime' && end < day(0))
+                    w.nav({ start: day(-27), end: day(0), days: 28, compare: 'off' });
+                  Q('');
+                }}
+              />
+            )}
             <Btn onClick={() => R((x) => x + 1)}>刷新</Btn>
           </div>
         </div>
         <div className="row wrap fine">
           {link.display} · {data.data?.zone}{' '}
-          {['funnel', 'realtime'].includes(view)
-            ? '整个属性 · ' + (view === 'realtime' ? '最近 30 分钟' : '按顺序完成步骤的用户')
+          {['funnel', 'realtime'].includes(mode)
+            ? '整个属性 · ' + (mode === 'realtime' ? '最近 30 分钟' : '按顺序完成步骤的用户')
             : '按站点主机名筛选'}
+          {view === 'archive' && (
+            <Btn disabled={busy} onClick={() => action('check')}>
+              核对明细覆盖
+            </Btn>
+          )}
           <Btn disabled={busy || !data.data} onClick={() => action('collect')}>
             {busy ? '采集中…' : '补采全部历史'}
           </Btn>
@@ -212,6 +325,13 @@ function Panel({ site }: { site: string }) {
           </Btn>
           {msg}
         </div>
+        {coverage.length > 0 && (
+          <div className="fine">
+            {coverage.map((x) => (
+              <div key={x}>{x}</div>
+            ))}
+          </div>
+        )}
         {data.loading ? (
           <div role="status">正在读取…</div>
         ) : data.error ? (
@@ -256,6 +376,23 @@ function Panel({ site }: { site: string }) {
                 </ResponsiveContainer>
               </>
             )}
+            {history && (
+              <div className="fine">
+                已归档 {data.data.covered} 天 · {data.data.count} 条 · 无记录 {data.data.empty} 天 · 缺失{' '}
+                {data.data.missing.length} 天{' '}
+                {data.data.missing.length > 0 && (
+                  <details>
+                    <summary>查看缺失日期</summary>
+                    {data.data.missing.join(' · ')}
+                  </details>
+                )}
+                {detail === 'realtime'
+                  ? '每天采集时最近 30 分钟，时间为 UTC。'
+                  : detail === 'funnel'
+                    ? '每天独立计算封闭漏斗。'
+                    : '逐日数据，跨天用户及会话请查看区间报表。'}
+              </div>
+            )}
             {view === 'seo' && (
               <div className="fine">
                 GSC 网页搜索与 GA4 google / organic
@@ -276,19 +413,29 @@ function Panel({ site }: { site: string }) {
                 onChange={(e) => Q(e.target.value)}
               />
               <span>{rows.length} 项</span>
-              <Export rows={rows} name={'GA4-' + view} />
+              <Export rows={rows} name={'GA4-' + mode} />
             </div>
             <Table
               rows={rows}
               cols={[
-                { key: 'name', label: trend ? '日期' : views[view], render: (r) => r.date || r.name },
+                ...(history
+                  ? [
+                      { key: 'date', label: '日期' },
+                      ...(detail === 'realtime' ? [{ key: 'captured', label: '采集时间 UTC' }] : []),
+                    ]
+                  : []),
+                {
+                  key: 'name',
+                  label: trend ? '日期' : history ? detailOptions[detail] : views[view],
+                  render: (r) => (trend ? r.date : r.name),
+                },
                 ...keys.map((key) => ({
                   key,
                   label: names[key],
                   render: (r: Obj) => (key === 'opportunity' ? r[key] : fmt(key, r[key])),
                 })),
               ]}
-              defaultSort={trend ? 'name' : view === 'funnel' ? '' : keys[0]}
+              defaultSort={history ? 'date' : trend ? 'name' : mode === 'funnel' ? '' : keys[0]}
             />
           </>
         )}

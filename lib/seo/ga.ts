@@ -1,3 +1,4 @@
+import { detailRead, detailViews, backfillDetail } from './ga-history';
 import { encrypt, decrypt } from './accounts';
 import { boundSecret } from './connections';
 import { dataset, interactive, dimensions } from './ga-client';
@@ -98,6 +99,7 @@ export function joinSEO(traffic: Item[], pages: Item[], host: string) {
     .sort((a, b) => (b.clicks || 0) - (a.clicks || 0));
 }
 export async function gaRead(env: Env, user: string, b: Item, mcp = false) {
+  if (b.detail) return detailRead(env, user, b, mcp);
   const site = siteArg(b.site_url),
     c = await credential(env, user, site),
     view = b.view || 'overview';
@@ -140,6 +142,7 @@ export async function gaRead(env: Env, user: string, b: Item, mcp = false) {
   };
 }
 export async function gaControl(env: Env, user: string, b: Item) {
+  if (b.action === 'backfillDetail') return backfillDetail(env, user, b);
   if (b.action !== 'collect') return gaRead(env, user, b);
   if (b.confirmed !== true) throw new Issue(403, '请确认采集');
   validateRange(b.start_date, b.end_date, 366);
@@ -153,6 +156,12 @@ export const gaTool = {
     type: 'object',
     properties: {
       site_url: { type: 'string' },
+      detail: {
+        type: 'string',
+        enum: detailViews,
+        description: '读取已归档的逐日 GA4 明细，seo 仅含 Google 自然搜索落地页。实时为每日一次快照。',
+      },
+      offset: { type: 'integer', minimum: 0 },
       view: { type: 'string', enum: [...Object.keys(dimensions), 'archive', 'realtime', 'funnel'] },
       start_date: { type: 'string' },
       end_date: { type: 'string' },

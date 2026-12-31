@@ -7,6 +7,7 @@ import { warmLast } from './fast-months';
 import { forgetReports } from './browser-reads';
 import { toBase64 } from './seal';
 
+import { collectDetail, detailViews } from './ga-history';
 import { collectGA } from './ga';
 type SourceName = 'gsc' | 'bing' | 'yandex' | 'ga4';
 type SliceJob = {
@@ -50,7 +51,7 @@ const ranges: Record<SourceName, Array<[string, number, number?]>> = {
     ['bingQueries', 180],
     ['bingPages', 180],
   ],
-  ga4: [['gaDaily', 7]],
+  ga4: [['gaDaily', 7], ...detailViews.map((v): [string, number] => ['gaDetail-' + v, 7])],
   yandex: [
     ['yandexSearch', 90],
     ['yandexIndex', 28, 1000],
@@ -220,8 +221,9 @@ export async function refreshSearchHistory(env: Cloudflare.Env, owner: string, a
       const attempts = (previous.get(j.id) || 0) + 1;
       let outcome: Outcome;
       try {
-        const r =
-          j.dataset === 'gaDaily'
+        const r = j.dataset.startsWith('gaDetail-')
+          ? await collectDetail(env, owner, j.site, j.dataset.slice(9))
+          : j.dataset === 'gaDaily'
             ? await collectGA(env, owner, j.site)
             : j.dataset === 'bingQueries' || j.dataset === 'bingPages'
               ? await collectBingDetails(env, owner, j.site, j.dataset === 'bingQueries' ? 'QUERY' : 'URL')

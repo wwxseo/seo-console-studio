@@ -384,6 +384,12 @@ node scripts/gmail-authorize.mjs "$HOME/client_secret.json" "$HOME/gmail-grant.j
 
 在 Google Cloud 开启 Analytics Admin API 和 Analytics Data API，下载桌面应用 OAuth 客户端 JSON。在本机运行 `node scripts/ga4-authorize.mjs ~/client.json ~/ga4-readonly.json`，使用有权读取属性的账号同意单独的 `analytics.readonly` 权限。授权文件仅在自己的工作台导入，切勿提交到仓库。在已登记站点的「Google Analytics」输入数字属性 ID，选择授权文件并连接。断开会停止采集，归档仍加密保留。可在 Google 账号中撤销授权。
 
-「补采全部历史」从属性创建日开始按最多 366 天分批查询到昨日。保持页面打开至结束。启用后台采集后每日复查最近 7 天，临近日期可能调整。仅持久保存按日汇总的流量和联系事件。历史归档每次查看最多 480 天，缺失日期不会补零。实时和封闭漏斗按整个属性读取，漏斗顺序为 page_view → form_start → form_submit → generate_lead。其他报表按主机名筛选，按需查询 GA4。区间用户及会话以单独的区间报告为准。AI 引荐按已知来源域名识别。
+「补采全部历史」从属性创建日开始按最多 366 天分批查询到昨日。保持页面打开至结束。启用后台采集后每日复查最近 7 天，临近日期可能调整。同时按站点、属性、维度和月份压缩加密保存逐日明细。历史归档每次查看最多 480 天，缺失日期不会补零。实时和封闭漏斗按整个属性读取，漏斗顺序为 page_view → form_start → form_submit → generate_lead。其他报表按主机名筛选，按需查询 GA4。区间用户及会话以单独的区间报告为准。AI 引荐按已知来源域名识别。
 
 MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","view":"seo"}`，可传 start_date 和 end_date，最多返回 500 行。联合分析去除查询参数，按路径匹配 GSC 网页搜索前 25,000 行和 GA4 google / organic。点击、会话及联系事件口径不同，不能按关键词归因或直接视为有效询盘。邮件设置可选 GA4，沿用点击变化阈值与最低基数。
+
+### GA4 明细归档
+
+「补采全部历史」会跳过已有明细日期。遇到中断可再次点击。每日任务复查最近 7 天，受限结果不会替换已有记录。打开「历史归档」选择维度，点击「核对明细覆盖」查看当期各维度有多少天已查询、返回空结果或尚未取得。实时快照仅从首次采集日起保存每天一次的最近 30 分钟。漏斗在属性范围内按日独立计算，无法恢复已超出留存范围的事件。不得把逐日用户相加当作区间去重人数。
+
+调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
