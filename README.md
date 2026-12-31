@@ -456,6 +456,8 @@ POST /api/visit 仅接收 2 KiB 内的上报，统一返回 204；在登录后�
 3. 通过签名 POST /api/daily-run 交换任务及密文。D1 容量为整库大小，读写统计仅计归档分片，不代表账单。按行号、采集时间与长度识别变更，回读校验密文，保留最近七个不同版本。仅含主账号 search_days、search_runs、search_windows。保管原 SITE_VAULT_KEY 与 STUDIO_OWNER_ID。使用 Wrangler 导出 studio_manifest 和 studio_archive 到隔离 SQLite 数据库后，在安全环境设置上述环境变量并执行 `node scripts/cloudflare/restore.mjs copy.sqlite recovered.json [revision]`（Node 24）。输出明文用于核验，禁止公开，不自动覆盖生产库。
 4. 从工作台设置配置 Gmail 发件人。同类失败每日最多提醒管理员一次。Worker 停止、工作台失联或 Gmail 授权失效时通知可能无法送达。主账号 MCP 只读查询 get_cloudflare_status、get_cloudflare_runs、get_cloudflare_backup。回退时先恢复原 Worker 定时配置，再回退应用版本，保留独立归档。
 
-### 访客可视化（v2.9.0）
+### 访客可视化（v2.9.1）
+
+桑基图按相邻页面展示跳转，绿色表示经过这条路径的会话中有联系事件。实时按跳转次数、历史按每条路径去重的会话数计算，节点为图中相连路径之和。漏斗同时展示占全部比例和上一步转化率。
 
 展开访客分析或历史分析中心，切换图表与表格。点击来源、国家、路径和时段可查看对应数据。产品漏斗按会话统计进站、浏览产品、在产品页或其后发生联系，联系不等于有效询盘。历史时段按北京时间计算。地图仅在查看国家图表时加载本地简化底图（Natural Earth 1:110m，通过 world-atlas 转制），缺少的小区域可从排名进入。

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Obj } from './data';
 import { countryName } from './filter-model';
 import { SourceIcon } from './visitor-icons';
@@ -124,24 +124,98 @@ function flowName(path: string) {
   const name = parts.length ? parts[parts.length - 1].replace(/-/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()) : '首页';
   return <span><small>{lang}{type && type + ' · '}</small>{name}</span>;
 }
+function layoutFlow(rows: Row[]) {
+  const edges = rows.map(r => ({r, ends: r.label.split(' → ')}));
+  const sides = [0,1].map(j => [...new Set(edges.map(e => e.ends[j]))]);
+  const order = (j: number) => new Map(sides[j].map((name,i) => [name,i]));
+  function crossings() {
+    const [left,right] = [order(0),order(1)];
+    let n = 0;
+    for (const a of edges) for (const b of edges)
+      if (left.get(a.ends[0])! < left.get(b.ends[0])! && right.get(a.ends[1])! > right.get(b.ends[1])!) n++;
+    return n;
+  }
+  let best = crossings();
+  // Alternate barycentric sweeps and retain only arrangements that improve the drawing.
+  let saved = sides.map(side => [...side]);
+  for (let pass = 0; pass < 8 && best; pass++) {
+    const j = 1 - pass % 2, other = order(1-j);
+    const centers = new Map(sides[j].map(name => {
+      const links = edges.filter(e => e.ends[j] === name);
+      return [name, links.reduce((sum,e) => sum + other.get(e.ends[1-j])!,0) / links.length];
+    }));
+    sides[j].sort((a,b) => centers.get(a)! - centers.get(b)!);
+    const score = crossings();
+    if (score < best) {
+      best = score;
+      saved = sides.map(side => [...side]);
+    }
+  }
+  const ports = [new Map<string,number>(),new Map<string,number>()];
+  const nodes = saved.map((side,j) => {
+    let y = 0;
+    return side.map(name => {
+      const links = edges.filter(e => e.ends[j] === name).sort((a,b) =>
+        saved[1-j].indexOf(a.ends[1-j]) - saved[1-j].indexOf(b.ends[1-j]));
+      const height = links.length * 22 + 22;
+      links.forEach((e,i) => ports[j].set(e.r.key,y + 22 + i * 22));
+      const center = y + height / 2;
+      y += height;
+      return { name, center, height, count: links.reduce((sum,e) => sum + e.r.n,0) };
+    });
+  });
+  const heights = nodes.map(side => side.reduce((sum,node) => sum + node.height,0));
+  const height = Math.max(...heights);
+  const shift = heights.map(h => (height-h)/2);
+  return { edges, nodes, ports, height, shift };
+}
 export function Flow({ rows, pick, active, unit = '次' }: Props & { unit?: '次' | '会话' }) {
+  const [hover,setHover] = useState('');
+  const { edges, nodes, ports, height, shift } = useMemo(() => layoutFlow(rows), [rows]);
   if (!rows.some(r => r.n)) return <p>暂无跨路径记录</p>;
+  const focus = edges.find(e => e.r.key === (hover || active));
+  const hint = (r: Row) => r.label + ' · ' + r.n + ' ' + unit + (r.contacts ? ' · 含联系事件' : '');
   return (
-    <div className="vc-paths">
-      <div className="vc-route fine"><span>上一页</span><span>{unit === '次' ? '跳转次数' : '会话数'}</span><span>下一页</span></div>
-      {rows.map(r => {
-        const [from, to = ''] = r.label.split(' → ');
-        const hint = r.label + ' · ' + r.n + ' ' + unit;
-        return (
-          <button type="button" className="vc-route" key={r.key} title={hint} aria-label={hint}
-            aria-pressed={active === r.key} onClick={() => pick(r)}>
-            {flowName(from)}
-            <b><i />{r.n} {unit}<i /></b>
-            {flowName(to)}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div className="vc-scroll">
+        <div className="vc-sankey">
+          <div>上一页</div><div>{unit === '次' ? '跳转次数' : '会话数'}</div><div>下一页</div>
+          {nodes.map((side,j) => (
+            <div key={j} style={{gridColumn:j ? 3 : 1,gridRow:2,position:'relative'}}>
+              {side.map(node => (
+                <div key={node.name} className="vc-node" title={node.name + ' · ' + node.count}
+                  style={{top:node.center + shift[j], height:node.height - 12,opacity:focus && focus.ends[j] !== node.name ? .36 : 1}}>
+                  {flowName(node.name)}<b>{node.count}</b>
+                </div>
+              ))}
+            </div>
+          ))}
+          <svg width="280" height={height} style={{gridColumn:2,gridRow:2}}>
+            {edges.map(({r}) => {
+              const y = ports[0].get(r.key)! + shift[0], z = ports[1].get(r.key)! + shift[1];
+              const d = 'M0 ' + y + ' C136 ' + y + ' 136 ' + z + ' 272 ' + z;
+              const width = Math.min(6,1.5 + Math.log2(Math.max(1,r.n)));
+              return (
+                <g key={r.key} role="button" tabIndex={0} aria-label={hint(r)} aria-pressed={active === r.key}
+                  color={r.contacts ? '#12986b' : 'var(--blue)'}
+                  opacity={focus ? (focus.r.key === r.key ? 1 : .12) : .82}
+                  onMouseEnter={() => setHover(r.key)} onMouseLeave={() => setHover('')}
+                  onFocus={() => setHover(r.key)} onBlur={() => setHover('')}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(r); } }}
+                  onClick={() => pick(r)}>
+                  <title>{hint(r)}</title>
+                  <path d={d} fill="none" stroke="transparent" strokeWidth="18" />
+                  <path d={d} fill="none" stroke="currentColor" strokeWidth={width} />
+                  <path d={'M270 ' + (z-5) + ' l10 5 -10 5 Z'} fill="currentColor" />
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      </div>
+      <div className="fine vc-flow-note">{focus ? hint(focus.r) :
+        '绿色表示经过该流向的会话中有联系事件。节点数字为图中相连路径之和' + (unit === '会话' ? '，同一会话可能跨路径重复计入。' : '。')}</div>
+    </>
   );
 }
 function ProductFunnel({ stages, contacts, select }: { stages: number[]; contacts: number; select: (i: number) => void }) {

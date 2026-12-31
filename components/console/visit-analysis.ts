@@ -40,7 +40,7 @@ export function analyze(rows:Session[]){
   }
   const sources=new Map<string,{key:string;label:string;n:number;views:number;contacts:number;events:number}>();
   const entries=new Map<string,{path:string;key:string;n:number;next:number;contacts:number}>();
-  const edges=new Map<string,{from:string;to:string;key:string;n:number}>();
+  const edges=new Map<string,{from:string;to:string;key:string;n:number;contacts:number}>();
   const actions=new Map<string,{path:string;event:string;key:string;n:number}>();
   const previous=new Map<string,Session>();
   let eligible=0, transitions=0;
@@ -118,7 +118,8 @@ export function analyze(rows:Session[]){
       if(from===to)continue;
       transitions++;
       const k='flow:'+JSON.stringify([from,to]);
-      const edge=edges.get(k)||{from,to,key:k,n:0};
+      const edge=edges.get(k)||{from,to,key:k,n:0,contacts:0};
+      if(events && !groups.get(k)?.has(sid))edge.contacts++;
       edge.n++;edges.set(k,edge);add(k,sid);
     }
   }
