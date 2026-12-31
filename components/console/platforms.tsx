@@ -266,6 +266,18 @@ export function Bing() {
           </div>
         </Wait>
       )}
+      {!grantId() && (
+        <div style={{ marginTop: 20 }}>
+          <DetailHistory
+            bing
+            key={JSON.stringify([w.site, source, w.start, w.end, w.days, w.compare, w.prevStart, w.prevEnd])}
+            site={{ site_url: w.site, bing_site: source || undefined }}
+            start={w.start || d?.period?.start || day(1 - Math.min(w.days, 480), w.end || day(-2))}
+            end={w.end || d?.period?.end || day(-2)}
+            prior={compare && range ? { start: range.start_date, end: range.end_date } : undefined}
+          />
+        </div>
+      )}
     </>
   );
 }
@@ -420,7 +432,7 @@ function YandexPerformance({ site }: { site: Obj }) {
         )}
       </Wait>
       {compare && prior.error && <Problem message={prior.error} retry={prior.retry} />}
-      <YandexHistory
+      <DetailHistory
         key={JSON.stringify([site, start, end, range, compare])}
         site={site}
         start={start}
@@ -430,7 +442,19 @@ function YandexPerformance({ site }: { site: Obj }) {
     </div>
   );
 }
-function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; end: string; prior?: Obj }) {
+function DetailHistory({
+  site,
+  start,
+  end,
+  prior,
+  bing = false,
+}: {
+  bing?: boolean;
+  site: Obj;
+  start: string;
+  end: string;
+  prior?: Obj;
+}) {
   const tx = useText(),
     [dimension, setDimension] = useState('QUERY'),
     [mode, setMode] = useState('all'),
@@ -448,7 +472,7 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
     dimension,
     ...(recent === 'week' ? { recent: true } : { start, end, prior }),
   };
-  const read = (a: Obj) => request('yandex-report', a);
+  const read = (a: Obj) => request(bing ? 'bing-history' : 'yandex-report', a);
   const result = useAsync(JSON.stringify(args) + revision, () => read(args));
   const detail = useAsync(JSON.stringify([args, focus, revision]), () => read({ ...args, focus }), !!focus);
   const d = result.data;
@@ -468,7 +492,10 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
                   : r.status === mode))) &&
       (r.text + ' ' + r.related).toLowerCase().includes(term.trim().toLowerCase()),
   );
-  const series = (detail.data?.daily || []).map((v: Obj, i: number) => pair(v, detail.data?.previous?.[i]));
+  const series = (detail.data?.daily || []).map((v: Obj, i: number) => ({
+    ...pair(v, detail.data?.previous?.[i]),
+    prev_date: detail.data?.previous?.[i]?.date,
+  }));
   const [metric, switchMetric] = useState('position');
   async function sync() {
     setBusy(true);
@@ -481,8 +508,7 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
           tx(dimension === 'QUERY' ? '搜索词' : '页面') +
             ' ' +
             r.coverage +
-            '/14 ' +
-            tx('天') +
+            (bing ? ' ' + tx('个报告日') : '/14 ' + tx('天')) +
             ' · ' +
             num(r.count) +
             ' ' +
@@ -497,15 +523,24 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
     setBusy(false);
   }
   const period = (v: Obj) =>
-    v.start +
-    ' – ' +
-    v.end +
-    ' (' +
-    v.observed +
-    '/' +
-    v.days +
-    ')' +
-    (v.observed && v.observed < v.days ? ' · ' + tx('已归档') + ' ' + v.first + ' – ' + v.last : '');
+    bing
+      ? v.start +
+        ' – ' +
+        v.end +
+        ' · ' +
+        v.observed +
+        ' ' +
+        tx('个报告日') +
+        (v.last ? ' (' + v.first + ' – ' + v.last + ')' : '')
+      : v.start +
+        ' – ' +
+        v.end +
+        ' (' +
+        v.observed +
+        '/' +
+        v.days +
+        ')' +
+        (v.observed && v.observed < v.days ? ' · ' + tx('已归档') + ' ' + v.first + ' – ' + v.last : '');
   const options = [
     ['all', tx('全部')],
     ['up', tx('排名上升')],
@@ -517,10 +552,18 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
   ] as [string, string][];
   return (
     <section className="panel p20 stack">
+      {bing && (
+        <>
+          <h3>{tx('Bing 历史明细')}</h3>
+          <div className="fine">
+            {tx('每日检查 Bing 热门明细，按报告日期保存。通常每周更新，未上榜不代表零流量。')}
+          </div>
+        </>
+      )}
       <div className="between wrap gap8">
         <Seg
           small
-          aria="Yandex"
+          aria={bing ? 'Bing' : 'Yandex'}
           options={[
             ['QUERY', tx('搜索词')],
             ['URL', tx('页面')],
@@ -546,7 +589,7 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
           }}
         />
         <Btn sm disabled={busy} onClick={sync}>
-          {tx(busy ? '正在采集…' : '补采最近 14 天')}
+          {tx(busy ? '正在采集…' : bing ? '补采可用报告' : '补采最近 14 天')}
         </Btn>
       </div>
       {message && (
@@ -561,7 +604,13 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
               {period(d)} {d.prior && ' · ' + tx('对比') + ' ' + period(d.prior)}
             </div>
             {!d.complete && (
-              <div className="fine">{tx('对比关闭或归档未覆盖完整周期，仅显示已采集数据。')}</div>
+              <div className="fine">
+                {tx(
+                  bing
+                    ? '对比关闭或报告周数不匹配，仅显示已归档数据。'
+                    : '对比关闭或归档未覆盖完整周期，仅显示已采集数据。',
+                )}
+              </div>
             )}
             <div className="between wrap gap8">
               {d.complete && <Seg small options={options} value={mode} onChange={setMode} />}
@@ -569,7 +618,7 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
               <Export
                 small
                 rows={rows}
-                name={'Yandex-' + dimension + '-' + d.start + '-' + d.end}
+                name={(bing ? 'Bing-' : 'Yandex-') + dimension + '-' + d.start + '-' + d.end}
                 columns={{
                   text: tx(label),
                   related: tx(query ? '关联页面' : '关联搜索词'),
@@ -607,14 +656,19 @@ function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; 
                       ['ctr', 'CTR'],
                     ]}
                   />
-                  <Export small rows={series} name={'Yandex-trend-' + d.end} />
+                  <Export small rows={series} name={(bing ? 'Bing-trend-' : 'Yandex-trend-') + d.end} />
                   <Btn sm onClick={() => select('')}>
                     {tx('收起')}
                   </Btn>
                 </div>
                 <Wait state={detail} table>
                   {series.length > 0 && (
-                    <Chart rows={series} keys={[metric]} compare={!!d.prior} shade={false} />
+                    <Chart
+                      rows={series}
+                      keys={[metric]}
+                      compare={bing ? d.complete : !!d.prior}
+                      shade={false}
+                    />
                   )}
                 </Wait>
               </>

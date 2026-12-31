@@ -3,7 +3,7 @@ import { refreshSearchHistory } from './refresh';
 import { scopedSources, dataCenter } from './source-router';
 import { summarizeLanguageDays, validLanguageBatch } from './language';
 import { childFeeds } from './bing-feeds';
-import { history as yandexHistory } from './yandex-archive';
+import { history as detailHistory } from './detail-archive';
 import { yandexSearch } from './yandex-search';
 import { combineEvents } from './yandex';
 import { templates, renderPrompt } from './prompts';
@@ -94,13 +94,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.8.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.9.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.8.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.9.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -273,6 +273,8 @@ export async function handle(req: Request, env: Cloudflare.Env) {
     if (url.pathname === '/api/warehouse') return json(await dataCenter(env, user.id, b));
     if (url.pathname === '/api/connect') return json(await connections(env, user.id, b));
     if (url.pathname === '/api/mail') return json(await mailControl(env, user, b));
+    if (url.pathname === '/api/bing-history' && ['collectDetails', 'history'].includes(b.kind))
+      return json(await detailHistory(env, user.id, b, true));
     if (url.pathname === '/api/bing-feed') {
       if (
         typeof b.parent?.url !== 'string' ||
@@ -288,7 +290,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
       return json(childFeeds(saved.value, b.site_url, b.bing_site, b.parent));
     }
     if (url.pathname === '/api/yandex-report') {
-      if (['collectDetails', 'history'].includes(b.kind)) return json(await yandexHistory(env, user.id, b));
+      if (['collectDetails', 'history'].includes(b.kind)) return json(await detailHistory(env, user.id, b));
       if (['search', 'QUERY', 'URL'].includes(b.kind)) return json(await yandexSearch(env, user.id, b));
       const links = b.kind === 'links';
       const name = links ? 'get_yandex_links' : 'get_yandex_indexing';

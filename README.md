@@ -27,6 +27,8 @@
 
 启用后台采集后，Yandex 搜索词和页面每天从[官方接口](https://yandex.ru/dev/webmaster/doc/ru/reference/host-query-analytics)滚动补采最近 14 天，按站点和日期加密保存。首次可在 Yandex 页点击「补采最近 14 天」。更长区间需要逐日积累，跟随日期查看或导出。关键词与页面分别统计，关联项来自最近一次快照。
 
+Bing 历史明细每天检查 GetQueryStats 与 GetPageStats，按已验证站点隔离保存。可在 Bing 页点击「补采可用报告」导入接口当前可用的报告。热门明细通常按周更新，未上榜不代表没有流量。
+
 ## 快速体验
 
 安装 [Node.js 24](https://nodejs.org/en/download)，建议使用该系列最新补丁版本。克隆后直接运行演示。

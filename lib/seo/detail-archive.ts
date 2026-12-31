@@ -5,6 +5,8 @@ import { encrypt, decrypt } from './accounts';
 import { dateAt, siteArg, needDB, localDate, type Item } from './store';
 import { validateRange, summarize } from './warehouse';
 
+import { bingDetails, bingDate } from './webmaster';
+import { toBase64 } from './seal';
 type Kind = 'QUERY' | 'URL';
 type Point = [string, string, number | null, number, number | null];
 type Days = Map<string, Map<string, Point>>;
@@ -41,7 +43,13 @@ export function unpack(entries: Item[]) {
 }
 
 // Finish all pages before replacing any day. One transaction per day, isolated by account and host.
-async function save(env: Cloudflare.Env, user: string, key: string, days: Days) {
+async function save(
+  env: Cloudflare.Env,
+  user: string,
+  key: string,
+  days: Days,
+  marker?: { id: string; hash: string },
+) {
   const db = needDB(env);
   let count = 0;
   for (const [date, rows] of days) {
@@ -74,10 +82,96 @@ async function save(env: Cloudflare.Env, user: string, key: string, days: Days) 
       size += json.length + 1;
     }
     if (part.length) await flush();
+    if (marker)
+      jobs.push(
+        db
+          .prepare(
+            'INSERT INTO preferences(user_id,pref_key,value,updated) VALUES(?,?,?,?) ON CONFLICT(user_id,pref_key) DO UPDATE SET value=excluded.value, updated=excluded.updated',
+          )
+          .bind(user, marker.id, marker.hash, Date.now()),
+      );
     await db.batch(jobs);
     count += rows.size;
   }
   return count;
+}
+
+const bingPrefix = (site: string, url: string, kind: Kind) =>
+  '@bing-report:' + JSON.stringify([site, url, kind]) + ':';
+
+export function bingReports(input: Item[], kind: Kind) {
+  const days: Days = new Map();
+  for (const r of input) {
+    const date = localDate(bingDate(r.Date));
+    const name = kind === 'QUERY' ? r.Query : r.Url || r.Page || r.Query;
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      !Number.isSafeInteger(r.Impressions) ||
+      r.Impressions < 0 ||
+      !Number.isSafeInteger(r.Clicks) ||
+      r.Clicks < 0
+    )
+      throw new Issue(502, 'Bing 报告缺少有效的明细，保留已有记录。');
+    const rows = days.get(date) ?? new Map<string, Point>();
+    const rank =
+      Number.isFinite(r.AvgImpressionPosition) && r.AvgImpressionPosition > 0
+        ? r.AvgImpressionPosition
+        : null;
+    rows.set(name, [name, '', r.Clicks, r.Impressions, rank]);
+    days.set(date, rows);
+  }
+  return days;
+}
+
+export async function collectBingDetails(
+  env: Cloudflare.Env,
+  user: string,
+  site: string,
+  kind: Kind,
+  selected?: string,
+) {
+  const c = await boundSecret(env, user, site, 'bing');
+  if (!c) throw new Issue(403, '请先连接 Bing Webmaster。');
+  const sites: string[] = c.sites.filter((url: string) => !selected || url === selected);
+  if (!sites.length) throw new Issue(403, '此站点不在当前连接中。');
+  let count = 0,
+    coverage = 0,
+    empty = false;
+  for (const url of sites) {
+    const key = bingPrefix(site, url, kind);
+    const days = bingReports(await bingDetails(c.token, url, kind), kind);
+    if (!days.size) {
+      empty = true;
+      continue;
+    }
+    coverage += days.size;
+    for (const rows of days.values()) count += rows.size;
+    // Keep the fingerprint inside the same transaction as its dated report.
+    const markers = await needDB(env)
+      .prepare('SELECT pref_key,value FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<?')
+      .bind(user, '@hash:' + key, '@hash:' + key + '~')
+      .all<Item>();
+    const known = new Map(markers.results.map((r) => [r.pref_key, r.value]));
+    for (const [date, rows] of days) {
+      const id = '@hash:' + key + date;
+      const bytes = new TextEncoder().encode(JSON.stringify([...rows.values()]));
+      const hash = JSON.stringify(toBase64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
+      if (known.get(id) === hash) continue;
+      await save(env, user, key, new Map([[date, rows]]), { id, hash });
+    }
+  }
+  return { count, coverage, state: count ? (empty ? 'partial' : 'ok') : 'empty' };
+}
+
+function weeklyCoverage(period: { dates: string[]; start: string; end: string }) {
+  const dates = period.dates;
+  return (
+    dates.length > 0 &&
+    dates[0] <= dateAt(6, period.start) &&
+    dates[dates.length - 1] >= dateAt(-6, period.end) &&
+    dates.every((d, i) => !i || dateAt(7, dates[i - 1]) === d)
+  );
 }
 
 export async function collectDetails(
@@ -180,7 +274,16 @@ async function load(env: Cloudflare.Env, user: string, key: string, range: Range
     }
     if (q.results.length < 32) break;
   }
-  return { items, observed: dates.size, days, start, end, first: [...dates].at(0), last: [...dates].at(-1) };
+  return {
+    items,
+    dates: [...dates],
+    observed: dates.size,
+    days,
+    start,
+    end,
+    first: [...dates].at(0),
+    last: [...dates].at(-1),
+  };
 }
 function metrics(list: Item[] = []) {
   if (!list.length) return { clicks: null, impressions: null, position: null, ctr: null };
@@ -188,17 +291,20 @@ function metrics(list: Item[] = []) {
   if (list.some((r) => r.clicks == null && r.impressions > 0)) return { ...v, clicks: null, ctr: null };
   return { ...v, ctr: v.impressions ? v.ctr : null };
 }
-export async function history(env: Cloudflare.Env, user: string, b: Item) {
+export async function history(env: Cloudflare.Env, user: string, b: Item, bing = false) {
   const site = siteArg(b.site_url);
   if (!['QUERY', 'URL'].includes(b.dimension)) throw new Issue(400, '无效维度');
   if (b.kind === 'collectDetails') {
     if (b.confirmed !== true) throw new Issue(400, '请确认采集');
+    if (bing) return collectBingDetails(env, user, site, b.dimension, b.bing_site);
     return collectDetails(env, user, site, b.dimension, b.yandex_site);
   }
-  const c = await boundSecret(env, user, site, 'yandex');
-  const host = c?.sites.find((v: Item) => v.url === (b.yandex_site || c.sites[0].url));
-  if (!host) throw new Issue(403, '请先连接 Yandex Webmaster。');
-  const key = prefix(site, host, b.dimension);
+  const c = await boundSecret(env, user, site, bing ? 'bing' : 'yandex');
+  const host = bing
+    ? c?.sites.find((v: string) => v === (b.bing_site || c.sites[0]))
+    : c?.sites.find((v: Item) => v.url === (b.yandex_site || c.sites[0].url));
+  if (!host) throw new Issue(403, bing ? '请先连接 Bing Webmaster。' : '请先连接 Yandex Webmaster。');
+  const key = bing ? bingPrefix(site, host, b.dimension) : prefix(site, host, b.dimension);
   let range = { start: b.start, end: b.end },
     prior = b.prior;
   if (b.recent === true) {
@@ -214,7 +320,11 @@ export async function history(env: Cloudflare.Env, user: string, b: Item) {
   }
   const a = await load(env, user, key, range, b.focus);
   const p = prior ? await load(env, user, key, prior, b.focus) : null;
-  const complete = !!p && p.days === p.observed && a.days === a.observed;
+  const complete =
+    !!p &&
+    (bing
+      ? a.observed === p.observed && weeklyCoverage(a) && weeklyCoverage(p)
+      : p.days === p.observed && a.days === a.observed);
   const rows = [];
   for (const text of new Set([...a.items.keys(), ...(p?.items.keys() ?? [])])) {
     const x = a.items.get(text),
@@ -247,8 +357,8 @@ export async function history(env: Cloudflare.Env, user: string, b: Item) {
   }
   const detail = (data: typeof a) => {
     const byDate = new Map(data.items.get(b.focus)?.map((v) => [v.date, v]));
-    return Array.from({ length: data.days }, (_, i) => {
-      const date = dateAt(i, data.start);
+    return Array.from({ length: bing ? data.observed : data.days }, (_, i) => {
+      const date = bing ? data.dates[i] : dateAt(i, data.start);
       return byDate.get(date) ?? { date, clicks: null, impressions: null, ctr: null, position: null };
     });
   };

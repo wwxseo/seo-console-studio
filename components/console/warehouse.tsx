@@ -25,6 +25,8 @@ const labels: Record<string, [string, string]> = {
   yandexHealth: ['Yandex 问题', 'Yandex issues'],
   yandexSearch: ['Yandex 搜索', 'Yandex search'],
   notes: ['笔记', 'Notes'],
+  bingQueries: ['Bing 搜索词', 'Bing queries'],
+  bingPages: ['Bing 页面', 'Bing pages'],
   yandexQueries: ['Yandex 搜索词', 'Yandex queries'],
   yandexPages: ['Yandex 页面', 'Yandex pages'],
   topics: ['主题分组', 'Topics'],
@@ -466,6 +468,8 @@ export function Warehouse({ initial }: { initial: string }) {
       add('bingSearch', 28);
       add('bingSearch', 28, day(-28, end));
       add('bingCrawl', 180);
+      add('bingQueries', 180);
+      add('bingPages', 180);
     }
     if (!monthly && connected('yandex')) {
       add('yandexSearch', 90);
@@ -511,11 +515,11 @@ export function Warehouse({ initial }: { initial: string }) {
           const label = f(job.dataset) + ' · ' + job.end;
           setProgress(done + failed + 1 + ' / ' + jobs.length + ' · ' + label);
           try {
-            const r = ['yandexQueries', 'yandexPages'].includes(job.dataset)
-              ? await request('yandex-report', {
+            const r = ['bingQueries', 'bingPages', 'yandexQueries', 'yandexPages'].includes(job.dataset)
+              ? await request(job.dataset.startsWith('bing') ? 'bing-history' : 'yandex-report', {
                   site_url: site,
                   kind: 'collectDetails',
-                  dimension: job.dataset === 'yandexQueries' ? 'QUERY' : 'URL',
+                  dimension: job.dataset.endsWith('Queries') ? 'QUERY' : 'URL',
                   confirmed: true,
                 })
               : await read({ ...job, action: 'sync', site, confirmed: true, mode });

@@ -849,15 +849,15 @@ test('collection accepts only authenticated owner, fixed operations and known bi
   await setup(env, ['gsc', 'bing', 'yandex']);
   const initial = await refresh26(env);
   assert.deepEqual(initial.covered, { gsc: 1, bing: 1, yandex: 1 });
-  assert.equal(initial.total, 13);
+  assert.equal(initial.total, 15);
   assert.equal(initial.complete, 0);
   assert.ok(!JSON.stringify(initial).includes(site_url));
   const { dateAt } = require('../lib/seo/store.ts');
   assert.equal(initial.through, dateAt(-2));
   let result = initial;
-  for (let n = 0; n < 13 && result.state === 'pending'; n++) result = await refresh26(env, 'next');
+  for (let n = 0; n < 15 && result.state === 'pending'; n++) result = await refresh26(env, 'next');
   assert.equal(result.state, 'completed');
-  assert.equal(result.complete, 13);
+  assert.equal(result.complete, 15);
   for (const dimension of ['QUERY', 'URL']) {
     const input = {
       site_url,
@@ -903,8 +903,8 @@ test('collection accepts only authenticated owner, fixed operations and known bi
     updated: list.updated,
   });
   const later = await refresh26(env);
-  assert.equal(later.total, 8);
-  assert.equal(later.complete, 8);
+  assert.equal(later.total, 10);
+  assert.equal(later.complete, 10);
   assert.equal(later.covered.gsc, 0);
 });
 test('a single failed report can be retried without repeating successful reports', async () => {
@@ -991,9 +991,9 @@ test('provider throttle stops additional reads, retains history and allows other
     let r = await refresh26(env, 'next');
     assert.equal(clicks, 1);
     assert.equal(r.failed, 5);
-    assert.equal(r.remaining, 2);
+    assert.equal(r.remaining, 4);
     r = await refresh26(env, 'next');
-    assert.equal(r.complete, 2);
+    assert.equal(r.complete, 4);
     r = await refresh26(env, 'retry');
     assert.equal(r.state, 'needs_attention');
     assert.equal(r.retryable, 0);
@@ -1002,7 +1002,7 @@ test('provider throttle stops additional reads, retains history and allows other
     global.fetch = old;
     Date.now = () => Date.parse('2026-12-30T03:01:00Z');
     r = await refresh26(env, 'retry');
-    assert.equal(r.complete, 7);
+    assert.equal(r.complete, 9);
   } finally {
     global.fetch = old;
     Date.now = real;
@@ -1115,6 +1115,68 @@ test('Yandex backfill paginates, preserves committed data on failure and reports
     assert.equal(d.rows.filter((x) => x.status === 'lost').length, 500);
     assert.equal(d.rows.filter((x) => x.status === 'new').length, 1);
     assert.equal(d.rows[0].clicks, null);
+  } finally {
+    global.fetch = old;
+  }
+});
+
+test('Bing reports keep official dates, isolate dimensions, skip unchanged imports and apply corrections', async () => {
+  const env = environment();
+  await setup(env, ['bing']);
+  const old = global.fetch;
+  let hits = 5;
+  try {
+    global.fetch = async (u) =>
+      Response.json({
+        d: ['2025-01-03', '2025-01-10'].map((date, i) => ({
+          Date: '/Date(' + Date.parse(date) + '-0800)/',
+          Query: String(u).includes('GetPageStats') ? 'https://www.example.com/demo' : 'demo',
+          Clicks: i ? hits : 2,
+          Impressions: i ? 30 : 10,
+          AvgImpressionPosition: i ? 2 : 4,
+        })),
+      });
+    for (const dimension of ['QUERY', 'URL']) {
+      const args = { site_url, dimension, kind: 'collectDetails', confirmed: true };
+      const call = (b) => post(env, 'bing-history', b);
+      const name = dimension === 'QUERY' ? 'demo' : 'https://www.example.com/demo';
+      const view = { ...args, kind: 'history', recent: true, focus: name };
+      hits = 5;
+      await post(env, 'bing-history', { ...args, confirmed: false }, 400);
+      await post(env, 'bing-history', { ...args, bing_site: 'https://other.example/' }, 403);
+      const r = await call(args);
+      assert.equal(r.coverage, 2);
+      assert.equal(r.count, 2);
+      await call(args);
+      const d = await call(view);
+      assert.equal(d.complete, true);
+      assert.equal(d.daily.length, 1);
+      assert.equal(d.daily[0].date, '2025-01-10');
+      assert.equal(d.rows[0].text, name);
+      assert.equal(d.rows[0].gain, 2);
+      assert.equal(d.rows[0].delta, 3);
+      hits = 7;
+      await call(args);
+      const changed = await call({
+        ...view,
+        recent: false,
+        start: '2025-01-01',
+        end: '2025-01-14',
+        prior: { start: '2024-12-18', end: '2024-12-31' },
+      });
+      assert.equal(changed.observed, 2);
+      assert.equal(changed.complete, false);
+      assert.equal(changed.rows[0].clicks, 9);
+      assert.equal(changed.rows[0].position, 2.5);
+      assert.equal(changed.rows[0].gain, null);
+    }
+    global.fetch = async () => Response.json({ d: [] });
+    const args = { site_url, dimension: 'QUERY', kind: 'collectDetails', confirmed: true };
+    assert.equal((await post(env, 'bing-history', args)).state, 'empty');
+    assert.equal(
+      (await post(env, 'bing-history', { ...args, kind: 'history', recent: true })).rows[0].clicks,
+      7,
+    );
   } finally {
     global.fetch = old;
   }

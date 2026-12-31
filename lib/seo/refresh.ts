@@ -1,7 +1,7 @@
 import { dateAt, needDB, put, read, type Item } from './store';
 import { Issue } from './provider';
 import { registry } from './source-router';
-import { collectDetails } from './yandex-archive';
+import { collectBingDetails, collectDetails } from './detail-archive';
 import { ingestWindow } from './ingestion';
 import { warmLast } from './fast-months';
 import { forgetReports } from './browser-reads';
@@ -46,6 +46,8 @@ const ranges: Record<SourceName, Array<[string, number, number?]>> = {
   bing: [
     ['bingSearch', 28],
     ['bingCrawl', 180],
+    ['bingQueries', 180],
+    ['bingPages', 180],
   ],
   yandex: [
     ['yandexSearch', 90],
@@ -217,18 +219,20 @@ export async function refreshSearchHistory(env: Cloudflare.Env, owner: string, a
       let outcome: Outcome;
       try {
         const r =
-          j.dataset === 'yandexQueries' || j.dataset === 'yandexPages'
-            ? await collectDetails(env, owner, j.site, j.dataset === 'yandexQueries' ? 'QUERY' : 'URL')
-            : await ingestWindow(env, owner, {
-                action: 'sync',
-                mode: 'direct',
-                site: j.site,
-                dataset: j.dataset,
-                channel: 'web',
-                start: j.start,
-                end: j.end,
-                limit: j.limit,
-              });
+          j.dataset === 'bingQueries' || j.dataset === 'bingPages'
+            ? await collectBingDetails(env, owner, j.site, j.dataset === 'bingQueries' ? 'QUERY' : 'URL')
+            : j.dataset === 'yandexQueries' || j.dataset === 'yandexPages'
+              ? await collectDetails(env, owner, j.site, j.dataset === 'yandexQueries' ? 'QUERY' : 'URL')
+              : await ingestWindow(env, owner, {
+                  action: 'sync',
+                  mode: 'direct',
+                  site: j.site,
+                  dataset: j.dataset,
+                  channel: 'web',
+                  start: j.start,
+                  end: j.end,
+                  limit: j.limit,
+                });
         outcome = { state: r.state as Outcome['state'], rows: r.count, at: Date.now(), attempts };
       } catch (e) {
         const code = e instanceof Issue ? e.status : 500;

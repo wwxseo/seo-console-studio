@@ -48,6 +48,9 @@ const iso = (d: any) => {
   const ms = /\/Date\((\d{8,})/.exec(String(d))?.[1];
   return ms ? new Date(+ms).toISOString().slice(0, 10) : String(d || '').slice(0, 10);
 };
+export const bingDate = iso;
+export const bingDetails = (token: string, url: string, kind: 'QUERY' | 'URL') =>
+  bing(token, kind === 'QUERY' ? 'GetQueryStats' : 'GetPageStats', url);
 const dates = (end: string, days: number) => ({
   period: { start: dateAt(1 - days, end), end, days },
   previous_period: { start: dateAt(1 - 2 * days, end), end: dateAt(-days, end) },
