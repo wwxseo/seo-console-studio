@@ -13106,6 +13106,16 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
   display:inline-flex; align-items:center; gap:6px; vertical-align:middle; max-width:100%; box-sizing:border-box;
 }
 .visits220 td :is(img,svg) {flex:none}
+.visits220 .visit-sized button.visit-ip {
+  display: flex; align-items: baseline; width: fit-content; max-width: 100%;
+  padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  white-space: nowrap; cursor: copy; text-align: left;
+}
+.visits220 .visit-ip > span:first-child {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.visits220 .visit-ip > span:last-child { flex: none; }
+.visits220 .visit-ip:is(:hover,:focus-visible) { text-decoration: underline; }
 .visits220 .visit-device + .fine {padding-left:22px}
 .visits220 .visit-reset {margin-left:auto; font-size:13px; color:var(--muted)}
 @media (max-width:880px) {

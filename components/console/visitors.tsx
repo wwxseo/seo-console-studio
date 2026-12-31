@@ -8,6 +8,42 @@ import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
 import { Btn, TotalStrip } from './ui';
 import { countryName } from './filter-model';
+function VisitorIP({ ip }: { ip: string }) {
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 1600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  const tail = ip.lastIndexOf(':') + 1;
+  return (
+    <div className="fine" style={{ marginLeft: 18 }}>
+      {ip ? (
+        <button
+          type="button"
+          className="visit-ip"
+          title={ip}
+          aria-label={'复制 IP ' + ip}
+          onClick={async (event) => {
+            event.stopPropagation();
+            try {
+              await navigator.clipboard.writeText(ip);
+              setNotice('已复制');
+            } catch {
+              setNotice('复制失败');
+            }
+          }}
+        >
+          {notice || (tail ? (
+            <><span>{ip.slice(0, tail)}</span><span>{ip.slice(tail)}</span></>
+          ) : ip)}
+        </button>
+      ) : '—'}
+      {notice && <span role="status" style={{ position: 'absolute', clipPath: 'inset(50%)' }}>{notice}</span>}
+    </div>
+  );
+}
+
 const today = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
 const time = (n: number) => new Date(n + 28800000).toISOString().slice(11, 19);
 const duration = (n: number) => Math.floor(n / 60) + '分' + (n % 60) + '秒';
@@ -284,9 +320,7 @@ function Report({ site }: { site: string }) {
                               : '🌐'}{' '}
                             {r.countryLabel} {r.city && '· ' + r.city}
                           </button>
-                          <div className="fine" style={{ marginLeft: 18 }}>
-                            {r.ip || '—'}
-                          </div>
+                          <VisitorIP key={r.ip} ip={r.ip} />
                         </td>
                         <td>
                           <span className="visit-device"><DeviceIcon device={r.device} />{r.device}</span>
