@@ -451,15 +451,47 @@ export function DeviceOverview({ initial }: { initial?: Obj[] }) {
     total = sum(counts),
     labels = data.map((d) => tx(deviceLabel(d.device)));
   const colors = data.map((d) => sourceColors[({ MOBILE: 0, DESKTOP: 1, TABLET: 2 } as Obj)[d.device] ?? 2]);
+  const [hover, setHover] = useState('');
+  const active = data.findIndex(d => d.device === hover);
+  const selectDevice = (device: string) =>
+    w.nav({
+      filters: [
+        ...w.filters.filter(f => f.dimension !== 'device'),
+        { dimension: 'device', operator: 'equals', expression: device },
+      ],
+    });
+  const positive = counts.filter(n => n > 0).length;
   return (
     <div className="panel device-overview">
       <div className="between">
         <h3>{tx('设备')}</h3>
-        <small>
-          {compact(total)} {tx('点击')}
-        </small>
       </div>
-      <Stripes values={counts} labels={labels} colors={colors} />
+      <div className="gsc-device-ring" onMouseLeave={() => setHover('')}>
+        <svg viewBox="0 0 144 144" aria-hidden="true">
+          {!total && <circle cx="72" cy="72" r="59" fill="none" stroke="var(--line)" strokeWidth="18" />}
+          {counts.map((n, i) => {
+            if (!n || !total) return null;
+            const share = n / total * 100;
+            const gap = positive > 1 ? Math.min(0.45, share * 0.15) : 0;
+            const start = sum(counts.slice(0, i)) / total * 100;
+            return (
+              <circle key={data[i].device} cx="72" cy="72" r="59" fill="none"
+                transform="rotate(-90 72 72)" pathLength="100"
+                stroke={colors[i]} strokeWidth={active === i ? 22 : 18}
+                strokeDasharray={share - gap + ' 100'} strokeDashoffset={-start - gap / 2}
+                opacity={active < 0 || active === i ? 1 : 0.55}
+                onMouseEnter={() => setHover(data[i].device)} onMouseLeave={() => setHover('')}
+                onClick={() => selectDevice(data[i].device)}>
+                <title>{labels[i]} · {num(n)} {tx('点击')} · {pct(share)}</title>
+              </circle>
+            );
+          })}
+        </svg>
+        <div>
+          <b>{active < 0 ? (total < 100000 ? num(total) : compact(total)) : pct(counts[active] * 100 / (total || 1))}</b>
+          <small>{active < 0 ? tx('点击') : labels[active] + ' · ' + compact(counts[active])}</small>
+        </div>
+      </div>
       {state.error && <Problem message={state.error} retry={state.retry} />}
       {!data.length && state.loading && <Busy />}
       {data.map((d, i) => {
@@ -473,14 +505,12 @@ export function DeviceOverview({ initial }: { initial?: Obj[] }) {
             type="button"
             className="device-line"
             key={d.device}
-            onClick={() =>
-              w.nav({
-                filters: [
-                  ...w.filters.filter((f) => f.dimension !== 'device'),
-                  { dimension: 'device', operator: 'equals', expression: d.device },
-                ],
-              })
-            }
+            onClick={() => selectDevice(d.device)}
+            onMouseEnter={() => setHover(d.device)}
+            onMouseLeave={() => setHover('')}
+            onFocus={() => setHover(d.device)}
+            onBlur={() => setHover('')}
+            data-highlight={active === i}
           >
             <i style={{ background: colors[i] }} />
             <div className="grow">

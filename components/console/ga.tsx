@@ -1,4 +1,5 @@
 'use client';
+import { CountryFlag } from './country-flag';
 import { useEffect, useRef, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { request, useAsync, useWork, day, previous, type Obj, num } from './data';
@@ -25,26 +26,6 @@ const countryCodes = new Map<string, string>(
 );
 for (const code of Object.values(regions)) {
   countryCodes.set(countryName(code, 'en'), code);
-}
-
-function CountryFlag({ name }: { name: string }) {
-  const code = countryCodes.get(name);
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        display: 'inline-block',
-        width: 22,
-        marginRight: 6,
-        fontSize: 16,
-        lineHeight: '20px',
-        verticalAlign: 'middle',
-        textAlign: 'center',
-      }}
-    >
-      {code ? String.fromCodePoint(...Array.from(code, (c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : '🌐'}
-    </span>
-  );
 }
 
 const views: Record<string, string> = {
@@ -575,7 +556,7 @@ function Panel({ site }: { site: string }) {
                     r.date
                   ) : (
                     <span className="ga-path" tabIndex={0} title={r.name}>
-                      {mode === 'countries' && <CountryFlag name={r.name} />}
+                      {mode === 'countries' && <CountryFlag value={countryCodes.get(r.name)} />}
                       {r.name}
                     </span>
                   ),

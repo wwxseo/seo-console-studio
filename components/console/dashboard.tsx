@@ -1,4 +1,5 @@
 'use client';
+import { CountryFlag } from './country-flag';
 import { BrandOverview, SearchBreakdown, DeviceOverview } from './search-panels';
 import { dimensionReport, overviewLimit, contentCandidates } from './dimension-export';
 import { shortRange, NoteIcon, type Comparison } from './timeline';
@@ -900,6 +901,7 @@ export function StatsTable({
             title={label(r[dimension]) + ' · CTR ' + pct(r.ctr)}
             className={'medium ' + (expanded ? 'break' : 'clip')}
           >
+            {!bing && dimension === 'country' && <CountryFlag value={r.country} />}
             {label(r[dimension])}
           </div>
           <Bar v={r.clicks || r.prev_clicks} max={max} thin />
