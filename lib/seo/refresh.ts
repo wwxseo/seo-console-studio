@@ -30,7 +30,7 @@ type Outcome = {
 type Ledger = {
   day: string;
   done: Record<string, Outcome>;
-  lease?: { id: string; until: number };
+  lease?: { id: string; until: number; source?: SourceName };
   last?: number;
 };
 const ledgerKey = '@official-refresh:v1';
@@ -117,6 +117,9 @@ const fresh = (day: string): Ledger => ({ day, done: {} });
 const pauseMs = 60000 * 60;
 function summary(ledger: Ledger, jobs: SliceJob[], now: number) {
   const covered = { gsc: 0, bing: 0, yandex: 0, ga4: 0 };
+  // Count all jobs before diagnostics are truncated to the first 20 samples.
+  const sourceStats = () => ({ total: 0, failed: 0, warnings: 0 });
+  const bySource = { gsc: sourceStats(), bing: sourceStats(), yandex: sourceStats(), ga4: sourceStats() };
   const progress = { gsc: 0, bing: 0, yandex: 0, ga4: 0 };
   const failed: { property: number; source: string; dataset: string; code: number; retryAfter: number }[] =
     [];
@@ -126,6 +129,8 @@ function summary(ledger: Ledger, jobs: SliceJob[], now: number) {
     remaining = 0,
     retryable = 0;
   for (const j of jobs) {
+    const source = bySource[j.source];
+    source.total++;
     if (j.dataset === ranges[j.source][0][0]) covered[j.source]++;
     const v = ledger.done[j.id];
     if (!v) {
@@ -134,6 +139,7 @@ function summary(ledger: Ledger, jobs: SliceJob[], now: number) {
     }
     if (v.state === 'error') {
       const retryAfter = Math.max(0, Math.ceil((v.at + (v.code === 429 ? pauseMs : 0) - now) / 1000));
+      source.failed++;
       if (retryAfter === 0) retryable++;
       failed.push({
         property: j.slot,
@@ -147,8 +153,10 @@ function summary(ledger: Ledger, jobs: SliceJob[], now: number) {
     complete++;
     rows += v.rows;
     progress[j.source]++;
-    if (v.state !== 'ok')
+    if (v.state !== 'ok') {
+      source.warnings++;
       warnings.push({ property: j.slot, dataset: j.dataset, state: v.state, rows: v.rows });
+    }
   }
   const running = (ledger.lease?.until || 0) > now;
   return {
@@ -170,6 +178,8 @@ function summary(ledger: Ledger, jobs: SliceJob[], now: number) {
     rows,
     covered,
     progress,
+    bySource,
+    activeSource: running ? ledger.lease?.source ?? null : null,
     failed: failed.length,
     retryable,
     issues: failed.slice(0, 20),
@@ -212,7 +222,7 @@ export async function refreshSearchHistory(env: Cloudflare.Env, owner: string, a
   const previous = new Map(reset.map((j) => [j.id, ledger.done[j.id].attempts]));
   for (const j of reset) delete ledger.done[j.id];
   const batch = jobs.filter((j) => j.source === first.source && j.site === first.site && !ledger.done[j.id]);
-  const lease = { id: crypto.randomUUID(), until: Date.now() + 180000 };
+  const lease = { id: crypto.randomUUID(), until: Date.now() + 180000, source: first.source };
   ledger.lease = lease;
   let version = await put(env, owner, ledgerKey, ledger, stored.updated);
   try {

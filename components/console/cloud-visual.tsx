@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
-import { Cloud, Database, Mail, Server, Search, Clock, ArrowRight } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import type { Obj } from './data';
 type T = (zh: string, en: string) => string;
 const tableNames = ['search_days', 'search_runs', 'search_windows'];
@@ -132,111 +132,7 @@ export function Trend({
     </section>
   );
 }
-export function Overview({
-  d,
-  select,
-  t,
-  live,
-}: {
-  d: Obj;
-  select: (s: string) => void;
-  t: T;
-  live: boolean;
-}) {
-  const [node, pick] = useState(1);
-  const c = d.current,
-    b = d.backup,
-    last = d.operations.find((r: Obj) => r.kind === 'backup');
-  const nodes: [any, string, string, string, string][] = [
-    [
-      Search,
-      t('搜索平台', 'Sources'),
-      t('采集范围', 'Sources'),
-      t(
-        '可接入 GSC、Bing、Yandex，实际采集取决于各站点绑定。',
-        'GSC, Bing and Yandex depend on per-site connections.',
-      ),
-      'jobs',
-    ],
-    [
-      Cloud,
-      'Workers',
-      !live ? 'idle' : c.state === 'running' ? 'busy' : c.failed ? 'bad' : 'ok',
-      t(
-        '北京时间每天 09:00 调度，09:10 和 09:25 补查邮件。',
-        'Daily at 09:00 UTC+8, mail checks at 09:10 and 09:25.',
-      ),
-      'jobs',
-    ],
-    [
-      Server,
-      'Studio',
-      c.failed ? 'bad' : c.state === 'running' ? 'busy' : c.total && c.complete === c.total ? 'ok' : 'idle',
-      t('今日采集完成 ', 'Completed today ') + c.complete + ' / ' + c.total,
-      'jobs',
-    ],
-    [
-      Database,
-      'D1',
-      last && !last.ok ? 'bad' : d.pending === 'backup' || d.staging ? 'busy' : b?.consistent ? 'ok' : 'idle',
-      b
-        ? fmt(sum(b.counts)) + t(' 条归档记录', ' archived rows')
-        : t('等待首次备份', 'Waiting for first backup'),
-      'backup',
-    ],
-    [
-      Mail,
-      'Gmail',
-      !d.gmail
-        ? 'idle'
-        : d.alert?.status === 'failed'
-          ? 'bad'
-          : d.alert?.status === 'pending'
-            ? 'busy'
-            : 'ok',
-      d.gmail
-        ? t('发件人已配置，任务失败后通知管理员。', 'Sender configured for administrator alerts.')
-        : t('尚未配置 Gmail', 'Gmail not configured'),
-      'jobs',
-    ],
-  ];
-  const labels: Obj = {
-    ok: t('正常', 'Ready'),
-    idle: t('待确认', 'Pending'),
-    busy: t('处理中', 'Working'),
-    bad: t('异常', 'Error'),
-  };
-  return (
-    <section className="panel cvBox">
-      <h3>{t('采集与通知流程', 'Collection and notifications')}</h3>
-      <div className="cvFlow">
-        {nodes.map(([Icon, name, state], i) => (
-          <React.Fragment key={name}>
-            {(i === 1 || i === 2) && (
-              <span className={'cvWire ' + (c.state === 'running' ? 'cvMove' : '')}>
-                <ArrowRight size={15} />
-              </span>
-            )}
-            <button type="button" aria-pressed={node === i} onClick={() => pick(i)}>
-              <Icon size={21} />
-              <b>{name}</b>
-              <span className={'cvState ' + state}>
-                <i />
-                {i === 4 && state === 'ok' ? t('已配置', 'Configured') : labels[state] || state}
-              </span>
-            </button>
-          </React.Fragment>
-        ))}
-      </div>
-      <div className="between wrap fine">
-        <span>{nodes[node][3]}</span>
-        <button type="button" className="cvLink" onClick={() => select(nodes[node][4])}>
-          {t('查看详情', 'Details')} →
-        </button>
-      </div>
-    </section>
-  );
-}
+export { Overview } from './cloud-beams';
 function Timer({ t }: { t: T }) {
   const [now, set] = useState(Date.now);
   useEffect(() => {

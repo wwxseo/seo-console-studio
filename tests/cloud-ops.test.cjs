@@ -179,3 +179,23 @@ test('Gmail quota alerts notify only once per level and never for an unauthorize
  for(const pct of [70,70,84,85,94,95,98,95])await report(pct)
  assert.equal(sent,3)
 })
+
+test('cloud status only reports pending sends for this owner and day; a failed backup ends staging',async () => {
+  const env = environment(), id = 'owner';
+  const day = require('../lib/seo/store.ts').dateAt();
+  const key = '@cloud-alert:' + day + ':daily';
+  await put(env,id,'@sites:registry:v1',{entries:[]},0);
+  await put(env,id,'@outgoing-mail',{provider:'gmail',sealed:'test'},0);
+  await put(env,'other',key,'pending',0);
+  await put(env,id,'@cloud-alert:2020-04-01:daily','pending',0);
+  assert.equal((await cloudView(env,id)).sendingAt,0);
+  const stamp = await put(env,id,key,'pending',0);
+  assert.equal((await cloudView(env,id)).sendingAt,stamp);
+  await put(env,id,key,'sent',stamp);
+  assert.equal((await cloudView(env,id)).sendingAt,0);
+  env.SITE_OWNER_EMAIL = '';
+  await cloudJob(env,id,{op:'report',kind:'heartbeat',pending:true,checked:1,total:3,database:{bytes:24}});
+  assert.equal((await cloudView(env,id)).staging.checked,1);
+  await cloudJob(env,id,{op:'report',kind:'backup',ok:false});
+  assert.equal((await cloudView(env,id)).staging,null);
+});

@@ -850,6 +850,9 @@ test('collection accepts only authenticated owner, fixed operations and known bi
   const initial = await refresh26(env);
   assert.deepEqual(initial.covered, { gsc: 1, bing: 1, yandex: 1, ga4: 0 });
   assert.equal(initial.total, 15);
+  assert.deepEqual(initial.bySource.gsc, { total: 5, failed: 0, warnings: 0 });
+  assert.equal(initial.bySource.yandex.total, 6);
+  assert.equal(initial.activeSource, null);
   assert.equal(initial.complete, 0);
   assert.ok(!JSON.stringify(initial).includes(site_url));
   const { dateAt } = require('../lib/seo/store.ts');
@@ -959,9 +962,11 @@ test('overlapping callers cannot double-write, and a new Beijing day unlocks the
     const second = await refresh26(env, 'next');
     assert.equal(second.state, 'running');
     assert.ok(second.leaseUntil > real());
+    assert.equal(second.activeSource, 'gsc');
     release();
     const done = await first;
     assert.equal(done.complete, 5);
+    assert.equal(done.activeSource, null);
     assert.equal((await wh(env, { action: 'status' })).runs.length, 5);
     Date.now = () => real() + 86400000;
     const later = await refresh26(env);
@@ -991,6 +996,8 @@ test('provider throttle stops additional reads, retains history and allows other
     let r = await refresh26(env, 'next');
     assert.equal(clicks, 1);
     assert.equal(r.failed, 5);
+    assert.equal(r.bySource.gsc.failed, 5);
+    assert.equal(r.bySource.bing.failed, 0);
     assert.equal(r.remaining, 4);
     r = await refresh26(env, 'next');
     assert.equal(r.complete, 4);

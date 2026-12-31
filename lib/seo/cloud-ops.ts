@@ -108,6 +108,13 @@ export async function cloudView(env: Cloudflare.Env, id: string, action = 'statu
   const sender = await read<Item>(env, id, '@outgoing-mail', {});
   const gmail = !!sender.value.sealed && sender.value.provider === 'gmail';
   const current = await refreshSearchHistory(env, id, { action: 'status' });
+  // A pending send is recorded before the Worker posts its final result. Never expose sender details.
+  const sending = gmail
+    ? await needDB(env)
+        .prepare('SELECT updated FROM preferences WHERE user_id=? AND pref_key GLOB ? AND value=? ORDER BY updated DESC LIMIT 1')
+        .bind(id, '@cloud-alert:' + current.day + ':*', JSON.stringify('pending'))
+        .first<{ updated: number }>()
+    : null;
   const sync = info.backup ? await manifest(env, id) : null;
   const backup = info.backup
     ? { ...info.backup, consistent: sync?.revision === info.backup.revision, source: sync?.counts }
@@ -122,6 +129,7 @@ export async function cloudView(env: Cloudflare.Env, id: string, action = 'statu
     backup,
     current,
     gmail,
+    sendingAt: sending?.updated || 0,
     pending,
     alert: info.alert || null,
     database: info.database || null,
@@ -280,7 +288,6 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
           counts: Object.fromEntries(tables.map((k) => [k, num(v.counts?.[k])])),
         }));
     if (b.pending) state.staging = { checked: num(b.checked), total: num(b.total) };
-    if (kind === 'backup') state.staging = false;
 
     const samples = state.samples || [];
     const sample = samples[0]?.day === day ? samples.shift() : { day, read: 0, written: 0 };
@@ -297,7 +304,11 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
       state.partial = io;
     }
   }
-  if (kind === 'backup') state.failedBackup = b.ok ? 0 : now;
+  if (kind === 'backup') {
+    // Failure reports can omit database metrics even after an earlier partial backup.
+    state.staging = false;
+    state.failedBackup = b.ok ? 0 : now;
+  }
   if (kind !== 'heartbeat') {
     const event = {
       ...(kind === 'backup' && b.ok ? { changed: num(b.changed) } : {}),
