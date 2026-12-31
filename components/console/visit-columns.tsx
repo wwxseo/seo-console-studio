@@ -2,6 +2,18 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const labels = ['国家 / 城市', '终端', '进站来源', '访问路径', '浏览 / 可见时间', '联系事件', '最后访问 ↓'];
 const minimum = [158, 86, 150, 140, 146, 96, 120];
+const defaults = [310, 100, 164, 246, 162, 114, 132];
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+const floorWidth = sum(minimum);
+
+// Preserve proportions of the space above each column's readable minimum.
+function fit(saved: number[], available: number) {
+  const extra = Math.max(0, available - floorWidth);
+  const weights = sum(saved) > floorWidth ? saved : defaults;
+  const total = sum(weights) - floorWidth;
+  return minimum.map((min, i) => min + extra * (weights[i] - min) / total);
+}
+
 const key = 'studio.visitors.widths.v1';
 type Widths = number[] | null;
 
@@ -41,14 +53,38 @@ export function VisitTable({
   const row = useRef<HTMLTableRowElement>(null);
   const drag = useRef<{ id: number; x: number; base: number[] } | null>(null);
   const [preview, setPreview] = useState<Widths>(null);
-  const current = preview || widths;
+  const [available, setAvailable] = useState(sum(defaults));
+  useEffect(() => {
+    const container = row.current?.closest('table')?.parentElement;
+    if (!container) return;
+    const update = () => setAvailable(container.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  const current = fit(preview || widths || defaults, available);
   function measure() {
     return Array.from(row.current!.cells, (cell, i) =>
       Math.max(minimum[i], cell.getBoundingClientRect().width),
     );
   }
   function resize(base: number[], index: number, delta: number) {
-    return base.map((w, i) => (i === index ? Math.min(4096, Math.max(minimum[i], w + delta)) : w));
+    const next = base.slice();
+    const step = index === base.length - 1 ? -1 : 1;
+    if (delta < 0) {
+      const released = Math.min(-delta, base[index] - minimum[index]);
+      next[index] -= released;
+      next[index + step] += released;
+    } else {
+      for (let j = index + step; j >= 0 && j < next.length && delta > 0; j += step) {
+        const take = Math.min(delta, next[j] - minimum[j]);
+        next[j] -= take;
+        next[index] += take;
+        delta -= take;
+      }
+    }
+    return next;
   }
   function cancel() {
     drag.current = null;
@@ -56,22 +92,20 @@ export function VisitTable({
   }
   return (
     <table
-      className={current ? 'visit-sized' : undefined}
+      className="visit-sized"
       style={{
-        minWidth: current ? 0 : 960,
-        width: current ? current.reduce((a, b) => a + b, 0) : '100%',
-        tableLayout: current ? 'fixed' : 'auto',
-        whiteSpace: current ? 'normal' : 'nowrap',
+        minWidth: floorWidth,
+        width: '100%',
+        tableLayout: 'fixed',
+        whiteSpace: 'normal',
         borderCollapse: 'collapse',
       }}
     >
-      {current && (
         <colgroup>
           {current.map((width, i) => (
             <col key={i} style={{ width }} />
           ))}
         </colgroup>
-      )}
       <thead>
         <tr ref={row}>
           {labels.map((label, i) => (
@@ -84,10 +118,8 @@ export function VisitTable({
                 aria-orientation="vertical"
                 tabIndex={0}
                 aria-valuemin={minimum[i]}
-                aria-valuemax={4096}
-                aria-valuenow={Math.round(
-                  current?.[i] ?? row.current?.cells[i]?.getBoundingClientRect().width ?? minimum[i],
-                )}
+                aria-valuemax={Math.max(available, floorWidth) - floorWidth + minimum[i]}
+                aria-valuenow={Math.round(current[i])}
                 title="拖动调整列宽，也可用左右方向键"
                 onPointerDown={(e) => {
                   if (e.button !== 0 || !e.isPrimary || drag.current) return;

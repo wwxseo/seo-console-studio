@@ -13113,7 +13113,7 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
   .visits220 :is(.visit-reset,colgroup) {display:none}
 }
 
-.visits220 .visit-route {display:flex; align-items:center; gap:6px; width:100%; max-width:220px; color:inherit; text-align:left; font:inherit; background:none; border:0; padding:4px 0; cursor:pointer}
+.visits220 .visit-route {display:flex; align-items:center; gap:6px; width:100%; max-width:100%; color:inherit; text-align:left; font:inherit; background:none; border:0; padding:4px 0; cursor:pointer}
 .visits220 .visit-route span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:capitalize}
 .visits220 .visit-route svg {display:inline-block;color:var(--muted);vertical-align:middle}
 .visits220 .visit-route:hover, .visits220 .visit-route:hover svg {color:#3975ea}
