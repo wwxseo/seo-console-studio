@@ -12,6 +12,7 @@ type Node = {
   detail: string;
   tone: Tone;
   target?: string;
+  allowIdle?: boolean;
 };
 const sources = { gsc: 'GSC', bing: 'Bing', yandex: 'Yandex', ga4: 'GA4' };
 const marks: Record<string, string> = {
@@ -45,7 +46,7 @@ export function flowModel(d: Obj, live: boolean, t: T) {
         : count + t(' 个属性 · 已完成 ', ' properties · Completed ') + done +
           (stats ? ' / ' + stats.total + t(' · 失败 ', ' · Failed ') + stats.failed +
             t(' · 警告 ', ' · Warnings ') + stats.warnings : '');
-      return { id, name, ...state, detail };
+      return { id, name, ...state, detail, allowIdle: live && count > 0 };
     });
   const worker: Node = {
     id: 'workers', name: 'Workers',
@@ -56,7 +57,7 @@ export function flowModel(d: Obj, live: boolean, t: T) {
       'Daily at 09:00 UTC+8, mail checks at 09:10 and 09:25.'),
   };
   const studio: Node = {
-    id: 'studio', name: 'Studio',
+    id: 'studio', name: 'Studio', allowIdle: live && c.total > 0,
     ...collection(c, c.complete, running, t),
     detail: t('今日采集完成 ', 'Completed today ') + c.complete + ' / ' + c.total +
       t(' · 失败 ', ' · Failed ') + (c.failed || 0) + t(' · 警告 ', ' · Warnings ') + (c.warnings || 0),
@@ -66,6 +67,7 @@ export function flowModel(d: Obj, live: boolean, t: T) {
   const last = d.operations.find((r: Obj) => r.kind === 'backup');
   const backup: Node = {
     id: 'd1', name: 'D1', target: 'backup', tone: 'quiet', label: t('待备份', 'Waiting'),
+    allowIdle: live && !!(d.database || b || d.pending === 'backup'),
     detail: t('等待首次备份', 'Waiting for first backup'),
   };
   if (d.staging) {
@@ -90,7 +92,7 @@ export function flowModel(d: Obj, live: boolean, t: T) {
   const notice = d.capacity?.notice;
   const alert = (notice?.at || 0) > (d.alert?.at || 0) ? notice : d.alert;
   const mail: Node = {
-    id: 'gmail', name: 'Gmail', tone: 'quiet',
+    id: 'gmail', name: 'Gmail', tone: 'quiet', allowIdle: live && !!d.gmail,
     label: d.gmail ? t('已配置', 'Configured') : t('未配置', 'Not set'),
     detail: d.gmail ? t('发件人已配置，任务失败或容量预警时通知管理员。',
       'Sender configured for task failures and capacity alerts.') : t('尚未配置 Gmail', 'Gmail not configured'),
@@ -138,27 +140,35 @@ function SymbolMark({ id }: { id: string }) {
   return <img src={marks[id]} alt="" width={id === 'studio' ? 24 : 18} height={id === 'studio' ? 24 : 18} />;
 }
 
+// Ambient motion never changes the state, label or telemetry of a route.
+function Pulse({ path, idle = false }: { path: string; idle?: boolean }) {
+  return (
+    <g className={idle ? 'cvIdle' : 'cvPulse'}>
+      <path d={path} pathLength="100" className="cvGlow" />
+      <path d={path} pathLength="100" className="cvTrail" />
+      <path d={path} pathLength="100" className="cvTip" />
+    </g>
+  );
+}
+
 // The SVG and its neighboring stacks share a height. Transpose both on narrow panels.
 function Beams({ nodes, focus, fanOut = false }: { nodes: Node[]; focus: string; fanOut?: boolean }) {
   return (
     <div className="cvTracks" aria-hidden="true">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
         <g className="cvAxes">
-          {nodes.map(({ id, tone }, i) => {
+          {nodes.map(({ id, tone, allowIdle }, i) => {
             const highlight = id === focus || (focus === 'workers' && !fanOut);
             const y = (i + 0.5) * 100 / nodes.length;
             const a = fanOut ? 50 : y, b = fanOut ? y : 50;
             const path = 'M0 ' + a + ' C46 ' + a + ' 54 ' + b + ' 100 ' + b;
             return (
-              <g key={id} className={'cvBeam cv-' + tone} data-route={id}>
+              <g key={id} className={'cvBeam cv-' + tone} data-route={id} data-focus={highlight || undefined}>
                 <path d={path} className="cvTrack" />
-                {(tone !== 'quiet' || highlight) && (
-                  <g className="cvPulse" key={tone === 'busy' ? tone : tone + highlight}>
-                    <path d={path} pathLength="100" className="cvGlow" />
-                    <path d={path} pathLength="100" className="cvTrail" />
-                    <path d={path} pathLength="100" className="cvTip" />
-                  </g>
+                {allowIdle && (tone === 'quiet' || tone === 'ok') && (
+                  <Pulse path={path} idle key={'idle-' + tone} />
                 )}
+                {tone !== 'quiet' && <Pulse path={path} key={tone} />}
               </g>
             );
           })}

@@ -1,4 +1,6 @@
 {
+  "2027年1月1日 · v2.25.1": "Jan 1, 2027 · v2.25.1",
+  "Cloudflare 流程图空闲时每 5 秒缓慢流动，任务执行时加速亮起，成功、警告和失败保留独立提示。": "Idle Cloudflare connections pulse gently every five seconds. Active jobs glow brighter and move faster, with separate signals for success, warnings and failures.",
   "2027年1月1日 · v2.25.0": "Jan 1, 2027 · v2.25.0",
   "GSC 顶栏可一键切换 24 小时、7 天、28 天和 3 个月。更多日期、搜索类型和筛选条件可独立选择，支持一键重置。": "Switch between 24 hours, 7 days, 28 days and 3 months in the GSC toolbar. Choose other dates, search types and filters separately or reset the report in one click.",
   "近 24 小时可与前 24 小时或上周同期比较。按日视图支持上一周期、去年同期及自定义两段日期。": "Compare the last 24 hours with the preceding 24 hours or the same hours last week. Daily reports support previous periods, year-over-year and custom comparisons.",

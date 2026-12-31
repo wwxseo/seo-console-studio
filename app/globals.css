@@ -13523,27 +13523,45 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
 }
 .cvTrack { opacity: .48 }
 .cvBeam.cv-quiet .cvTrack { stroke: color-mix(in srgb, var(--muted) 10%, var(--line)); opacity: 1 }
-.cvBeam.cv-quiet .cvPulse { opacity: .5 }
+/* Stagger idle glints across connected routes, starting part-way along the paths. */
+.cvIdle {
+  --signal: color-mix(in srgb, var(--blue) 54%, var(--muted));
+  --phase: -1.1s;
+  opacity: .78;
+}
+.cvBeam[data-focus] .cvIdle { opacity: 1 }
+.cvBeam[data-route="bing"] .cvIdle { --phase: -3.55s }
+.cvBeam[data-route="yandex"] .cvIdle { --phase: -2.3s }
+.cvBeam[data-route="ga4"] .cvIdle { --phase: -.25s }
+.cvBeam[data-route="studio"] .cvIdle { --phase: -2.95s }
+.cvBeam[data-route="d1"] .cvIdle { --phase: -1.7s }
+.cvBeam[data-route="gmail"] .cvIdle { --phase: -3.9s }
 .cvBeam .cvGlow { stroke-width: 8; filter: blur(3px); stroke-opacity: .48 }
 .cvBeam .cvTip { stroke-width: 3 }
 .cvBeam .cvTrail { stroke-width: 2.25; stroke-opacity: .65 }
-.cvPulse { display: none }
+.cvPulse, .cvIdle { display: none }
 @media (prefers-reduced-motion: no-preference) {
-  .cvPulse { display: inline }
+  .cvPulse, .cvIdle { display: inline }
+  .cvPulse path, .cvIdle path { stroke-dasharray: var(--length, 7) 130 }
+  .cvIdle path { animation: cvTravel 5s linear var(--phase) infinite both }
+  /* Give the green completion pass exclusive use of the track before resuming idle motion. */
+  .cv-ok .cvIdle { animation: cvResume 1.9s step-end backwards }
+  @keyframes cvResume { from { visibility: hidden } to { visibility: visible } }
   .cvPulse path {
-    stroke-dasharray: var(--length, 7) 130;
     animation: cvTravel 1.9s cubic-bezier(.32,0,.36,1) both;
   }
-  .cvTrail { --length: 23 }
-  .cvTip { --length: 5 }
+  /* Use matching numeric endpoints. Mixed numeric and calc() offsets snap in Chromium. */
+  .cvTrail { --length: 23; --end: -102 }
+  .cvTip { --length: 5; --end: -120 }
   .cvBeam.cv-busy .cvPulse path { animation-iteration-count: infinite }
   .cvBeam.cv-bad .cvPulse path { animation-iteration-count: 2 }
-  .cvTracks:nth-child(4) .cvBeam .cvPulse path { animation-delay: .85s }
+  .cvTracks:nth-child(4) .cvBeam .cvPulse path,
+  .cvTracks:nth-child(4) .cv-ok .cvIdle { animation-delay: .85s }
   .cvNode.cv-busy .cvSignal i { animation: cvHeartbeat 1.9s ease-out infinite }
   @keyframes cvTravel {
     from { stroke-dashoffset: var(--length, 7); opacity: 0 }
     10%, 77% { opacity: 1 }
-    90%, to { stroke-dashoffset: calc(var(--length, 7) - 125); opacity: 0 }
+    90%, to { stroke-dashoffset: var(--end, -118); opacity: 0 }
   }
   @keyframes cvHeartbeat {
     from { box-shadow: 0 0 0 0 color-mix(in srgb,var(--signal) 50%,transparent) }

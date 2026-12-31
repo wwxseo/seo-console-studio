@@ -15,21 +15,44 @@ const data = () => ({
   },
 });
 
-test('idle routes have no pulses, no invented deliveries or unbound GA4, and compact icons', () => {
+const render = (d, live = true) => renderToStaticMarkup(React.createElement(Overview, { d, t, live }));
+const routes = (markup, type) => markup.split('data-route="').slice(1)
+  .filter(part => part.includes('class="' + type + '"')).map(part => part.split('"')[0]);
+
+test('idle glints preserve waiting labels, configured mail and compact icons', () => {
   const d = data();
   const model = flowModel(d, true, t);
   assert.deepEqual(model.inputs.map(x => x.label), ['待采集', '待采集', '未连接']);
   assert.equal(model.worker.label, '正常');
   assert.equal(model.studio.tone, 'quiet');
   assert.equal(model.outputs[1].label, '已配置');
-  const markup = renderToStaticMarkup(React.createElement(Overview, { d, t, live:true }));
+  const markup = render(d);
+  assert.deepEqual(routes(markup, 'cvIdle'), ['gsc', 'bing', 'studio', 'gmail']);
+  assert.deepEqual(routes(render(d, false), 'cvIdle'), []);
+  assert.deepEqual(routes(render({...d, gmail:false}), 'cvIdle'), ['gsc','bing','studio']);
   assert.doesNotMatch(markup, /cvPulse|已发送|undefined|NaN/);
   assert.match(markup, /width="18"/);
   assert.match(markup, /width="24"/);
   assert.equal(flowModel(d, false, t).worker.label, '心跳超时');
 });
 
-test('only current source and running collector animate, mixed outcomes stay separated', () => {
+test('completed routes resume idle motion, active and exceptional routes keep their own signals', () => {
+  const d = data();
+  Object.assign(d.current, { complete:10, state:'completed', progress:{gsc:5,bing:5} });
+  d.backup = {consistent:true};
+  assert.deepEqual(routes(render(d), 'cvIdle'), ['gsc','bing','studio','d1','gmail']);
+  assert.deepEqual(routes(render(d), 'cvPulse'), ['gsc','bing','studio','d1']);
+  d.staging = {checked:2,total:3};
+  d.sendingAt = Date.now();
+  assert.deepEqual(routes(render(d), 'cvIdle'), ['gsc','bing','studio']);
+  d.staging = null;
+  d.operations = [{kind:'backup',ok:false}];
+  d.sendingAt = 0;
+  d.alert = {at, status:'failed'};
+  assert.deepEqual(routes(render(d), 'cvIdle'), ['gsc','bing','studio']);
+});
+
+test('only the active source and collector show running status, mixed outcomes stay separated', () => {
   const d = data(), c = d.current;
   c.covered.ga4 = 1;
   c.bySource.ga4.total = 3;
@@ -37,6 +60,7 @@ test('only current source and running collector animate, mixed outcomes stay sep
   const m = flowModel(d, true, t);
   assert.deepEqual(m.inputs.map(x => x.tone), ['ok', 'busy', 'quiet', 'quiet']);
   assert.equal(m.studio.tone, 'busy');
+  assert.deepEqual(routes(render(d), 'cvIdle'), ['gsc','ga4','gmail']);
   Object.assign(c, { complete:11, state:'needs_attention', failed:2, warnings:1 });
   c.bySource.bing.failed = 2;
   c.bySource.ga4.warnings = 1;
@@ -44,6 +68,7 @@ test('only current source and running collector animate, mixed outcomes stay sep
   const result = flowModel(d, true, t);
   assert.deepEqual(result.inputs.map(x => x.tone), ['ok','bad','quiet','warn']);
   assert.equal(result.studio.tone, 'bad');
+  assert.deepEqual(routes(render(d), 'cvIdle'), ['gsc','gmail']);
   assert.equal(result.worker.tone, 'ok');
 });
 
