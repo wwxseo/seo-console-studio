@@ -1,3 +1,52 @@
+// Never send billing credentials, subscription identifiers or invoices to Studio.
+export function detectPlan(rows) {
+  if (!Array.isArray(rows)) return 'unknown';
+  let ambiguous = false;
+  for (const sub of rows) {
+    const plan = sub?.rate_plan;
+    if (!plan || (!plan.id && !plan.public_name && !plan.name)) return 'unknown';
+    const name = [plan.id, plan.public_name, plan.name]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ');
+    const state = String(sub.state || '').toLowerCase();
+    if (['expired', 'cancelled', 'canceled', 'terminated'].includes(state)) continue;
+    if (/\benterprise\b/.test(name) || plan.is_contract) ambiguous = true;
+    if (!/\bworkers?\b/.test(name)) continue;
+    if (/\bfree\b/.test(name) && !plan.is_contract) continue;
+    if (
+      /\b(paid|bundled|unbound|standard)\b/.test(name) &&
+      ['paid', 'active', 'trialing'].includes(state) &&
+      !plan.is_contract
+    )
+      return 'paid';
+    ambiguous = true;
+  }
+  return ambiguous ? 'unknown' : 'free';
+}
+export async function billing(env) {
+  if (!env.CF_BILLING_TOKEN || !/^[a-f0-9]{32}$/i.test(env.CF_ACCOUNT_ID || '')) return 'missing';
+  try {
+    const res = await fetch(
+      'https://api.cloudflare.com/client/v4/accounts/' + env.CF_ACCOUNT_ID + '/subscriptions',
+      {
+        headers: { Authorization: 'Bearer ' + env.CF_BILLING_TOKEN },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (res.status === 401 || res.status === 403) return 'denied';
+    if (!res.ok) return 'error';
+    const data = await res.json();
+    if (data.success !== true || !Array.isArray(data.result)) return 'error';
+    if (data.result_info?.total_pages > 1 || data.result_info?.total_count > data.result.length)
+      return 'unknown';
+    return detectPlan(data.result);
+  } catch {
+    return 'error';
+  }
+}
 const enc = new TextEncoder();
 async function hash(value) {
   const bytes = await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify(value)));
@@ -131,6 +180,10 @@ export async function execute(event, env, request = (action, b) => call(env, act
     if (r.kind === 'heartbeat') {
       const task = await api({ op: 'poll' });
       r.inventory = !!task.inventory;
+      if (task.checkBilling) {
+        r.billing = await billing(env);
+        r.inventory = true;
+      }
       if (task.task) {
         r.kind = task.task;
         r.ack = task.ack;

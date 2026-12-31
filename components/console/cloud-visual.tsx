@@ -338,13 +338,7 @@ export function Storage({ d, t }: { d: Obj; t: T }) {
     total = counts.reduce((a: number, b: number) => a + b, 0);
   const samples: Obj[] = [...d.samples].reverse();
   const size = d.database?.bytes / 1048576;
-  const [limit, change] = useState('');
-  useEffect(() => {
-    try {
-      change(localStorage.getItem('studio.d1.limit') || '');
-    } catch {}
-  }, []);
-  const pct = Number(limit) > 0 && size ? (size * 100) / Number(limit) : 0;
+  const q = d.capacity || {};
   let a = 0;
   const ring = counts
     .map((v: number, i: number) => {
@@ -358,30 +352,71 @@ export function Storage({ d, t }: { d: Obj; t: T }) {
       <section className="panel cvBox">
         <h3>{t('整库容量', 'Database size')}</h3>
         <strong className="cvBig">{size ? fmt(size) + ' MiB' : '—'}</strong>
-        <label className="cvLegend">
-          {t('容量上限（本机设置）', 'Limit on this device')}
-          <input
-            type="number"
-            placeholder="—"
-            min="1"
-            value={limit}
-            onChange={(e) => {
-              change(e.target.value);
-              try {
-                localStorage.setItem('studio.d1.limit', e.target.value);
-              } catch {}
-            }}
-          />
-          MiB
-        </label>
-        {pct > 0 ? (
+        <div className="cvLegend">
+          {q.limit ? (
+            <b>
+              Workers {q.plan === 'paid' ? 'Paid' : 'Free'} · {q.plan === 'paid' ? '10 GB' : '500 MB'}
+            </b>
+          ) : (
+            <b>
+              {q.plan === 'denied'
+                ? t('账单读取权限不足', 'Billing access denied')
+                : q.plan === 'missing'
+                  ? t('等待 Billing Read 授权', 'Awaiting Billing Read')
+                  : t('套餐暂时无法确认', 'Plan unconfirmed')}
+            </b>
+          )}
+          {q.checked > 0 && (
+            <span>
+              {t('最近检查', 'Checked')}{' '}
+              {new Date(q.checked).toLocaleString(undefined, { timeZone: 'Asia/Shanghai', hour12: false })}
+            </span>
+          )}
+        </div>
+        {q.percent != null && (
           <>
-            <progress max={100} value={Math.min(pct, 100)} />
-            <small>{fmt(pct)}%</small>
+            <progress
+              aria-label={t('单库已用', 'Storage used')}
+              style={{
+                accentColor: q.level >= 85 ? 'var(--red)' : q.level ? 'var(--orange)' : 'var(--blue)',
+              }}
+              max={100}
+              value={Math.min(100, q.percent)}
+            />
+            <div className="between wrap fine">
+              <b>{fmt(q.percent)}%</b>
+              <span>
+                {t('剩余', 'Remaining')} {fmt(q.remaining / 1000000)} MB
+              </span>
+            </div>
           </>
-        ) : (
-          <small>{t('填入实际套餐上限后显示占比', 'Enter your plan limit to see usage')}</small>
         )}
+        <div className="fine">
+          {t('预计可用', 'Estimated runway')} ·{' '}
+          {q.days != null
+            ? fmt(q.days) + t(' 天', ' days')
+            : !q.limit
+              ? t('等待套餐确认', 'Awaiting plan')
+              : q.perDay == null
+                ? t('至少需要 3 天采样', 'Needs 3 daily samples')
+                : t('近期无净增长', 'No recent growth')}
+        </div>
+        <small>
+          {t('按近 30 天实际采样净增估算', 'Based on available samples over 30 days')} · {q.observations || 0}{' '}
+          {t('天', 'days')}
+        </small>
+        <small>
+          Gmail · 70% / 85% / 95% ·{' '}
+          {!d.gmail
+            ? t('未配置发件人', 'Not configured')
+            : !q.limit
+              ? t('等待授权或同步', 'Awaiting sync')
+              : q.notice?.status === 'sent'
+                ? t('已提醒', 'Notified')
+                : q.notice
+                  ? t('请检查发件状态', 'Check delivery')
+                  : t('监测中', 'Monitoring')}
+        </small>
       </section>
       <section className="panel cvBox">
         <h3>{t('备份记录分布', 'Snapshot rows')}</h3>

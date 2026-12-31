@@ -125,9 +125,78 @@ export async function cloudView(env: Cloudflare.Env, id: string, action = 'statu
     pending,
     alert: info.alert || null,
     database: info.database || null,
+    capacity: capacity(info),
   };
 }
-async function alertOwner(env: Cloudflare.Env, id: string, day: string, kind: string) {
+// Standard single-database limits, in decimal bytes. Exclude incomplete samples and use elapsed calendar days.
+export function capacity(state: Item, now = Date.now()) {
+  const billing = state.billing || {};
+  const fresh = now - num(billing.at) < 86400000;
+  const plan = fresh ? billing.plan : 'stale';
+  const limit = plan === 'paid' ? 10000000000 : plan === 'free' ? 500000000 : 0;
+  const bytes = num(state.database?.bytes);
+  const remaining = limit && bytes ? Math.max(0, limit - bytes) : null;
+  const samples = (state.samples || []).filter(
+    (p: Item) =>
+      num(p.bytes) &&
+      Number.isFinite(Date.parse(p.day)) &&
+      Date.parse(p.day) >= now + 28800000 - 30 * 86400000,
+  );
+  const n = samples.length;
+  const elapsed = n ? (Date.parse(samples[0].day) - Date.parse(samples[n - 1].day)) / 86400000 : 0;
+  const perDay = n >= 3 && elapsed >= 2 ? (samples[0].bytes - samples[n - 1].bytes) / elapsed : null;
+  const days =
+    remaining === 0
+      ? 0
+      : remaining !== null && perDay !== null && perDay > 0
+        ? Math.ceil(remaining / perDay)
+        : null;
+  const percent = limit && bytes ? (100 * bytes) / limit : null;
+  const level = [95, 85, 70].find((x) => percent !== null && percent >= x) || 0;
+  return {
+    plan: billing.at ? plan : 'missing',
+    checked: billing.at || 0,
+    limit,
+    remaining,
+    percent,
+    days,
+    perDay,
+    level,
+    observations: n,
+    notice: state.capacityNotice || null,
+  };
+}
+async function monitorCapacity(env: Cloudflare.Env, id: string, state: Item, day: string, now: number) {
+  const q = capacity(state, now);
+  if (q.percent === null) return;
+  const previous = state.capacityNotice;
+  if (q.level === 0) {
+    delete state.capacityNotice;
+    return;
+  }
+  if (
+    previous?.level === q.level &&
+    previous?.limit === q.limit &&
+    (previous.status === 'sent' || previous.day === day)
+  )
+    return;
+  if (previous?.level > q.level && previous.status === 'sent' && previous.limit === q.limit) {
+    state.capacityNotice = { ...previous, level: q.level };
+    return;
+  }
+  const message =
+    'D1 数据库已使用 ' +
+    q.percent.toFixed(2) +
+    '%，达到 ' +
+    q.level +
+    '% 预警线。剩余 ' +
+    ((q.remaining || 0) / 1000000).toFixed(2) +
+    ' MB。' +
+    (q.days === null ? '暂无可靠的用尽日期。' : '按近期净增长估算，约剩 ' + q.days + ' 天。');
+  const status = await alertOwner(env, id, day, 'capacity-' + q.level, message);
+  state.capacityNotice = { day, at: now, level: q.level, limit: q.limit, status };
+}
+async function alertOwner(env: Cloudflare.Env, id: string, day: string, kind: string, capacityMessage = '') {
   const token = '@cloud-alert:' + day + ':' + kind;
   const guard = await read<string>(env, id, token, '');
   if (guard.updated) return guard.value;
@@ -137,8 +206,9 @@ async function alertOwner(env: Cloudflare.Env, id: string, day: string, kind: st
   let result = 'failed';
   try {
     const grant = await decrypt(env, id, '@outgoing-mail', sender.sealed);
-    const issue =
-      kind === 'backup'
+    const issue = capacityMessage
+      ? 'D1 容量预警 ' + kind.slice(9) + '%'
+      : kind === 'backup'
         ? '搜索历史备份未通过校验'
         : kind === 'mail'
           ? '定时邮件检查失败'
@@ -148,7 +218,7 @@ async function alertOwner(env: Cloudflare.Env, id: string, day: string, kind: st
       sender.from,
       env.SITE_OWNER_EMAIL,
       'Search Console Studio · ' + issue + ' · ' + day,
-      issue + '。请打开工作台的 Cloudflare 管理中心查看任务记录并核对数据。',
+      (capacityMessage || issue) + '。请打开工作台的 Cloudflare 管理中心查看任务记录并核对数据。',
       crypto.randomUUID(),
     );
     result = 'sent';
@@ -171,6 +241,9 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
     if (job.updated > (state.ack || 0)) return { task: job.value.action, ack: job.updated };
     return {
       inventory: !state.versions,
+      checkBilling:
+        !state.billing ||
+        Date.now() - state.billing.at >= (['paid', 'free'].includes(state.billing.plan) ? 21600000 : 300000),
       task:
         state.backup?.day !== day &&
         nowReady(state) &&
@@ -185,6 +258,9 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
   const kind = String(b.kind);
   if (!['heartbeat', 'backup', 'mail', 'daily', 'retry'].includes(kind)) throw Error();
   state.heartbeat = now;
+  if (['free', 'paid', 'denied', 'missing', 'unknown', 'error'].includes(b.billing))
+    state.billing = { at: now, plan: b.billing };
+
   if (b.database)
     state.database = {
       bytes: num(b.database.bytes),
@@ -266,6 +342,7 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
       };
     if (b.ack) state.ack = Math.max(state.ack || 0, num(b.ack));
   }
+  if (b.database && num(b.database.bytes)) await monitorCapacity(env, id, state, day, now);
   await put(env, id, key, state, rec.updated);
   return { ok: true };
 }

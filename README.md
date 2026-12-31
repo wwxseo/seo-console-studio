@@ -470,7 +470,7 @@ POST /api/visit 仅接收 2 KiB 内的上报，统一返回 204；在登录后�
 
 Cloudflare 新增可视化运行概览、30 天任务日历、耗时与读写趋势、D1 记录分布及备份版本时间线。保留爬虫分析。
 
-自托管用户请同步更新 scripts/cloudflare/worker.mjs，并启用 fetch_redirect_error 兼容标志。容量上限由用户按套餐填写，仅保存在本机。历史数据从实际采样开始，下载的版本信息不包含备份原文。
+自托管用户请同步更新 scripts/cloudflare/worker.mjs，并启用 fetch_redirect_error 兼容标志。历史数据从实际采样开始，下载的版本信息不包含备份原文。
 
 任务记录保留最近 240 次，日历统计其中近 30 天的采集、重试及邮件检查。读写量仅计归档分片，净增按相邻快照计算。恢复时按版本信息里的 revision 选择离线恢复点。
 
@@ -513,3 +513,11 @@ GSC 设备卡片用环形图展示各设备的点击占比，圆心显示总点�
 - 展开页面按需查询可比较的流失词，最多显示 5 项。匿名、未返回或被截断的词不能用于推算全部流失。排名、展示和点击率只提供排查线索，需结合搜索需求、收录和站内竞争核实原因。
 
 `get_decay_map` 默认分析 3 个月，`baseline_months` 标识基准月份，`first_month_clicks` 表示基准月均点击。`clicks_lost` 和 `drop_pct` 为正向流失数和百分比，同时保留有符号的 `delta_clicks` 和 `delta_pct`。没有导入快照时返回 `not_configured` 并按全部页面分析。网页按需加载的查询词和近 28 天比较独立于月度接口。
+
+### D1 容量监测（v2.18.0）
+
+D1 容量改为自动识别 Workers 套餐，新增单库剩余空间、预计可用天数和 Gmail 分级预警，取消手动填写。
+
+预警阈值为 70%、85%、95%。需在独立 Worker 配置 Billing Read，未授权或套餐不明确时不推测额度。
+
+部署 scripts/cloudflare/worker.mjs，为 Worker 设置与 D1 相同账号的 CF_ACCOUNT_ID 和仅限该账号 Billing Read 的密钥 CF_BILLING_TOKEN（使用 wrangler secret put，不写入配置文件）。每六小时查询一次 /accounts/{account_id}/subscriptions，仅回传套餐类别或失败状态。标准 Free 单库 500 MB，Paid 单库 10 GB，按十进制计算。无法识别、权限异常或超过 24 小时未同步时暂停额度判断。最近 30 天至少 3 个有效日期，按首尾容量净增与实际日期间距估算。无净增长不报天数。同级持续超限不重复发送，跨级取最高档，同日同档最多一次。仅通知已配置 Gmail 的管理员。回退先恢复旧 Worker 再恢复应用，不更改 D1 表。

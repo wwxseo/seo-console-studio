@@ -99,13 +99,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.11.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.18.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.11.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.18.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -140,7 +140,7 @@ async function mcp(req: Request, env: Cloudflare.Env) {
   if(cloudTools.some(tool=>tool.name===name)){
     if(who.env.profileRef||who.id.includes('::')||req.headers.has('x-seo-account'))throw new Issue(403,'请使用主账号。')
     const data=await cloudView(who.env,who.id)
-    const value=name==='get_cloudflare_runs'?data.operations:name==='get_cloudflare_backup'?{database:data.database,backup:data.backup,io:data.io}:data
+    const value=name==='get_cloudflare_runs'?data.operations:name==='get_cloudflare_backup'?{database:data.database,capacity:data.capacity,backup:data.backup,io:data.io}:data
     return ok({content:[{type:'text',text:JSON.stringify(value)}]})
   }
   env = await scopedSources(who.env, who.id);

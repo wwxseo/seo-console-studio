@@ -131,3 +131,51 @@ test('Gmail failure report deduplicates within the same day and category',async 
  for(let i=0;i<2;i++)await cloudJob(env,id,{op:'report',kind:'daily',reason:'collect',ok:false});
  assert.equal(sent,1);
 });
+
+test('billing is isolated, refuses incomplete plans and never follows redirects',async t=>{
+ const {detectPlan,billing}=await import('../scripts/cloudflare/worker.mjs');
+ const paid={rate_plan:{id:'workers_paid'},state:'Paid'}
+ assert.equal(detectPlan([paid]),'paid')
+ assert.equal(detectPlan([]),'free')
+ assert.equal(detectPlan([{rate_plan:{id:'workers_unrecognized'},state:'active'}]),'unknown')
+ assert.equal(detectPlan([{rate_plan:{id:'enterprise',is_contract:true}}]),'unknown')
+ assert.equal(await billing({}),'missing')
+ let code=403
+ t.mock.method(global,'fetch',async (url,opts)=>{
+ assert.equal(opts.redirect,'manual')
+ assert.match(url,/\/accounts\/[a-f0-9]{32}\/subscriptions$/)
+ return Response.json({success:true,result:[paid]},{status:code})
+ })
+ const env={CF_ACCOUNT_ID:'a'.repeat(32),CF_BILLING_TOKEN:'placeholder'}
+ assert.equal(await billing(env),'denied')
+ code=200
+ assert.equal(await billing(env),'paid')
+})
+test('capacity uses calendar gaps, handles stale or shrinking series, and requires 3 observations',()=>{
+ const {capacity}=require('../lib/seo/cloud-ops.ts')
+ const now=Date.parse('2026-05-09T01:00:00Z')
+ const s={billing:{plan:'free',at:now},database:{bytes:400000000},samples:[{day:'2026-05-09',bytes:400000000},{day:'2026-05-08',bytes:390000000}]}
+ assert.equal(capacity(s,now).days,null)
+ s.samples.push({day:'2026-05-04',bytes:350000000})
+ assert.equal(capacity(s,now).days,10)
+ assert.equal(capacity(s,now).level,70)
+ s.samples[2].bytes=410000000
+ assert.equal(capacity(s,now).days,null)
+ s.billing.plan='paid'
+ assert.equal(capacity(s,now).limit,10000000000)
+ assert.equal(capacity(s,now+86400000).percent,null)
+})
+test('Gmail quota alerts notify only once per level and never for an unauthorized plan',async t=>{
+ const env=environment(),id='owner',k='@outgoing-mail'
+ const sealed=await require('../lib/seo/accounts.ts').encrypt(env,id,k,{refresh_token:'test'})
+ await put(env,id,k,{provider:'gmail',from:'sender@example.test',sealed},0)
+ let sent=0
+ t.mock.method(global,'fetch',async url=>{
+ if(url.includes('oauth2.'))return Response.json({access_token:'test',expires_in:3600,scope:'https://www.googleapis.com/auth/gmail.send'})
+ assert.match(url,/gmail.googleapis.com/);sent++;return Response.json({id:'test'})
+ })
+ const report=(pct,billing='free')=>cloudJob(env,id,{op:'report',kind:'heartbeat',billing,database:{bytes:pct*5000000}})
+ await report(99,'denied');await report(69);assert.equal(sent,0)
+ for(const pct of [70,70,84,85,94,95,98,95])await report(pct)
+ assert.equal(sent,3)
+})
