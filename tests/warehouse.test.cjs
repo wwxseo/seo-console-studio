@@ -202,6 +202,24 @@ global.fetch = async (url, init) => {
     return Response.json({
       hosts: [{ verified: true, ascii_host_url: site_url, host_id: 'https:www.example.com:443' }],
     });
+  if (path.endsWith('/query-analytics/list')) {
+    const b = JSON.parse(init.body);
+    return Response.json({
+      count: 1,
+      text_indicator_to_statistics: [
+        {
+          text_indicator: { value: b.text_indicator === 'QUERY' ? 'demo' : '/demo' },
+          statistics: ['2026-12-19', '2026-12-20'].flatMap((date, i) =>
+            ['CLICKS', 'IMPRESSIONS', 'POSITION'].map((field, k) => ({
+              date,
+              field,
+              value: [1 + i, 10, 5 - i][k],
+            })),
+          ),
+        },
+      ],
+    });
+  }
   if (path.endsWith('/search-queries/all/history')) {
     assert.equal(u.searchParams.getAll('query_indicator').length, 4);
     const sample = (value) => [{ date: historyDay, value }];
@@ -831,15 +849,40 @@ test('collection accepts only authenticated owner, fixed operations and known bi
   await setup(env, ['gsc', 'bing', 'yandex']);
   const initial = await refresh26(env);
   assert.deepEqual(initial.covered, { gsc: 1, bing: 1, yandex: 1 });
-  assert.equal(initial.total, 11);
+  assert.equal(initial.total, 13);
   assert.equal(initial.complete, 0);
   assert.ok(!JSON.stringify(initial).includes(site_url));
   const { dateAt } = require('../lib/seo/store.ts');
   assert.equal(initial.through, dateAt(-2));
   let result = initial;
-  for (let n = 0; n < 11 && result.state === 'pending'; n++) result = await refresh26(env, 'next');
+  for (let n = 0; n < 13 && result.state === 'pending'; n++) result = await refresh26(env, 'next');
   assert.equal(result.state, 'completed');
-  assert.equal(result.complete, 11);
+  assert.equal(result.complete, 13);
+  for (const dimension of ['QUERY', 'URL']) {
+    const input = {
+      site_url,
+      dimension,
+      kind: 'history',
+      start: historyDay,
+      end: historyDay,
+      prior: { start: '2026-12-19', end: '2026-12-19' },
+    };
+    const data = await post(env, 'yandex-report', input);
+    assert.equal(data.complete, true);
+    assert.equal(data.rows[0].gain, 1);
+    assert.equal(data.rows[0].delta, 1);
+    assert.equal(data.rows[0].text, dimension === 'QUERY' ? 'demo' : '/demo');
+    await post(env, 'yandex-report', { ...input, kind: 'collectDetails', confirmed: true });
+    const again = await post(env, 'yandex-report', {
+      ...input,
+      focus: data.rows[0].text,
+      prior: { ...input.prior, start: '2026-12-18' },
+    });
+    assert.equal(again.daily[0].clicks, 2);
+    assert.equal(again.previous[0].clicks, null);
+    assert.equal(again.complete, false);
+    assert.equal(again.rows[0].gain, null);
+  }
   assert.equal(result.failed, 0);
   assert.equal(result.remaining, 0);
   const count = network.length;
@@ -860,8 +903,8 @@ test('collection accepts only authenticated owner, fixed operations and known bi
     updated: list.updated,
   });
   const later = await refresh26(env);
-  assert.equal(later.total, 6);
-  assert.equal(later.complete, 6);
+  assert.equal(later.total, 8);
+  assert.equal(later.complete, 8);
   assert.equal(later.covered.gsc, 0);
 });
 test('a single failed report can be retried without repeating successful reports', async () => {
@@ -1036,6 +1079,42 @@ test('the Yandex archive distinguishes capped samples from full event lists', as
     assert.equal(complete.state, 'ok');
     assert.equal(complete.count, 1001);
     assert.equal(pages, 21);
+  } finally {
+    global.fetch = old;
+  }
+});
+
+test('Yandex backfill paginates, preserves committed data on failure and reports new and lost terms', async () => {
+  const env = environment();
+  await setup(env, ['yandex']);
+  const old = global.fetch;
+  const args = { site_url, dimension: 'QUERY', kind: 'collectDetails', confirmed: true };
+  try {
+    const calls = [];
+    global.fetch = async (u, init) => {
+      const { offset } = JSON.parse(init.body);
+      calls.push(offset);
+      const entries = Array.from({ length: offset ? 1 : 500 }, (_, i) => ({
+        text_indicator: { value: 'sample ' + (i + offset) },
+        statistics: [{ date: offset ? '2025-01-02' : '2025-01-01', field: 'IMPRESSIONS', value: 10 }],
+      }));
+      return Response.json({ count: 501, text_indicator_to_statistics: entries });
+    };
+    const r = await post(env, 'yandex-report', args);
+    assert.equal(r.count, 501);
+    assert.deepEqual(calls, [0, 500]);
+    global.fetch = async () => Response.json({ count: 501, text_indicator_to_statistics: [] });
+    await post(env, 'yandex-report', args, 502);
+    const d = await post(env, 'yandex-report', {
+      ...args,
+      kind: 'history',
+      start: '2025-01-02',
+      end: '2025-01-02',
+      prior: { start: '2025-01-01', end: '2025-01-01' },
+    });
+    assert.equal(d.rows.filter((x) => x.status === 'lost').length, 500);
+    assert.equal(d.rows.filter((x) => x.status === 'new').length, 1);
+    assert.equal(d.rows[0].clicks, null);
   } finally {
     global.fetch = old;
   }

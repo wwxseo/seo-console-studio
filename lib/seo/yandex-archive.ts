@@ -1,0 +1,264 @@
+import { boundSecret } from './connections';
+import { fetchJSON } from './cloud-data';
+import { Issue } from './provider';
+import { encrypt, decrypt } from './accounts';
+import { dateAt, siteArg, needDB, localDate, type Item } from './store';
+import { validateRange, summarize } from './warehouse';
+
+type Kind = 'QUERY' | 'URL';
+type Point = [string, string, number | null, number, number | null];
+type Days = Map<string, Map<string, Point>>;
+const prefix = (site: string, host: Item, kind: Kind) =>
+  '@ya-days:' + JSON.stringify([site, host.id, kind]) + ':';
+
+export function unpack(entries: Item[]) {
+  const days: Days = new Map();
+  for (const e of entries) {
+    const name = e.text_indicator?.value;
+    if (typeof name !== 'string' || !name || !Array.isArray(e.statistics))
+      throw new Issue(502, 'Yandex 明细格式异常');
+    const stats = new Map<string, Item>();
+    for (const s of e.statistics) {
+      if (!['CLICKS', 'IMPRESSIONS', 'POSITION'].includes(s.field) || !Number.isFinite(s.value)) continue;
+      const date = String(s.date).slice(0, 10);
+      localDate(date);
+      stats.set(date, { ...stats.get(date), [s.field]: s.value });
+    }
+    for (const [date, s] of stats) {
+      if (s.IMPRESSIONS == null) continue;
+      const rows = days.get(date) ?? new Map<string, Point>();
+      rows.set(name, [
+        name,
+        e.popular_complementary_indicator?.value || '',
+        s.CLICKS ?? null,
+        s.IMPRESSIONS,
+        s.POSITION > 0 ? s.POSITION : null,
+      ]);
+      days.set(date, rows);
+    }
+  }
+  return days;
+}
+
+// Finish all pages before replacing any day. One transaction per day, isolated by account and host.
+async function save(env: Cloudflare.Env, user: string, key: string, days: Days) {
+  const db = needDB(env);
+  let count = 0;
+  for (const [date, rows] of days) {
+    const k = key + date + ':';
+    const jobs = [
+      db
+        .prepare('DELETE FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<?')
+        .bind(user, k, k + '~'),
+    ];
+    let part: string[] = [],
+      size = 0;
+    async function flush() {
+      jobs.push(
+        db
+          .prepare('INSERT INTO preferences(user_id,pref_key,value,updated) VALUES(?,?,?,?)')
+          .bind(
+            user,
+            k + jobs.length,
+            JSON.stringify(await encrypt(env, user, k + jobs.length, JSON.parse('[' + part.join(',') + ']'))),
+            Date.now(),
+          ),
+      );
+      part = [];
+      size = 0;
+    }
+    for (const r of rows.values()) {
+      const json = JSON.stringify(r);
+      if (size + json.length > 150000 && part.length) await flush();
+      part.push(json);
+      size += json.length + 1;
+    }
+    if (part.length) await flush();
+    await db.batch(jobs);
+    count += rows.size;
+  }
+  return count;
+}
+
+export async function collectDetails(
+  env: Cloudflare.Env,
+  user: string,
+  site: string,
+  kind: Kind,
+  selected?: string,
+) {
+  const c = await boundSecret(env, user, site, 'yandex');
+  if (!c) throw new Issue(403, '请先连接 Yandex Webmaster。');
+  const hosts = c.sites.filter((h: Item) => !selected || h.url === selected);
+  if (!hosts.length) throw new Issue(403, '此站点不在当前连接中。');
+  let count = 0,
+    coverage = 14;
+  for (const host of hosts) {
+    const entries: Item[] = [];
+    let total: number | undefined;
+    do {
+      const raw = await fetchJSON(
+        'Yandex Webmaster',
+        'https://api.webmaster.yandex.net/v4/user/' +
+          c.user +
+          '/hosts/' +
+          encodeURIComponent(host.id) +
+          '/query-analytics/list',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'OAuth ' + c.token,
+            'Content-Type': 'application/json; charset=UTF-8',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            text_indicator: kind,
+            device_type_indicator: 'ALL',
+            search_location: 'WEB_LOCATION',
+            offset: entries.length,
+            limit: 500,
+          }),
+        },
+      );
+      const page = raw.text_indicator_to_statistics;
+      if (
+        !Array.isArray(page) ||
+        !Number.isSafeInteger(raw.count) ||
+        raw.count < 0 ||
+        (total != null && total !== raw.count) ||
+        (!page.length && entries.length < raw.count)
+      )
+        throw new Issue(502, 'Yandex 分页不完整，请重试。');
+      total = Number(raw.count);
+      entries.push(...page);
+    } while (entries.length < total);
+    if (new Set(entries.map((e) => e.text_indicator?.value)).size !== total || entries.length !== total)
+      throw new Issue(502, 'Yandex 分页有重复，请重试。');
+    const days = unpack(entries);
+    coverage = Math.min(coverage, days.size);
+    count += await save(env, user, prefix(site, host, kind), days);
+  }
+  return { state: count ? (coverage < 14 ? 'partial' : 'ok') : 'empty', count, coverage };
+}
+
+type Range = { start: string; end: string };
+async function load(env: Cloudflare.Env, user: string, key: string, range: Range, focus?: string) {
+  const { start, end } = range,
+    days = validateRange(start, end);
+  const items = new Map<string, Item[]>(),
+    dates = new Set<string>();
+  let cursor = key + start;
+  for (;;) {
+    const q = await needDB(env)
+      .prepare(
+        'SELECT pref_key,value FROM preferences WHERE user_id=? AND pref_key>? AND pref_key<? ORDER BY pref_key LIMIT 32',
+      )
+      .bind(user, cursor, key + end + ';')
+      .all<Item>();
+    for (const row of q.results) {
+      cursor = row.pref_key;
+      const date = cursor.slice(key.length, key.length + 10);
+      dates.add(date);
+      for (const [text, related, clicks, impressions, position] of (await decrypt(
+        env,
+        user,
+        cursor,
+        JSON.parse(row.value),
+      )) as Point[]) {
+        if (focus && focus !== text) continue;
+        const list = items.get(text) ?? [];
+        list.push({
+          date,
+          related,
+          clicks,
+          impressions,
+          position,
+          ctr: clicks != null && impressions ? (100 * clicks) / impressions : null,
+        });
+        items.set(text, list);
+      }
+    }
+    if (q.results.length < 32) break;
+  }
+  return { items, observed: dates.size, days, start, end, first: [...dates].at(0), last: [...dates].at(-1) };
+}
+function metrics(list: Item[] = []) {
+  if (!list.length) return { clicks: null, impressions: null, position: null, ctr: null };
+  const v = summarize(list);
+  if (list.some((r) => r.clicks == null && r.impressions > 0)) return { ...v, clicks: null, ctr: null };
+  return { ...v, ctr: v.impressions ? v.ctr : null };
+}
+export async function history(env: Cloudflare.Env, user: string, b: Item) {
+  const site = siteArg(b.site_url);
+  if (!['QUERY', 'URL'].includes(b.dimension)) throw new Issue(400, '无效维度');
+  if (b.kind === 'collectDetails') {
+    if (b.confirmed !== true) throw new Issue(400, '请确认采集');
+    return collectDetails(env, user, site, b.dimension, b.yandex_site);
+  }
+  const c = await boundSecret(env, user, site, 'yandex');
+  const host = c?.sites.find((v: Item) => v.url === (b.yandex_site || c.sites[0].url));
+  if (!host) throw new Issue(403, '请先连接 Yandex Webmaster。');
+  const key = prefix(site, host, b.dimension);
+  let range = { start: b.start, end: b.end },
+    prior = b.prior;
+  if (b.recent === true) {
+    const latest = await needDB(env)
+      .prepare(
+        'SELECT pref_key FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<? ORDER BY pref_key DESC LIMIT 1',
+      )
+      .bind(user, key, key + '~')
+      .first<Item>();
+    const end = latest ? latest.pref_key.slice(key.length, key.length + 10) : dateAt(-2);
+    range = { start: dateAt(-6, end), end };
+    prior = { start: dateAt(-13, end), end: dateAt(-7, end) };
+  }
+  const a = await load(env, user, key, range, b.focus);
+  const p = prior ? await load(env, user, key, prior, b.focus) : null;
+  const complete = !!p && p.days === p.observed && a.days === a.observed;
+  const rows = [];
+  for (const text of new Set([...a.items.keys(), ...(p?.items.keys() ?? [])])) {
+    const x = a.items.get(text),
+      y = p?.items.get(text),
+      now = metrics(x),
+      old = metrics(y);
+    if (!now.impressions && !old.impressions && !now.clicks && !old.clicks) continue;
+    const status = !complete
+      ? ''
+      : !old.impressions && now.impressions
+        ? 'new'
+        : !now.impressions && old.impressions
+          ? 'lost'
+          : '';
+    rows.push({
+      text,
+      related: x?.at(-1)?.related || y?.at(-1)?.related || '',
+      ...now,
+      status,
+      prev_clicks: old.clicks,
+      prev_impressions: old.impressions,
+      prev_ctr: old.ctr,
+      prev_position: old.position,
+      delta: complete && now.clicks != null && old.clicks != null ? now.clicks - old.clicks : null,
+      gain:
+        complete && now.position != null && old.position != null
+          ? Number((old.position - now.position).toFixed(2))
+          : null,
+    });
+  }
+  const detail = (data: typeof a) => {
+    const byDate = new Map(data.items.get(b.focus)?.map((v) => [v.date, v]));
+    return Array.from({ length: data.days }, (_, i) => {
+      const date = dateAt(i, data.start);
+      return byDate.get(date) ?? { date, clicks: null, impressions: null, ctr: null, position: null };
+    });
+  };
+  const period = ({ items, ...rest }: typeof a) => rest;
+  return {
+    ...period(a),
+    prior: p ? period(p) : null,
+    complete,
+    rows,
+    daily: b.focus ? detail(a) : undefined,
+    previous: b.focus && p ? detail(p) : undefined,
+  };
+}

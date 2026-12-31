@@ -25,6 +25,8 @@ const labels: Record<string, [string, string]> = {
   yandexHealth: ['Yandex 问题', 'Yandex issues'],
   yandexSearch: ['Yandex 搜索', 'Yandex search'],
   notes: ['笔记', 'Notes'],
+  yandexQueries: ['Yandex 搜索词', 'Yandex queries'],
+  yandexPages: ['Yandex 页面', 'Yandex pages'],
   topics: ['主题分组', 'Topics'],
   groups: ['分组规则', 'Segments'],
   tracking: ['追踪词', 'Tracked keywords'],
@@ -470,6 +472,8 @@ export function Warehouse({ initial }: { initial: string }) {
       add('yandexIndex', 28);
       add('yandexLinks', 28);
       add('yandexHealth', 28);
+      add('yandexQueries', 14);
+      add('yandexPages', 14);
     }
     if (
       !jobs.length ||
@@ -507,7 +511,14 @@ export function Warehouse({ initial }: { initial: string }) {
           const label = f(job.dataset) + ' · ' + job.end;
           setProgress(done + failed + 1 + ' / ' + jobs.length + ' · ' + label);
           try {
-            const r = await read({ ...job, action: 'sync', site, confirmed: true, mode });
+            const r = ['yandexQueries', 'yandexPages'].includes(job.dataset)
+              ? await request('yandex-report', {
+                  site_url: site,
+                  kind: 'collectDetails',
+                  dimension: job.dataset === 'yandexQueries' ? 'QUERY' : 'URL',
+                  confirmed: true,
+                })
+              : await read({ ...job, action: 'sync', site, confirmed: true, mode });
             log((old) => [...old, label + ' · ' + f(r.state) + ' · ' + num(r.count)]);
             done++;
           } catch (e: any) {

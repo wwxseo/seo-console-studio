@@ -17,6 +17,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import {
+  request,
   useWork,
   keyOf,
   grantId,
@@ -419,26 +420,101 @@ function YandexPerformance({ site }: { site: Obj }) {
         )}
       </Wait>
       {compare && prior.error && <Problem message={prior.error} retry={prior.retry} />}
-      <YandexBreakdown key={JSON.stringify(site)} site={site} />
+      <YandexHistory
+        key={JSON.stringify([site, start, end, range, compare])}
+        site={site}
+        start={start}
+        end={end}
+        prior={compare ? { start: range.start_date, end: range.end_date } : undefined}
+      />
     </div>
   );
 }
-function YandexBreakdown({ site }: { site: Obj }) {
+function YandexHistory({ site, start, end, prior }: { site: Obj; start: string; end: string; prior?: Obj }) {
   const tx = useText(),
-    [kind, setKind] = useState('QUERY'),
-    [term, setTerm] = useState(''),
-    [offset, page] = useState(0),
-    [mode, setMode] = useState('all');
-  const result = useRead('@yandex-report', { ...site, kind, offset });
-  const d = result.data,
-    query = kind === 'QUERY',
-    needle = term.trim().toLowerCase();
-  const filtered = (d?.rows || []).filter(
+    [dimension, setDimension] = useState('QUERY'),
+    [mode, setMode] = useState('all'),
+    [term, filter] = useState(''),
+    [focus, select] = useState(''),
+    [busy, setBusy] = useState(false),
+    [message, notify] = useState(''),
+    [revision, bump] = useState(0);
+  const [recent, quick] = useState('period');
+  const query = dimension === 'QUERY',
+    label = query ? '搜索词' : '页面';
+  const args = {
+    ...site,
+    kind: 'history',
+    dimension,
+    ...(recent === 'week' ? { recent: true } : { start, end, prior }),
+  };
+  const read = (a: Obj) => request('yandex-report', a);
+  const result = useAsync(JSON.stringify(args) + revision, () => read(args));
+  const detail = useAsync(JSON.stringify([args, focus, revision]), () => read({ ...args, focus }), !!focus);
+  const d = result.data;
+  const rows = (d?.rows || []).filter(
     (r: Obj) =>
-      (mode === 'all' || (mode === 'up' ? r.gain > 0 : r.gain < 0)) &&
-      (r.text + ' ' + r.related).toLowerCase().includes(needle),
+      (!d.complete ||
+        mode === 'all' ||
+        (d.complete &&
+          (mode === 'up'
+            ? r.gain > 0
+            : mode === 'down'
+              ? r.gain < 0
+              : mode === 'grow'
+                ? r.delta > 0
+                : mode === 'fall'
+                  ? r.delta < 0
+                  : r.status === mode))) &&
+      (r.text + ' ' + r.related).toLowerCase().includes(term.trim().toLowerCase()),
   );
-  const label = query ? '搜索词' : '页面';
+  const series = (detail.data?.daily || []).map((v: Obj, i: number) => pair(v, detail.data?.previous?.[i]));
+  const [metric, switchMetric] = useState('position');
+  async function sync() {
+    setBusy(true);
+    notify('');
+    const messages = [];
+    for (const dimension of ['QUERY', 'URL']) {
+      try {
+        const r = await read({ ...site, kind: 'collectDetails', dimension, confirmed: true });
+        messages.push(
+          tx(dimension === 'QUERY' ? '搜索词' : '页面') +
+            ' ' +
+            r.coverage +
+            '/14 ' +
+            tx('天') +
+            ' · ' +
+            num(r.count) +
+            ' ' +
+            tx('条'),
+        );
+      } catch (e: any) {
+        messages.push(tx(dimension === 'QUERY' ? '搜索词' : '页面') + ' · ' + e.message);
+      }
+    }
+    notify(messages.join(' / '));
+    bump((v) => v + 1);
+    setBusy(false);
+  }
+  const period = (v: Obj) =>
+    v.start +
+    ' – ' +
+    v.end +
+    ' (' +
+    v.observed +
+    '/' +
+    v.days +
+    ')' +
+    (v.observed && v.observed < v.days ? ' · ' + tx('已归档') + ' ' + v.first + ' – ' + v.last : '');
+  const options = [
+    ['all', tx('全部')],
+    ['up', tx('排名上升')],
+    ['down', tx('排名下降')],
+    ['new', tx('新增')],
+    ['lost', tx('流失')],
+    ['grow', tx('点击增长')],
+    ['fall', tx('点击下降')],
+  ] as [string, string][];
   return (
     <section className="panel p20 stack">
       <div className="between wrap gap8">
@@ -449,105 +525,168 @@ function YandexBreakdown({ site }: { site: Obj }) {
             ['QUERY', tx('搜索词')],
             ['URL', tx('页面')],
           ]}
-          value={kind}
+          value={dimension}
           onChange={(k) => {
-            setKind(k);
-            page(0);
-            setTerm('');
+            setDimension(k);
+            filter('');
             setMode('all');
+            select('');
           }}
         />
         <Seg
           small
           options={[
-            ['all', tx('全部')],
-            ['up', tx('排名上升')],
-            ['down', tx('排名下降')],
+            ['period', tx('跟随日期')],
+            ['week', tx('最近两周对比')],
           ]}
-          value={mode}
-          onChange={setMode}
-        />
-        <Input value={term} onChange={setTerm} placeholder="搜索当前页…" />
-        <Export
-          small
-          rows={filtered}
-          name={'Yandex-' + kind + '-' + (d?.end || '')}
-          columns={{
-            text: tx(label),
-            related: tx(query ? '关联页面' : '关联搜索词'),
-            clicks: tx('点击'),
-            impressions: tx('展示'),
-            ctr: 'CTR (%)',
-            position: tx('排名'),
-            prev_position: tx('上期排名'),
-            gain: tx('排名提升'),
+          value={recent}
+          onChange={(k) => {
+            quick(k);
+            setMode('all');
           }}
         />
+        <Btn sm disabled={busy} onClick={sync}>
+          {tx(busy ? '正在采集…' : '补采最近 14 天')}
+        </Btn>
       </div>
-      <div className="fine">
-        {tx('明细仅提供最近两周，独立于上方日期筛选。')}{' '}
-        {d?.end && (
-          <>
-            {d.start} – {d.end} · {tx('对比')} {d.prior} – {day(-1, d.start)}
-          </>
-        )}
-      </div>
+      {message && (
+        <div className="fine" role="status">
+          {message}
+        </div>
+      )}
       <Wait state={result} table>
-        <Table
-          key={kind + mode + offset}
-          rows={filtered}
-          defaultSort={mode === 'all' ? 'clicks' : 'gain'}
-          desc={mode !== 'down'}
-          cap={30}
-          cols={[
-            {
-              key: 'text',
-              label,
-              w: '42%',
-              render: (r) => (
-                <div className="sensitive" style={{ overflowWrap: 'anywhere' }}>
-                  <div dir="auto">{r.text}</div>
-                  {r.related && (
-                    <div className="fine" dir="auto">
-                      {tx(query ? '关联页面' : '关联搜索词')} · {r.related}
-                    </div>
-                  )}
+        {d && (
+          <>
+            <div className="fine">
+              {period(d)} {d.prior && ' · ' + tx('对比') + ' ' + period(d.prior)}
+            </div>
+            {!d.complete && (
+              <div className="fine">{tx('对比关闭或归档未覆盖完整周期，仅显示已采集数据。')}</div>
+            )}
+            <div className="between wrap gap8">
+              {d.complete && <Seg small options={options} value={mode} onChange={setMode} />}
+              <Input value={term} onChange={filter} placeholder="搜索明细…" />
+              <Export
+                small
+                rows={rows}
+                name={'Yandex-' + dimension + '-' + d.start + '-' + d.end}
+                columns={{
+                  text: tx(label),
+                  related: tx(query ? '关联页面' : '关联搜索词'),
+                  clicks: tx('点击'),
+                  impressions: tx('展示'),
+                  ctr: 'CTR (%)',
+                  position: tx('排名'),
+                  prev_clicks: tx('上期点击'),
+                  prev_impressions: tx('上期展示'),
+                  prev_ctr: tx('上期点击率'),
+                  prev_position: tx('上期排名'),
+                  gain: tx('排名提升'),
+                  delta: tx('点击变化'),
+                  status: tx('状态'),
+                }}
+              />
+            </div>
+            {d.complete && (
+              <div className="fine">{tx('新增和流失按两个周期内是否有展示判断，仅限接口返回的明细。')}</div>
+            )}
+            {focus && (
+              <>
+                <div className="between wrap gap8">
+                  <strong className="sensitive" style={{ overflowWrap: 'anywhere' }}>
+                    {focus}
+                  </strong>
+                  <Seg
+                    small
+                    value={metric}
+                    onChange={switchMetric}
+                    options={[
+                      ['position', tx('排名')],
+                      ['clicks', tx('点击')],
+                      ['impressions', tx('展示')],
+                      ['ctr', 'CTR'],
+                    ]}
+                  />
+                  <Export small rows={series} name={'Yandex-trend-' + d.end} />
+                  <Btn sm onClick={() => select('')}>
+                    {tx('收起')}
+                  </Btn>
                 </div>
-              ),
-            },
-            { key: 'clicks', label: '点击', render: (r) => num(r.clicks) },
-            { key: 'impressions', label: '展示', render: (r) => num(r.impressions) },
-            { key: 'ctr', label: 'CTR', render: (r) => pct(r.ctr, 2) },
-            { key: 'position', label: '排名', render: (r) => fixed(r.position, 2) },
-            { key: 'prev_position', label: '上期排名', render: (r) => fixed(r.prev_position, 2) },
-            {
-              key: 'gain',
-              label: '排名提升',
-              render: (r) =>
-                r.gain == null ? (
-                  '—'
-                ) : (
-                  <span style={{ color: r.gain > 0 ? '#059669' : r.gain < 0 ? '#ef4444' : undefined }}>
-                    {r.gain > 0 ? '↑ ' : r.gain < 0 ? '↓ ' : ''}
-                    {fixed(Math.abs(r.gain), 2)}
-                  </span>
-                ),
-            },
-          ]}
-        />
-        {d?.count > 500 && (
-          <div className="between wrap gap8">
-            <Btn sm disabled={!offset} onClick={() => page(offset - 500)}>
-              {tx('上一页')}
-            </Btn>
-            <span className="fine">
-              {offset + 1} – {Math.min(offset + 500, d.count)} / {d.count} ·{' '}
-              {tx('筛选、排序及导出仅限当前页')}
-            </span>
-            <Btn sm disabled={offset + 500 >= d.count} onClick={() => page(offset + 500)}>
-              {tx('下一页')}
-            </Btn>
-          </div>
+                <Wait state={detail} table>
+                  {series.length > 0 && (
+                    <Chart rows={series} keys={[metric]} compare={!!d.prior} shade={false} />
+                  )}
+                </Wait>
+              </>
+            )}
+            <Table
+              key={dimension + mode + term + d.start}
+              rows={rows}
+              defaultSort={
+                mode === 'up' || mode === 'down'
+                  ? 'gain'
+                  : mode === 'grow' || mode === 'fall'
+                    ? 'delta'
+                    : mode === 'lost'
+                      ? 'prev_clicks'
+                      : 'clicks'
+              }
+              desc={mode !== 'down' && mode !== 'fall'}
+              cap={30}
+              cols={[
+                {
+                  key: 'text',
+                  label,
+                  w: '32%',
+                  render: (r) => (
+                    <div className="sensitive" style={{ overflowWrap: 'anywhere' }}>
+                      <button
+                        type="button"
+                        className="link"
+                        style={{ textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                        onClick={() => select(r.text)}
+                        dir="auto"
+                      >
+                        {r.text}
+                      </button>
+                      {r.status && (
+                        <span className="fine"> · {tx(r.status === 'new' ? '新增' : '流失')}</span>
+                      )}
+                      {r.related && (
+                        <div className="fine" dir="auto">
+                          {tx(query ? '关联页面' : '关联搜索词')} · {r.related}
+                        </div>
+                      )}
+                    </div>
+                  ),
+                },
+                { key: 'clicks', label: '点击', render: (r) => num(r.clicks) },
+                { key: 'prev_clicks', label: '上期点击', render: (r) => num(r.prev_clicks) },
+                {
+                  key: 'delta',
+                  label: '点击变化',
+                  render: (r) => (r.delta == null ? '—' : (r.delta > 0 ? '+' : '') + num(r.delta)),
+                },
+                { key: 'impressions', label: '展示', render: (r) => num(r.impressions) },
+                { key: 'ctr', label: 'CTR', render: (r) => pct(r.ctr, 2) },
+                { key: 'position', label: '排名', render: (r) => fixed(r.position, 2) },
+                { key: 'prev_position', label: '上期排名', render: (r) => fixed(r.prev_position, 2) },
+                {
+                  key: 'gain',
+                  label: '排名提升',
+                  render: (r) =>
+                    r.gain == null ? (
+                      '—'
+                    ) : (
+                      <span style={{ color: r.gain > 0 ? '#059669' : r.gain < 0 ? '#ef4444' : undefined }}>
+                        {r.gain > 0 ? '↑ ' : r.gain < 0 ? '↓ ' : ''}
+                        {fixed(Math.abs(r.gain), 2)}
+                      </span>
+                    ),
+                },
+              ]}
+            />
+          </>
         )}
       </Wait>
     </section>
