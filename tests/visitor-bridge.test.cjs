@@ -30,14 +30,15 @@ test('Before load: use matching shared session, deduplicate and respect exclusio
   assert.equal(run({},{skip:true}),undefined);
   assert.equal(run({},{consent:false}),undefined);
 });
+const {classify}=require('../lib/seo/traffic.ts');
 test('Classify original referral before normalized Google source without forwarding click IDs',()=>{
   for(const [referrer,source] of [['gemini.google.com','Gemini'],['chatgpt.com','ChatGPT'],
     ['www.perplexity.ai','Perplexity'],['claude.ai','Claude'],['www.google.co.uk','Google 搜索'],
-    ['mail.google.com','其他来源'],['chatgpt.com.example.org','其他来源']]){
-    assert.equal(run({source:'google',referrer}).source,source);
+    ['mail.google.com','Gmail'],['chatgpt.com.example.org','外链推荐']]){
+    assert.equal(classify(run({source:'google',referrer})).source,source);
   }
   const ad=run({clickIds:{gclid:'private-click-id'}});
-  assert.equal(ad.source,'Google Ads');
+  assert.equal(classify(ad).source,'Google Ads');
   assert.ok(!JSON.stringify(ad).includes('private-click-id'));
-  assert.equal(run({utmSource:'facebook',referrer:'google.com',clickIds:{gclid:'id'}}).source,'Facebook');
+  assert.equal(classify(run({utmSource:'facebook',referrer:'google.com',clickIds:{gclid:'id'}})).source,'Facebook');
 });

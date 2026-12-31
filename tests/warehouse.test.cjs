@@ -1557,3 +1557,34 @@ test('forwarded location requires an explicitly trusted peer and is masked befor
  assert.equal(r.ip,'192.0.2.*');
  assert.equal(locate(null,{ip:'192.0.2.1'}).ip,'');
 });
+
+test('Session attribution by hostname and campaign signals',()=>{
+ const {classify}=require('../lib/seo/traffic.ts')
+ const pairs=[
+ ['www.google.co.uk','Google 搜索'],['cn.bing.com','Bing 搜索'],['search.yahoo.com','Yahoo 搜索'],['yandex.ru','Yandex 搜索'],['baidu.com','百度搜索'],['search.naver.com','Naver 搜索'],['duckduckgo.com','DuckDuckGo 搜索'],['ecosia.org','Ecosia 搜索'],['search.brave.com','Brave 搜索'],
+ ['chatgpt.com','ChatGPT'],['gemini.google.com','Gemini'],['claude.ai','Claude'],['perplexity.ai','Perplexity'],['copilot.microsoft.com','Copilot'],['grok.com','Grok'],['chat.deepseek.com','DeepSeek'],['kimi.moonshot.cn','Kimi'],['doubao.com','豆包'],['qwen.ai','通义千问'],['meta.ai','Meta AI'],['you.com','You.com'],
+ ['l.facebook.com','Facebook'],['l.instagram.com','Instagram'],['pinterest.co.uk','Pinterest'],['linkedin.com','LinkedIn'],['youtube.com','YouTube'],['tiktok.com','TikTok'],['t.co','X'],['reddit.com','Reddit'],['quora.com','Quora'],['threads.net','Threads'],
+ ['wa.me','WhatsApp'],['t.me','Telegram'],['weixin.qq.com','微信'],['messenger.com','Messenger'],['mail.google.com','Gmail'],['outlook.live.com','Outlook'],
+ ['chatgpt.com.example.org','外链推荐'],['google.ai','外链推荐'],['docs.google.com','外链推荐']]
+ for(const [domain,expected] of pairs)assert.equal(classify({host:domain.replace(/^www\./,'')}).source,expected,domain)
+ for(const brand of ['Google','Bing','Facebook','Instagram','LinkedIn','TikTok','Pinterest'])
+   assert.equal(classify({utm:brand.toLowerCase(),medium:'cpc'}).source,brand+' Ads')
+ assert.equal(classify({utm:'google',medium:'email'}).source,'邮件推广')
+ assert.equal(classify({utm:'google',medium:'unpaid'}).source,'其他来源')
+ assert.equal(classify({utm:'fb',medium:'paid_social'}).source,'Facebook Ads')
+ assert.equal(classify({click:'google'}).source,'Google Ads')
+ assert.equal(classify({click:'bing'}).source,'Bing Ads')
+ assert.equal(classify({host:'example.org?private'}).host,'')
+ assert.equal(classify({host:'example.org'}).host,'example.org')
+ assert.equal(classify({direct:true}).source,'直接访问')
+ assert.equal(classify({}).source,'未知来源')
+ const {mergeVisit}=require('../lib/seo/visitors.ts')
+ const v={sid:'session-12345',pid:'page-00001',path:'/',signals:1,host:'chat.deepseek.com',events:['WhatsApp']}
+ const first=mergeVisit(null,v,1000)
+ const next=mergeVisit(first,{...v,pid:'page-00002',path:'/pages/test',host:'google.com',events:[]},2000)
+ assert.equal(next.source,'DeepSeek')
+ assert.equal(next.host,v.host)
+ const stats=require('../components/console/visit-analysis.ts').analyze([next])
+ assert.deepEqual(stats.sources[0],{key:'source:DeepSeek',label:'DeepSeek',n:1,views:2,contacts:1,events:1})
+ assert.equal(stats.count('source:DeepSeek'),1)
+})

@@ -394,6 +394,12 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
+### 进站来源（v2.5.0）
+
+升级服务端后同步更新 `examples/studio-visitors.liquid`，保留自己的上报地址、安装 ID 和会话适配。首触对象可提供 referrer（仅主机名）、utmSource、utmMedium、clickIds 和 source。缺少来源时用 direct 表示无引荐的访问。采集需遵守用户同意状态，请勿在 UTM 中填写个人信息。
+
+在「访客分析 → 进站来源」查看按会话首次上报归因的统计。优先使用 UTM，再看广告标识和来源域名。没有广告标记不能证明是自然流量。无法从直接访问还原未传递的来源。联系事件按页和类型去重，不能代表询盘。仅新增会话记录新依据，历史数据保留原分类。
+
 ### 实时访客定位（v2.4.1）
 
 默认沿用浏览器定位。若已限制源站访问，且反向代理会清除外部传入的定位头，再用可信数据重写 CF-Connecting-IP、CF-IPCountry 和 CF-IPCity（可用百分号编码，缺失字段须删除），可将 VISIT_TRUSTED_PROXIES 设为直连代理的 IP 地址列表，以英文逗号分隔。无法保证这些条件时请留空。不要填访客地址。
@@ -409,7 +415,7 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 实时访客明细合并平台与终端图标，新增可调宽度的访问路径列。点击路径查看右侧时间线、页面可见时长、联系事件和来源依据，国家列仍可展开。 页面名称从路径推断，时间线按进入时间排列。来源依据仅适用于新版片段，无法追溯缺失数据。
 
-新片段复用已有上下文的随机会话 ID（session.id、pages[].path 和 enteredAt），跨标签页依赖同源共享存储，缺少上下文则沿用核心快照 ID。来源按 UTM、广告点击标识、外部域名和直接访问判断，仅传递分类和识别方式及已知来源域名。
+新片段复用已有上下文的随机会话 ID（session.id、pages[].path 和 enteredAt），跨标签页依赖同源共享存储，缺少上下文则沿用核心快照 ID。来源按 UTM、广告点击标识、外部域名和直接访问判断，传递来源主机名、受限的 UTM 来源和媒介、广告平台标记及直接访问标志，不传完整引荐网址和广告 ID。
 
 实时访客明细在终端和进站来源旁显示设备及平台图标，保留原始文字和来源分类。 图标随应用提供，无需请求第三方服务。
 
@@ -421,7 +427,7 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 先登记 HTTPS 根地址，在「实时访客明细 → 采集设置」启用接收。将 examples/studio-visitors.liquid 中的示例域名和 INSTALL_ID 替换为自部署地址和安装 ID，按已有跟踪脚本调整存储键与事件名。在主题副本的 body 结束前加入 `{% render 'studio-visitors' %}`。仅允许分析时发送，演示服务器禁用此入口。
 
-示例适配已有采集器。由核心提供 `window.VisitCore.snapshot()`，按当前页面返回 {sid,pid,path,at,seconds,actions,device,geo}。sid、pid 为随机 UUID，at 为进入页面的毫秒时间戳，seconds 是页面累计可见秒数，actions 是事件名数组（whatsapp_click、email_click），device 为 Mobile、Desktop 或 Tablet，geo 可包含 countryCode、city、ip。未获得分析同意时返回 null。核心更新联系记录、切换可见性或离开页面时，在原通知入队之后用 `queueMicrotask(window.studioVisitUpdate)` 通知独立发送器（先判断回调存在）。不要传递通知地址、表单内容或完整通知。缺少页面记录不会上报。localStorage 的 lead_session_v1.firstTouch 提供 source、medium，lead_visitor_v1.visitCount 提供访问次数。页面和会话 ID 不应包含个人资料。仅使用公开路径，排除账户、结账、查询参数和表单值。客户端将 IP 截断后再发送，另行检查反向代理访问日志及数据保留设置。
+示例适配已有采集器。由核心提供 `window.VisitCore.snapshot()`，按当前页面返回 {sid,pid,path,at,seconds,actions,device,geo}。sid、pid 为随机 UUID，at 为进入页面的毫秒时间戳，seconds 是页面累计可见秒数，actions 是事件名数组（whatsapp_click、email_click），device 为 Mobile、Desktop 或 Tablet，geo 可包含 countryCode、city、ip。未获得分析同意时返回 null。核心更新联系记录、切换可见性或离开页面时，在原通知入队之后用 `queueMicrotask(window.studioVisitUpdate)` 通知独立发送器（先判断回调存在）。不要传递通知地址、表单内容或完整通知。缺少页面记录不会上报。localStorage 的 lead_session_v1.firstTouch 提供 source、referrer、utmSource、utmMedium、clickIds，lead_visitor_v1.visitCount 提供访问次数。页面和会话 ID 不应包含个人资料。仅使用公开路径，排除账户、结账、查询参数和表单值。客户端将 IP 截断后再发送，另行检查反向代理访问日志及数据保留设置。
 
 前台可见时约每分钟上报，工作台每 30 秒刷新，最近两分钟收到数据的会话计入在线。浏览两个不同产品、可见满三分钟或触发联系事件即标高意向，仅作筛选参考。每站每日约 5000 个会话，每会话最多 100 个页面，单页最长 30 分钟。按上海日期分桶，历史数据随库保存，当前无自动清理。屏蔽脚本、多标签、跨日和缺失同意均可能影响计数。
 

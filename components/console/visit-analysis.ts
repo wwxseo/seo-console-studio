@@ -1,5 +1,5 @@
 type Page = {path:string; at:number; seconds:number; events:string[]};
-type Session = {sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; via?:string; pages:Page[]};
+type Session = {source?:string; sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; via?:string; pages:Page[]};
 export const depthNames = ['1 页','2 页','3–5 页','6 页以上'];
 export function depth(n:number){return n<=2?n-1:n<=5?2:3}
 export function suspect(pages:Page[]){
@@ -16,6 +16,7 @@ export function analyze(rows:Session[]){
     if(!groups.has(key)) groups.set(key,new Set());
     groups.get(key)!.add(sid);
   }
+  const sources=new Map<string,{key:string;label:string;n:number;views:number;contacts:number;events:number}>();
   const entries=new Map<string,{path:string;key:string;n:number;next:number;contacts:number}>();
   const edges=new Map<string,{from:string;to:string;key:string;n:number}>();
   const actions=new Map<string,{path:string;event:string;key:string;n:number}>();
@@ -23,6 +24,15 @@ export function analyze(rows:Session[]){
   let eligible=0, transitions=0;
   for(const r of [...rows].sort((a,b)=>a.pages[0].at-b.pages[0].at)){
     const {sid,pages}=r,first=pages[0],path=first.path,key='entry:'+path;
+    const label=r.source||'未知来源';
+    const group=sources.get(label)??{key:'source:'+label,label,n:0,views:0,contacts:0,events:0};
+    group.n++;
+    group.views+=pages.length;
+    const events=pages.reduce((sum,p)=>sum+p.events.length,0);
+    group.events+=events;
+    if(events)group.contacts++;
+    sources.set(label,group);
+    add(group.key,sid);
     add('depth:'+depth(pages.length),sid);
     if(!r.country)add('unknown',sid);
     if(r.geoSources){
@@ -70,6 +80,6 @@ export function analyze(rows:Session[]){
     }
   }
   const count=(k:string)=>groups.get(k)?.size||0;
-  return {groups,count,eligible,transitions,actions:[...actions.values()].sort((a,b)=>b.n-a.n),entries:[...entries.values()].sort((a,b)=>b.n-a.n),
+  return {sources:[...sources.values()].sort((a,b)=>b.n-a.n),groups,count,eligible,transitions,actions:[...actions.values()].sort((a,b)=>b.n-a.n),entries:[...entries.values()].sort((a,b)=>b.n-a.n),
     edges:[...edges.values()].sort((a,b)=>b.n-a.n)};
 }

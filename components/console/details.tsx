@@ -242,7 +242,7 @@ for (const [label, entries] of historyLog as [string, string[][]][]) {
 }
 
 const highlights: Record<string, string> = {
-  '2026年12月31日': '新增实时访客明细和访问路径，改进 IP 定位与显示，扩展 GA4、Bing 和 Yandex 报表。',
+  '2026年12月31日': '新增实时访客、访问路径和进站来源分析，改进 IP 定位与显示，扩展 GA4、Bing 和 Yandex 报表。',
   '2026年12月30日': '加快工作台和排名追踪的加载速度，优化报表缓存。',
 };
 

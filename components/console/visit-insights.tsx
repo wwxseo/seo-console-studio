@@ -1,7 +1,8 @@
+import {SourceIcon} from './visitor-icons';
 import {useState} from 'react';
 import {analyze,depthNames} from './visit-analysis';
 type Stats=ReturnType<typeof analyze>;
-const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康'];
+const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源'];
 const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
 export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
   const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
@@ -24,6 +25,13 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
       <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
       {!total?<p>暂无匹配会话</p>:<>
+        {tab===5&&<>
+          <p className="fine">首次进站来源 · 按会话统计，联系事件按每页每类去重。直接访问可能缺少来源，历史记录沿用原分类。</p>
+          {s.sources.map(x=><button type="button" key={x.key} className="vi-line" aria-pressed={active===x.key} onClick={()=>pick(x.key,x.label)}>
+            <span className="row"><SourceIcon source={x.label}/>{x.label} · {x.n} 会话（{pct(x.n,total)}）</span>
+            <span>{x.views} 次浏览　平均 {(x.views/x.n).toFixed(2)} 页　联系 {x.contacts} 会话 · {x.events} 次</span>
+          </button>)}
+        </>}
         {tab===0&&<>
           {depthNames.map((label,i)=>metric('depth:'+i,label,i===0?'仅记录一次浏览':'包含同页重复打开'))}
           {metric('cross','访问不同路径','至少两个不同网址路径，与上方分组有重叠')}

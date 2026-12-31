@@ -52,3 +52,5 @@ For these and/or other purposes and motivations, and without any expectation of 
     4. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 
 For more information, please see <https://creativecommons.org/publicdomain/zero/1.0/>.
+
+Additional icons: LobeHub Icons 1.107.0 (MIT), Simple Icons 13.21.0 and 11.15.0 (CC0). Yahoo: Font Awesome Free 6.7.2 by Fonticons, Inc., https://fontawesome.com/ (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/), recolored.

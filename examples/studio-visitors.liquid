@@ -20,26 +20,14 @@
   let entry;
   function attribution(t={}) {
     const ids=t.clickIds||{};
-    const utm=String(t.utmSource||'').trim().toLowerCase();
-    const host=String(t.referrer||'').toLowerCase().replace(/^www\./,'');
-    const ad=ids.gclid||ids.gbraid||ids.wbraid?'Google':ids.msclkid?'Bing':'';
-    const via=utm?'UTM':ad?'广告标识':host?'来源域名':'';
-    const s=utm||host||String(t.source||'').toLowerCase();
-    const named=utm||!host;
-    const matches=(d)=>s===d||s.endsWith('.'+d);
-    let source='其他来源';
-    if(ad&&!utm)source=ad+' Ads';
-    else if(matches('gemini.google.com')||matches('bard.google.com')||(named&&s==='gemini'))source='Gemini';
-    else if(matches('chatgpt.com')||matches('chat.openai.com')||(named&&s==='chatgpt'))source='ChatGPT';
-    else if(matches('claude.ai')||(named&&s==='claude'))source='Claude';
-    else if(matches('perplexity.ai')||(named&&s==='perplexity'))source='Perplexity';
-    else if(matches('pinterest.com')||matches('pin.it')||(named&&s==='pinterest'))source='Pinterest';
-    else if(matches('facebook.com')||matches('fb.com')||(named&&['fb','facebook'].includes(s)))source='Facebook';
-    else if(matches('instagram.com')||(named&&['ig','instagram'].includes(s)))source='Instagram';
-    else if((named&&s==='google')||/^google\.(?:com|cat|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(s))source=/(?:cpc|ppc|paid)/i.test(t.medium)||ad==='Google'?'Google Ads':'Google 搜索';
-    else if((named&&s==='bing')||s==='bing.com'||s==='cn.bing.com')source=/(?:cpc|ppc|paid)/i.test(t.medium)||ad==='Bing'?'Bing Ads':'Bing 搜索';
-    else if(!via&&['direct','(direct)'].includes(s))source='直接访问';
-    return {source,via:via||(source==='直接访问'?'无来源信息':''),host:via==='来源域名'&&source!=='其他来源'?host:''};
+    const token=v=>String(v||'').trim().toLowerCase().replace(/ +/g,'_');
+    const u=token(t.utmSource),m=token(t.utmMedium||(u&&t.medium!=='campaign'?t.medium:''));
+    const h=String(t.referrer||'').toLowerCase().replace(/^www\./,'');
+    return {signals:1,host:h.length<=180&&/^[a-z0-9.-]+\.[a-z]+$/.test(h)?h:'',
+      utm:/^[a-z0-9._+-]{1,64}$|^(?:豆包|微信|百度|通义千问)$/.test(u)?u:'',
+      medium:/^[a-z0-9_-]{1,64}$/.test(m)?m:'',
+      click:ids.gclid||ids.gbraid||ids.wbraid?'google':ids.msclkid?'bing':'',
+      direct:t.source==='direct'||t.source==='(direct)'};
   }
   function context(p){
     let session={},visitor={};

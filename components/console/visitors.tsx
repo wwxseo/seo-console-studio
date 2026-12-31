@@ -1,4 +1,5 @@
 'use client';
+import { aiSources } from '../../lib/seo/traffic';
 import { Journey, JourneyButton, evidence } from './journey';
 import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
@@ -58,7 +59,7 @@ function summarize(r: Obj) {
     contacts,
     warning: suspect(r.pages),
     countryLabel: r.country ? countryName(r.country) : '未知',
-    ai: ['ChatGPT', 'Gemini', 'Perplexity', 'Claude'].includes(r.source),
+    ai: aiSources.includes(r.source),
     intent:
       !!contacts ||
       seconds >= 180 ||
@@ -342,6 +343,7 @@ function Report({ site }: { site: string }) {
                             <SourceIcon source={r.source} />
                             {r.source}
                           </span>
+                          {r.host && <div className="fine" title={evidence(r)} style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:4}}>{r.host}</div>}
                         </td>
                         <td>
                           <JourneyButton visit={r} show={()=>setDetail(r.sid)} />
