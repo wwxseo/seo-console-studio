@@ -1653,9 +1653,9 @@ test('Visitor MCP authenticated reports, pagination, period comparison and priva
   assert.doesNotMatch(text,/192\.0\.2|test-secret|install|"ip"/)
   assert.equal(data.total.sessions,101);assert.equal(data.total.wa_clicks,202)
   if(t.name==='get_visitor_sessions')assert.equal(data.next_offset,20)
-  if(t.name==='get_visitor_hours'){assert.equal(data.rows[19].sessions,101);assert.equal(Object.values(data.slots)[0],101)}
+  if(t.name==='get_visitor_hours'){assert.equal(data.rows[19].sessions,101);assert.equal(Object.values(data.slots)[0],101);const slot=Object.values(data.slot_metrics)[0];assert.equal(slot.wa_clicks,202);assert.equal(slot.contact_pct,100)}
   if(t.name==='get_visitor_conversions')assert.deepEqual(data.funnel,[101,101,101])
-  if(t.name==='compare_visitor_periods')assert.equal(data.change.sessions,100)
+  if(t.name==='compare_visitor_periods'){assert.equal(data.change.sessions,100);assert.equal(data.daily[0].sessions,101);assert.equal(data.previous.daily[0].sessions,1)}
  }
  for(const segment of ['hour:19:00','event:WhatsApp','quality:跨路径','step:2','flow:/ → /products/sample','city:未知','slot:'+new Date(day).getUTCDay()+'-19:00','hour:11:00']){
   const response=await (await call(env,'/mcp',run('get_visitor_sessions',{...args,segment}))).json()

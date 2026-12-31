@@ -13272,3 +13272,40 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
 .vc-sankey g:focus-visible{outline:1px dotted currentColor}
 .vc-flow-note{min-height:40px;overflow-wrap:anywhere;margin:6px 0}
 @media(prefers-reduced-motion:no-preference){.vc-sankey g,.vc-node{transition:opacity .15s}}
+
+/* Visitor analytics */
+.va-rings{display:flex;justify-content:center;gap:clamp(14px,7vw,108px);margin:12px auto}
+.va-ring{position:relative;display:grid;place-items:center;width:min(42%,204px)}
+.va-ring svg{width:100%;display:block}
+.va-ring circle[stroke-dasharray],.va-plot g[role=button]{cursor:pointer}
+.va-ring div{position:absolute;text-align:center;pointer-events:none;font-size:14px}
+.va-ring b{display:block;font-size:clamp(19px,3vw,26px)}
+.va-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.vi-panel .va-line{display:grid;width:100%;grid-template-columns:minmax(140px,1.25fr) minmax(60px,1fr) 128px 150px;gap:12px;align-items:center;font-size:14px;text-align:right;border-top:1px solid var(--line);padding:12px 8px;font-variant-numeric:tabular-nums}
+.va-line>span:first-child{overflow-wrap:anywhere;text-align:left}
+.va-line small{color:var(--muted)}
+.va-line strong{color:#118059;font-weight:500}
+[data-theme=dark] .va-line strong{color:#62d9af}
+.va-meter,.va-meter i{height:9px;display:block;border-radius:3px;background:#8395af21}
+.va-meter i{background:#3974df}
+.va-note{min-height:2.6em;overflow-wrap:anywhere}
+.va-plot{display:block;width:100%;min-width:620px;font-size:13px}
+.va-plot text{fill:currentColor}
+.vi-panel .va-line[data-lit=true],.vi-panel .va-compare button:hover:not(:disabled){background:#3974df12}
+.va-compare{border-top:1px solid var(--line);padding:12px 0;font-size:14px}
+.va-compare>div{display:flex;justify-content:space-between;padding:0 10px 6px;gap:10px}
+.vi-panel .va-compare button{width:100%;display:grid;align-items:center;grid-template-columns:40px 1fr 108px 80px;gap:12px;text-align:right;padding:4px 10px}
+.va-compare button span{text-align:left}
+.va-compare svg{color:var(--muted)}
+.vi-panel .vc-heat[data-rate=true]{min-width:1340px}
+.vi-panel .vc-heat button{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-height:36px}
+@media(prefers-reduced-motion:no-preference){
+.va-ring circle,.vi-panel .va-line,.va-compare button,.va-plot circle{transition:opacity .15s,stroke-width .15s,transform .15s,background-color .15s}
+.vi-panel .va-line:hover,.va-compare button:hover:not(:disabled),.va-plot g[role=button]:hover circle{transform:translateY(-1px)}
+}
+@media(max-width:960px){
+.vi-panel .va-line{grid-template-columns:1fr auto;gap:8px;font-size:13px}
+.va-line .va-meter{grid-row:2}
+.vi-panel .va-compare button{grid-template-columns:32px 1fr 72px 66px;gap:6px;padding:4px}
+.va-compare svg{width:72px}
+}

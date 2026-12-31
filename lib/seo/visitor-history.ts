@@ -131,6 +131,9 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
   const prefix = '@visits:' + encodeURIComponent(site) + ':';
   const sessions = name === 'get_visitor_sessions';
   async function query(range: ReturnType<typeof period>) {
+    const daily = new Map<string, Counts>();
+    if (compare) for (let i = 0; i < range.days; i++) daily.set(dateAt(i, range.start), blank());
+    const slotCounts = new Map<string, Counts>();
     const slots: Record<string, number> = {},
       funnel = [0, 0, 0];
     const groups = new Map<string, Counts>(),
@@ -240,6 +243,12 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
           c.wa_minimum ||= minimum;
         }
         add(total);
+        if (compare) add(daily.get(day)!);
+        if (name === 'get_visitor_hours') {
+          const bucket = slotCounts.get(slot) ?? blank();
+          add(bucket);
+          slotCounts.set(slot, bucket);
+        }
 
         switch (name) {
           case 'get_visitor_sessions':
@@ -308,7 +317,10 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     const count = sessions ? total.sessions : groups.size;
     return {
       ...range,
-      ...(name === 'get_visitor_hours' ? { slots } : {}),
+      ...(compare ? { daily: Array.from(daily, ([key, c]) => ({ key, ...stats(c) })) } : {}),
+      ...(name === 'get_visitor_hours'
+        ? { slots, slot_metrics: Object.fromEntries(Array.from(slotCounts, ([k, c]) => [k, stats(c)])) }
+        : {}),
       ...(name === 'get_visitor_conversions' ? { funnel } : {}),
       days_with_records: seen.size,
       excluded_bots: excluded,

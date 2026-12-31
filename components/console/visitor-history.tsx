@@ -45,6 +45,7 @@ export function VisitorHistory({ site, day }: { site: string; day: string }) {
   );
 }
 function HistoryBody({ site, day }: { site: string; day: string }) {
+  const [compareTrend, setCompareTrend] = useState(false);
   const [mode, change] = useState(0),
     [offset, page] = useState(0);
   const [chart, setChart] = useState(true),
@@ -61,9 +62,10 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
   const [draft, set] = useState<Obj>(initial),
     [filters, apply] = useState<Obj>(initial);
   const [state, save] = useState<Obj>({});
-  const [title, report, label] = reports[mode],
-    size = mode === 9 ? 20 : mode === 0 ? 90 : 30;
-  const key = JSON.stringify([site, report, filters, offset]);
+  const [title, baseReport, label] = reports[mode],
+    size = mode === 9 ? 20 : mode === 0 ? 90 : mode === 2 || mode === 3 ? 100 : 30;
+  const report = mode === 0 && compareTrend && chart ? reports[1][1] : baseReport;
+  const key = JSON.stringify([mode, site, report, filters, offset]);
   useEffect(() => {
     let stop = false;
     const clean = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ''));
@@ -73,7 +75,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
       filters: { ...clean, site_url: site, limit: size, offset },
     })
       .then((data) => {
-        if (!stop) save({ key, data });
+        if (!stop) save({ key, data: mode === 0 && data.previous ? { ...data, rows: data.daily } : data });
       })
       .catch((e) => {
         if (!stop) save({ key, error: String(e) });
@@ -81,7 +83,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
     return () => {
       stop = true;
     };
-  }, [site, report, filters, offset, size, key]);
+  }, [site, report, filters, offset, size, key, mode]);
   const data = key === state.key ? state.data : null,
     err = key === state.key ? state.error : '';
   const field = (k: string, v: string | boolean) => set({ ...draft, [k]: v });
@@ -138,6 +140,12 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
           </button>
         ))}
       </div>
+      {mode === 0 && chart && (
+        <label>
+          <input type="checkbox" checked={compareTrend} onChange={(e) => setCompareTrend(e.target.checked)} />{' '}
+          对比上个等长周期
+        </label>
+      )}
       <Switch chart={chart} set={setChart} />
       {!!back.length && (
         <button
@@ -250,7 +258,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
             {[0, 1, 3, 4, 6, 8].map((i) => (
               <span key={i}>
                 {metrics[i][1]}
-                <b>{value(data.total, metrics[i][0])}</b>
+                <b>{data.days_with_records ? value(data.total, metrics[i][0]) : '—'}</b>
               </span>
             ))}
           </div>
@@ -294,8 +302,8 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
                         return (
                           <tr key={k}>
                             <td>{t}</td>
-                            <td>{value(a, k)}</td>
-                            <td>{value(b, k)}</td>
+                            <td>{data.days_with_records ? value(a, k) : '无记录'}</td>
+                            <td>{data.previous.days_with_records ? value(b, k) : '无记录'}</td>
                             <td>
                               {!data.days_with_records ||
                               !data.previous.days_with_records ||
@@ -331,23 +339,35 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
                           ) : (
                             <>
                               <td>
-                                {mode === 4 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      change(9);
-                                      run({ ...filters, landing_page: r.key });
-                                    }}
-                                  >
-                                    {r.key}
-                                  </button>
-                                ) : mode === 3 && !filters.country && r.key !== '未知' ? (
-                                  <button type="button" onClick={() => run({ ...filters, country: r.key })}>
-                                    {countryName(r.key)} · {r.key}
-                                  </button>
-                                ) : (
-                                  r.key
-                                )}
+                                <button
+                                  type="button"
+                                  disabled={!r.sessions}
+                                  onClick={() => {
+                                    if (mode === 0) drill({ start_date: r.key, end_date: r.key });
+                                    else if (mode === 2) drill({ source: r.key });
+                                    else if (mode === 3 && !filters.country) drill({ country: r.key }, 3);
+                                    else if (mode === 4) drill({ landing_page: r.key });
+                                    else
+                                      drill({
+                                        segment:
+                                          (
+                                            {
+                                              3: 'city',
+                                              5: 'flow',
+                                              6: 'event',
+                                              7: 'hour',
+                                              8: 'quality',
+                                            } as Record<number, string>
+                                          )[mode] +
+                                          ':' +
+                                          r.key,
+                                      });
+                                  }}
+                                >
+                                  {mode === 3 && !filters.country && r.key !== '未知'
+                                    ? (countryName(r.key) || r.key) + ' · ' + r.key
+                                    : r.key}
+                                </button>
                               </td>
                               {[
                                 'sessions',
@@ -358,7 +378,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
                                 'wa_clicks',
                                 'forms',
                               ].map((k) => (
-                                <td key={k}>{value(r, k)}</td>
+                                <td key={k}>{!r.sessions ? '—' : value(r, k)}</td>
                               ))}
                             </>
                           )}

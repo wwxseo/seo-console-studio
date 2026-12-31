@@ -1,4 +1,4 @@
-import {Rank,Flow,Switch} from './visitor-charts'
+import {Rank,Flow,Switch,Visual} from './visitor-charts'
 import {SourceIcon} from './visitor-icons';
 import {useState} from 'react';
 import {analyze,depthNames} from './visit-analysis';
@@ -45,7 +45,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         </>}
         {tab===5&&<>
           <p className="fine">首次进站来源 · 按会话统计，联系事件按每页每类去重。直接访问可能缺少来源，历史记录沿用原分类。</p>
-          {chart?<Rank total={total} ring source active={active} rows={s.sources.map(x=>({...x,info:x.views+' 次浏览 · 平均 '+(x.views/x.n).toFixed(2)+' 页 · 联系 '+x.events+' 次'}))} pick={r=>pick(r.key,r.label)}/>:s.sources.map(x=><button type="button" key={x.key} className="vi-line" aria-pressed={active===x.key} onClick={()=>pick(x.key,x.label)}>
+          {chart?<Visual mode={2} data={{total:{sessions:total,contacts:s.sources.reduce((sum,x)=>sum+x.contacts,0)}}} active={active} rows={s.sources.map(x=>({...x,info:x.views+' 次浏览 · 平均 '+(x.views/x.n).toFixed(2)+' 页 · 联系 '+x.events+' 次'}))} pick={r=>pick(r.key,r.label)}/>:s.sources.map(x=><button type="button" key={x.key} className="vi-line" aria-pressed={active===x.key} onClick={()=>pick(x.key,x.label)}>
             <span className="row"><SourceIcon source={x.label}/>{x.label} · {x.n} 会话（{pct(x.n,total)}）</span>
             <span>{x.views} 次浏览　平均 {(x.views/x.n).toFixed(2)} 页　联系 {x.contacts} 会话 · {x.events} 次</span>
           </button>)}
@@ -58,7 +58,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         {(tab===1||tab===2)&&<>
           <input aria-label="搜索路径" className="textctl" placeholder="搜索路径" value={query} onChange={e=>{search(e.target.value);more(10)}}/>
           {tab===1?<><p className="fine">入口取首个记录页。续览率为随后查看其他路径的会话占比，联系按会话去重。</p>
-            {chart?<Rank total={total} active={active} rows={entries.slice(0,limit).map(x=>({...x,label:x.path,info:'续览 '+x.next+' · '+pct(x.next,x.n)}))} pick={r=>pick(r.key,'入口 '+r.label)}/>:entries.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,'入口 '+e.path)}>
+            {chart?<Visual mode={4} data={{total:{sessions:total}}} active={active} rows={entries.slice(0,limit).map(x=>({...x,label:x.path,info:'续览 '+x.next+' · '+pct(x.next,x.n)}))} pick={r=>pick(r.key,'入口 '+r.label)}/>:entries.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,'入口 '+e.path)}>
               <span>{e.path}</span><span>{e.n} 会话　续览 {e.next}（{pct(e.next,e.n)}）　联系 {e.contacts}</span>
             </button>)}</>:<><p className="fine">按进入时间排列，忽略连续同路径。共 {s.transitions} 次跨路径浏览，多标签页顺序不一定代表直接点击。</p>
             {chart&&edges.length>0&&<Flow active={active} rows={edges.slice(0,Math.min(limit,10)).map(e=>({...e,label:e.from+' → '+e.to}))} pick={r=>pick(r.key,r.label)}/>}
