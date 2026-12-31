@@ -3,6 +3,8 @@ import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type Obj, useWork, useRead, grantId, num, dateZH } from './data';
 import { Seg, Table, Wait, Export, Problem, Busy } from './ui';
+import { PlatformTiles } from './platform-tiles';
+import { InkStamp } from './ink-stamp';
 import { Chart } from './chart';
 import { useText } from './i18n';
 import { crawlSeries, crawlTicks, responseGroups } from './bing-analysis';
@@ -21,6 +23,7 @@ function StatusHistory({ rows, max }: { rows: Obj[]; max: number }) {
     ro.observe(host);
     return () => ro.disconnect();
   }, []);
+  const stamp = 'status' + React.useId().replace(/[^a-z0-9]/gi, '');
   const n = rows.length,
     span = Math.max(width - 54, 1),
     stride = span / Math.max(1, n),
@@ -75,6 +78,7 @@ function StatusHistory({ rows, max }: { rows: Obj[]; max: number }) {
         }
       >
         <svg width="100%" height={144} role="img" aria-label={tx('非 2xx 状态码')}>
+          <defs>{colors.map((ink, i) => <InkStamp key={i} id={stamp + i} ink={ink} solid />)}</defs>
           {[0, 1, 2].map((i) => (
             <g key={i}>
               <line
@@ -104,7 +108,7 @@ function StatusHistory({ rows, max }: { rows: Obj[]; max: number }) {
                       <rect
                         key={key}
                         data-bars={key}
-                        fill={colors[k]}
+                        fill={'url(#' + stamp + k + ')'}
                         x={46 + stride * j + Math.max(0, Math.floor((stride - bw) / 2))}
                         y={y}
                         width={bw}
@@ -287,27 +291,20 @@ export function BingCrawl({ source }: { source: string }) {
   const d = res.data,
     latest = d?.latest_day;
   const { points, max } = useMemo(() => crawlSeries(d?.daily || [], metric), [d, metric]);
-  const tone =
-    metric === 'errors'
-      ? '#ef4444'
-      : metric === 'robots'
-        ? '#f59e0b'
-        : metric === 'in_index'
-          ? '#16a34a'
-          : '#4285f4';
+  const tones: Record<string, string> = {
+    crawled: '#4285f4', in_index: '#16a34a', errors: '#ef4444', robots: '#f59e0b', malware: '#8059c8',
+  };
+  const tone = tones[metric];
   return (
     <Wait state={res}>
       <div className="stack bing-bot">
         <section className="panel p20">
           <h3>{tx('必应爬虫（Bingbot）的抓取')}</h3>
-          <div className="panel yandex-totals">
-            {[...metrics, ['malware', '含恶意软件']].map(([key, label]) => (
-              <div key={key}>
-                <small>{tx(key === 'robots' ? '被 robots.txt 拦截' : label)}</small>
-                <span>{num(latest?.[key])}</span>
-              </div>
-            ))}
-          </div>
+          <PlatformTiles rows={points} items={[...metrics, ['malware', '含恶意软件']].map(([key, label]) => ({
+            metric: key, title: tx(key === 'robots' ? '被 robots.txt 拦截' : label),
+            value: num(latest?.[key]), color: tones[key],
+            selected: key === metric, select: key === 'malware' ? undefined : () => choose(key),
+          }))} />
           <div className="between gap8 wrap bot-choices">
             <Seg options={metrics} value={metric} onChange={choose} />
             <div className="ya-legend">
@@ -328,6 +325,7 @@ export function BingCrawl({ source }: { source: string }) {
             height={224}
             compare={false}
             shared
+            dither
             seriesLayout="crawl"
           />
           {points.length > 0 && <StatusHistory rows={points} max={max} />}

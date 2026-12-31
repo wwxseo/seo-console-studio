@@ -1,5 +1,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
+import { InkStamp } from './ink-stamp';
+import { area, line, curveMonotoneX } from 'victory-vendor/d3-shape';
 import { Clock } from 'lucide-react';
 import type { Obj } from './data';
 type T = (zh: string, en: string) => string;
@@ -24,6 +26,15 @@ export function Trend({
   t: T;
 }) {
   const [focus, set] = useState(-1);
+  const id = 'cloud' + React.useId().replace(/[^a-z0-9]/gi, '');
+  const host = React.useRef<HTMLElement>(null);
+  const [width, resize] = useState(600);
+  useEffect(() => {
+    if (!host.current) return;
+    const observer = new ResizeObserver(([e]) => resize(Math.max(1, Math.round(e.contentRect.width))));
+    observer.observe(host.current);
+    return () => observer.disconnect();
+  }, []);
   const max = Math.max(1, ...points.flatMap((p) => p.values).filter(Number.isFinite));
   const index = focus >= 0 && focus < points.length ? focus : points.length - 1;
   const x = (i: number) => (points.length === 1 ? 50 : 4 + (92 * i) / (points.length - 1));
@@ -36,7 +47,7 @@ export function Trend({
       .map((v: number, i: number) => labels[i] + ' ' + (Number.isFinite(v) ? fmt(v) + unit : '—'))
       .join(' · ');
   return (
-    <section className="panel cvBox">
+    <section className="panel cvBox" ref={host}>
       <h3>{title}</h3>
       {!points.length ? (
         <div className="cvBlank muted">{t('暂无记录', 'No observations')}</div>
@@ -56,53 +67,56 @@ export function Trend({
             <svg
               width="100%"
               height="100%"
-              viewBox="0 0 100 100"
+              viewBox={'0 0 ' + width + ' 135'}
               preserveAspectRatio="none"
               aria-hidden="true"
             >
-              {[9, 52, 95].map((k) => (
-                <path
-                  key={k}
-                  d={'M0 ' + k + 'H100'}
-                  stroke="var(--line)"
-                  vectorEffect="non-scaling-stroke"
-                  strokeDasharray={k === 95 ? '' : '3 4'}
-                />
+              <defs>
+                <linearGradient id={id + 'fade'} x1="0" y1="0" x2="0" y2="1">
+                  <stop stopColor="white" />
+                  <stop offset="1" stopColor="white" stopOpacity=".05" />
+                </linearGradient>
+                <mask id={id + 'mask'}>
+                  <rect width={width} height={135} fill={'url(#' + id + 'fade)'} />
+                </mask>
+                {labels.map((l, j) => <InkStamp key={l} id={id + j} ink={colors[j]} solid={bars} />)}
+              </defs>
+              {[9, 52, 95].map(k => (
+                <path key={k} d={'M0 ' + k * 1.35 + 'H' + width}
+                  stroke="var(--line)" strokeDasharray={k === 95 ? '' : '3 4'} />
               ))}
-              {labels.map((l, j) => (
-                <g key={l}>
-                  {points.map((p, i) => {
-                    const v = p.values[j],
-                      last = points[i - 1]?.values[j],
-                      w = Math.min(4, 34 / points.length);
-                    if (!Number.isFinite(v)) return null;
-                    if (bars)
-                      return (
-                        <rect
-                          key={i}
-                          x={x(i) + (j - 0.95) * w}
-                          y={y(v)}
-                          width={w * 0.88}
-                          height={y(0) - y(v)}
-                          fill={colors[j]}
-                          opacity={index === i ? 1 : 0.67}
-                        />
-                      );
-                    return Number.isFinite(last) && !p.break ? (
-                      <line
-                        key={i}
-                        x1={x(i - 1)}
-                        y1={y(last)}
-                        x2={x(i)}
-                        y2={y(v)}
-                        stroke={colors[j]}
-                        strokeWidth="2"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    ) : null;
-                  })}
-                </g>
-              ))}
+              {min < 0 && <path d={'M0 ' + y(0) * 1.35 + 'H' + width} stroke="var(--muted)" opacity=".55" />}
+              {labels.map((l, j) => {
+                const px = (i: number) => x(i) * width / 100;
+                const py = (v: number) => y(v) * 1.35;
+                const paint = 'url(#' + id + j + ')';
+                if (bars) {
+                  const w = Math.min(22, width * .04, width * .34 / points.length);
+                  return <g key={l}>{points.map((p, i) => {
+                    const v = p.values[j];
+                    return Number.isFinite(v) && <rect key={i} x={px(i) + (j - .95) * w}
+                      y={Math.min(py(0), py(v))} width={w * .88} height={Math.abs(py(0) - py(v))}
+                      fill={paint} opacity={index === i ? 1 : .78} />;
+                  })}</g>;
+                }
+                const nodes = points.flatMap((p, i) => [
+                  ...(p.break ? [{ i, v: NaN }] : []), { i, v: p.values[j] as number },
+                ]);
+                type Node = typeof nodes[number];
+                const stroke = line<Node>().defined(p => Number.isFinite(p.v)).curve(curveMonotoneX)
+                  .x(p => px(p.i)).y(p => py(p.v))(nodes) || '';
+                const wash = area<Node>().defined(p => Number.isFinite(p.v)).curve(curveMonotoneX)
+                  .x(p => px(p.i)).y0(py(0)).y1(p => py(p.v))(nodes) || '';
+                return (
+                  <g key={l}>
+                    <g mask={'url(#' + id + 'mask)'}>
+                      <path d={wash} fill={colors[j]} opacity=".22" />
+                      <path d={wash} fill={paint} opacity=".27" />
+                    </g>
+                    <path d={stroke} fill="none" stroke={colors[j]} strokeWidth="1.9" />
+                  </g>
+                );
+              })}
             </svg>
             {points.map((p, i) => (
               <button
@@ -245,7 +259,7 @@ export function Storage({ d, t }: { d: Obj; t: T }) {
     .join(',');
   return (
     <div className="cvPair">
-      <section className="panel cvBox">
+      <section className="panel cvBox cv-static">
         <h3>{t('整库容量', 'Database size')}</h3>
         <strong className="cvBig">{size ? fmt(size) + ' MiB' : '—'}</strong>
         <div className="cvLegend">
@@ -332,7 +346,10 @@ export function Storage({ d, t }: { d: Obj; t: T }) {
       </section>
       <Trend
         title={t('容量变化', 'Storage history')}
-        points={samples.map((p) => ({ label: p.day, values: [p.bytes ? p.bytes / 1048576 : null] }))}
+        points={samples.map((p, i) => ({
+          label: p.day, values: [p.bytes ? p.bytes / 1048576 : null],
+          break: i > 0 && Date.parse(p.day) - Date.parse(samples[i - 1].day) > 86400000,
+        }))}
         labels={['D1']}
         unit=" MiB"
         t={t}
@@ -373,7 +390,7 @@ export function Versions({ d, t, date }: { d: Obj; t: T; date: (n: number) => st
   return (
     <>
       <div className="cvPair">
-        <section className="panel cvBox">
+        <section className="panel cvBox cv-static">
           <h3>{d.staging ? t('本轮校验进度', 'Current progress') : t('最近校验', 'Latest verification')}</h3>
           <strong className="cvBig">
             {progress

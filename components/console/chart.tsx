@@ -436,20 +436,11 @@ export function Chart({
     const current = rows.map((r) => r[key]),
       prev = compare ? rows.map((r) => r['prev_' + key]) : [];
     if (mini && max[j] === 0) cap = 1;
-    const observed = seriesLayout
-      ? current
-          .map((value, index) => ({ value, index }))
-          .filter((r) => r.value != null && Number.isFinite(r.value))
-      : [];
+    // Keep the stroke and dotted area on the same dates, including gaps and centered crawl buckets.
     const trend = seriesLayout
-      ? line<{ value: number; index: number }>()
-          .x((r) => x(r.index))
-          .y((r) =>
-            seriesLayout === 'crawl'
-              ? (top + h) * (1 - r.value / cap) + (top * r.value) / cap
-              : top + h * (1 - r.value / cap),
-          )
-          .curve(curveMonotoneX)(observed)
+      ? line<number | null>().defined(v => v != null && Number.isFinite(v))
+          .x((_, index) => x(index)).y(v => top + h * (1 - v! / cap))
+          .curve(curveMonotoneX)(current)
       : null;
     const draw = (v: any[]) =>
       curve(v, w, h, cap, mini && !segment && max[j] === 0 ? -1 : 0, reverse, left, top);
@@ -462,9 +453,8 @@ export function Chart({
       color: custom?.[key]?.color || inks[i],
       pcolor: lighter[i],
       label: custom?.[key]?.title || tx(labels[key]) || key,
-      observed,
       d: trend ?? draw(current),
-      wash: dither && shade && len > 1
+      wash: dither && shade && len > 1 && (seriesLayout !== 'crawl' || key === 'avg')
         ? trendArea(current, x, v => top + h * (reverse ? v / cap : 1 - v / cap), top + h)
         : '',
       solid: partialAt < 0 ? null : draw(current.map((v, k) => k < partialAt ? v : null)),
@@ -802,18 +792,10 @@ export function Chart({
               <path d={s.provisional} fill="none" stroke={s.color} strokeWidth={1.8}
                 strokeDasharray="2 4" strokeLinecap="round" />
             )}
-            {!seriesLayout && len > 1 && s.current.map((v, k) =>
+            {len > 1 && s.current.map((v, k) =>
               v != null && s.current[k - 1] == null && s.current[k + 1] == null &&
               <circle key={k} r={2.5} cx={x(k)} cy={top + h * (s.reverse ? v / s.cap : 1 - v / s.cap)}
                 fill={s.color} />
-            )}
-            {len > 1 && s.observed.length === 1 && (
-              <circle
-                r={3}
-                cx={x(s.observed[0].index)}
-                cy={top + h * (1 - s.observed[0].value / s.cap)}
-                fill={s.color}
-              />
             )}
             {len === 1 && s.current[0] != null && (
               <circle

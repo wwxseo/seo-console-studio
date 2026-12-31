@@ -4,6 +4,7 @@ import { useText } from './i18n';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { aggregatePair, collectBing } from './bing-analysis';
 import { Flow } from './search-panels';
+import { PlatformTiles } from './platform-tiles';
 import { BingCrawl } from './bing-crawl';
 import {
   Globe,
@@ -148,7 +149,8 @@ export function Bing() {
       )
     : {};
   const priorDates = new Map<string, Obj>((prev.data?.daily || []).map((r: Obj) => [r.date, r]));
-  const rows = (d?.daily || []).map((r: Obj) => {
+  const calendar = reportDays(d);
+  const rows = calendar.map((r: Obj) => {
     const priorDate = prev.data?.period?.start
       ? day(countDays(d!.period.start, r.date) - 1, prev.data.period.start)
       : '';
@@ -175,12 +177,13 @@ export function Bing() {
                 <Select value={source || d?.bing_site} options={d.bing_sites} onChange={choose} />
               </div>
             )}
-            <div className="stack">
-              <KPIs data={summary} active={m.active} toggle={m.toggle} compare={compare} />
+            <div className="stack platform-search">
+              <KPIs trendRows={rows} data={summary} active={m.active} toggle={m.toggle} compare={compare} />
               <section className="panel gsc-plot">
                 <h3>{tx('必应搜索表现')}</h3>
                 <Chart
                   rows={rows}
+                  dither
                   markers
                   keys={m.active}
                   compare={compare}
@@ -325,6 +328,14 @@ const diagnostics: Obj = {
   NO_SITEMAP: '缺少 Sitemap',
 };
 
+// Plot against the requested days even when the provider returns a sparse history.
+function reportDays(report?: Obj | null): Obj[] {
+  const rows = report?.daily || [];
+  const period = report?.period;
+  if (!rows.length || !period?.start || !period.end || countDays(period.start, period.end) > 490) return rows;
+  return byDay(rows, period.start, period.end);
+}
+
 const yandexSeries: Record<string, [string, string]> = {
   IN_SEARCH: ['在搜页数', '#2563eb'],
   LINKS_TOTAL_COUNT: ['外链总数', '#2563eb'],
@@ -363,7 +374,7 @@ function YandexPlot({ rows, keys, links = false }: { rows: Obj[]; keys: string[]
           height={224}
           shared
           compare={false}
-          shade={false}
+          dither
         />
       ) : (
         <div className="busy" style={{ height: 224 }}>
@@ -415,7 +426,7 @@ function YandexPerformance({ site }: { site: Obj }) {
   const complete = a && b && a.observed === a.days && b.observed === b.days;
   const period = (d: Obj) => d.start + ' – ' + d.end + ' (' + d.observed + '/' + d.days + ')';
   return (
-    <div className="stack">
+    <div className="stack platform-search">
       <div className="between wrap gap8">
         <h3>{tx('Yandex 搜索表现')}</h3>
         <Export small rows={rows} name="Yandex-search" />
@@ -424,6 +435,7 @@ function YandexPerformance({ site }: { site: Obj }) {
         {a?.observed ? (
           <>
             <KPIs
+              trendRows={rows}
               data={pair(a.summary, b?.summary)}
               active={m.active}
               toggle={m.toggle}
@@ -435,7 +447,7 @@ function YandexPerformance({ site }: { site: Obj }) {
                 {(a.observed < a.days || (b && b.observed < b.days)) &&
                   ' · ' + tx('只统计已返回日期，缺失日不计为零，暂停计算涨跌幅。')}
               </div>
-              <Chart rows={rows} keys={m.active} compare={!!b?.observed} shade={false} />
+              <Chart rows={rows} keys={m.active} compare={!!b?.observed} dither />
             </section>
           </>
         ) : (
@@ -678,7 +690,7 @@ function DetailHistory({
                       rows={series}
                       keys={[metric]}
                       compare={bing ? d.complete : !!d.prior}
-                      shade={false}
+                      dither
                     />
                   )}
                 </Wait>
@@ -828,7 +840,7 @@ export function Yandex() {
       : view === 'events'
         ? ['APPEARED_IN_SEARCH', 'REMOVED_FROM_SEARCH']
         : ['HTTP_2XX', 'HTTP_3XX', 'HTTP_4XX', 'HTTP_5XX', 'OTHER'];
-  const data: Obj[] = s?.daily || [];
+  const data = reportDays(s);
   const problems = d?.problem_counts || {},
     status = s?.events_totals || {};
   return (
@@ -859,40 +871,19 @@ export function Yandex() {
                   ]}
                 />
               </div>
-              <div className="panel yandex-totals">
-                <div>
-                  <small>{tx('在搜页面数')}</small>
-                  <span>
-                    {num(s?.in_search_total?.value ?? s?.summary?.searchable_pages_count)}{' '}
-                    <small>
-                      <Arrow n={s?.in_search_total?.change_pct} percent />
-                    </small>
-                  </span>
-                </div>
-                <div>
-                  <small>{tx('当前被排除页面')}</small>
-                  <span>{num(s?.summary?.excluded_pages_count)}</span>
-                </div>
-                <div>
-                  <small>{tx('所选区间新增 / 移除')}</small>
-                  <span>
-                    <b className="good">+{num(status.APPEARED_IN_SEARCH?.value)}</b> <small>/</small>{' '}
-                    <b className="bad">-{num(status.REMOVED_FROM_SEARCH?.value)}</b>
-                  </span>
-                </div>
-                <div>
-                  <small>{tx('诊断异常项')}</small>
-                  <span>
-                    {num(problems.total_present)}{' '}
-                    <small>
-                      {Object.keys(severity)
-                        .filter((k) => problems[k])
-                        .map((k) => tx(severity[k]) + ' ' + problems[k])
-                        .join(' · ')}
-                    </small>
-                  </span>
-                </div>
-              </div>
+              <PlatformTiles rows={data} items={[
+                { title: tx('在搜页面数'), metric: 'IN_SEARCH', color: yandexSeries.IN_SEARCH[1],
+                  value: num(s?.in_search_total?.value ?? s?.summary?.searchable_pages_count),
+                  hint: <Arrow n={s?.in_search_total?.change_pct} percent /> },
+                { title: tx('当前被排除页面'), value: num(s?.summary?.excluded_pages_count) },
+                ...['APPEARED_IN_SEARCH', 'REMOVED_FROM_SEARCH'].map(key => ({
+                  title: tx(yandexSeries[key][0]), value: num(status[key]?.value),
+                  metric: key, color: yandexSeries[key][1],
+                })),
+                { title: tx('诊断异常项'), value: num(problems.total_present),
+                  hint: Object.keys(severity).filter(k => problems[k])
+                    .map(k => tx(severity[k]) + ' ' + problems[k]).join(' · ') },
+              ]} />
               <YandexPlot key={view} rows={data} keys={keys} />
             </section>
           </Wait>
@@ -1069,6 +1060,7 @@ function Links({ args }: { args: Obj }) {
     grantId() ? args : { ...args, kind: 'links' },
   );
   const d = res.data,
+    linkDays = reportDays(d),
     all: Obj[] = d?.links || [],
     hosts = bySourceHost(all),
     query = search.trim().toLowerCase();
@@ -1106,22 +1098,12 @@ function Links({ args }: { args: Obj }) {
     <Wait state={res} table>
       <section className="panel p20 stack ya-link-panel">
         <h3>{tx('Yandex 知道的指向这个站的外链')}</h3>
-        <div className="panel yandex-totals">
-          <div>
-            <small>{tx('外链总数')}</small>
-            <span>
-              {num(d?.total_links)}{' '}
-              <small>
-                <Arrow n={d?.history_total?.change_pct} percent />
-              </small>
-            </span>
-          </div>
-          <div>
-            <small>{tx('来源站点')}</small>
-            <span>{num(hosts.length)}</span>
-          </div>
-        </div>
-        <YandexPlot rows={d?.daily || []} keys={['LINKS_TOTAL_COUNT']} links />
+        <PlatformTiles rows={linkDays} items={[
+          { title: tx('外链总数'), value: num(d?.total_links), metric: 'LINKS_TOTAL_COUNT',
+            color: yandexSeries.LINKS_TOTAL_COUNT[1], hint: <Arrow n={d?.history_total?.change_pct} percent /> },
+          { title: tx('来源站点'), value: num(hosts.length) },
+        ]} />
+        <YandexPlot rows={linkDays} keys={['LINKS_TOTAL_COUNT']} links />
       </section>
       <section className="panel p20 ya-link-details">
         <div className="row gap8 wrap ya-link-tools">

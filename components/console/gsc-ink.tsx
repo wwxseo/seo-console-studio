@@ -5,30 +5,7 @@ import { num, pct, type Obj } from './data';
 import { useText } from './i18n';
 import { tileTrend, plotWidth, plotHeight } from './gsc-trend';
 
-// Three interleaved layers of square ink grains. The stamp repeats without a canvas or render loop.
-function stamp() {
-  const paths = ['', '', ''];
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
-      const noise = Math.sin(x * 33.1 + y * 72.7) * 1553;
-      const tone = (noise - Math.floor(noise)) + 0.14 * Math.sin(Math.PI * (x + y) / 4)
-        + 0.12 * Math.cos(y * Math.PI / 4) + 0.16 * ((x + y) % 2);
-      const layer = tone < 0.31 ? 0 : tone > 0.86 ? 1 : tone > 0.68 ? 2 : -1;
-      if (layer !== -1) paths[layer] += 'M' + x * 2 + ' ' + y * 2 + 'h1.45v1.45h-1.45z';
-    }
-  }
-  return paths;
-}
-const grains = stamp();
-export const InkStamp = React.memo(function InkStamp({ id, ink }: { id: string; ink: string }) {
-  return (
-    <pattern id={id} width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d={grains[0]} fill="var(--bg)" opacity=".9" />
-      <path d={grains[1]} fill={ink} />
-      <path d={grains[2]} fill={ink} opacity=".55" />
-    </pattern>
-  );
-});
+export { InkStamp } from './ink-stamp';
 
 export function useTileCursor(rows?: Obj[]) {
   const [cursor, set] = useState({ rows, index: -1 });
@@ -36,7 +13,7 @@ export function useTileCursor(rows?: Obj[]) {
   const clear = () => set({ rows, index: -1 });
   const events = rows?.length ? {
     onBlur: clear, onPointerLeave: clear,
-    onKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
+    onKeyDown(e: React.KeyboardEvent<HTMLElement>) {
       if (e.key === 'Escape') return clear();
       if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
       e.preventDefault();
@@ -137,7 +114,8 @@ const InkCanvas = React.memo(function InkCanvas({ fill, metric }: { fill: string
   return <canvas aria-hidden="true" ref={canvas} />;
 });
 
-export function InkTrend({ rows, metric, ink, cursor }: {
+export function InkTrend({ rows, metric, ink, cursor, unit }: {
+  unit?: string;
   rows: Obj[]; metric: string; ink: string; cursor: ReturnType<typeof useTileCursor>;
 }) {
   const id = 'ink' + useId().replace(/[^a-z0-9]/gi, '');
@@ -145,7 +123,7 @@ export function InkTrend({ rows, metric, ink, cursor }: {
   const plot = useMemo(() => tileTrend(rows, metric), [rows, metric]);
   const index = cursor.index, row = rows[index], v = plot.values[index];
   const dx = plot.x(index);
-  const label = v == null ? tx('未返回数据') : metric === 'ctr' ? pct(v, 2) : num(v);
+  const label = v == null ? tx('未返回数据') : metric === 'ctr' ? pct(v, 2) : num(v) + (unit || '');
   const point = row && (row.hourLabel || row.date?.slice(5).replace('-', '/') || '');
   return (
     <span className="ink-trend" onPointerLeave={cursor.clear}

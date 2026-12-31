@@ -1,4 +1,6 @@
 'use client';
+import { PlatformTiles } from './platform-tiles';
+import { cloudCalendar } from './platform-trend';
 import { Overview, Jobs, Storage, Versions } from './cloud-visual';
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, Download, RotateCw } from 'lucide-react';
@@ -58,16 +60,10 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
     source: t('源数据变动或为空', 'Source changed or empty'),
     quota: t('额度限制', 'Rate limited'),
   };
-  const cards = (a: any[][]) => (
-    <div className="cf280-grid">
-      {a.map(([title, value, hint]) => (
-        <div className="panel" key={title}>
-          <div className="muted">{title}</div>
-          <strong>{value}</strong>
-          <small>{hint}</small>
-        </div>
-      ))}
-    </div>
+  const days = React.useMemo(() => d ? cloudCalendar(d) : [], [d]);
+  const cards = (items: [string, string | number, string, string?, string?, string?][]) => (
+    <PlatformTiles rows={days} items={items.map(([title, value, hint, metric, caption, unit]) =>
+      ({ title, value: String(value), hint, metric, caption, unit }))} />
   );
   const runs = (d?.operations || []).filter((x: Obj) =>
     ['db', 'backup'].includes(tab)
@@ -128,17 +124,19 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
               [
                 'Worker',
                 !d.heartbeat ? t('未连接', 'Offline') : live ? t('正常', 'Online') : t('心跳超时', 'Overdue'),
-                date(d.heartbeat),
+                date(d.heartbeat), 'runs', t('每日任务次数', 'Daily runs'),
               ],
               [
                 t('今日采集', 'Today'),
                 c.complete + ' / ' + c.total,
                 t('失败 ', 'Failed ') + c.failed + t(' · 警告 ', ' · Warnings ') + c.warnings,
+                'complete', t('每日完成项', 'Items completed per day'),
               ],
               [
                 'D1',
                 db?.bytes ? (db.bytes / 1048576).toFixed(2) + ' MiB' : '—',
                 b ? date(b.at) : t('暂无已校验备份', 'No verified backup'),
+                'mib', t('容量', 'Storage') + ' · MiB', ' MiB',
               ],
               [
                 t('故障提醒', 'Failure alerts'),
@@ -146,6 +144,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
                 d.alert
                   ? date(d.alert.at) + ' · ' + d.alert.status
                   : t('仅在任务失败时通知管理员', 'Failures only · admin inbox'),
+                'failures', t('每日失败任务', 'Failed runs per day'),
               ],
             ])}
           {tab === 'home' && <Overview d={d} t={t} live={!!live} select={select} />}
@@ -177,9 +176,9 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
                 </Btn>
               </div>
               {cards([
-                [t('已完成', 'Completed'), c.complete + ' / ' + c.total, date(c.updated)],
-                [t('失败', 'Failed'), c.failed, t('可重试 ', 'Retryable ') + c.retryable],
-                [t('警告', 'Warnings'), c.warnings, t('数据截止 ', 'Through ') + c.through],
+                [t('已完成', 'Completed'), c.complete + ' / ' + c.total, date(c.updated), 'complete'],
+                [t('失败', 'Failed'), c.failed, t('可重试 ', 'Retryable ') + c.retryable, 'failed'],
+                [t('警告', 'Warnings'), c.warnings, t('数据截止 ', 'Through ') + c.through, 'warnings'],
                 [t('记录数', 'Rows'), fmt(c.rows), c.day],
               ])}
               {c.issues?.map((x: Obj, i: number) => (
@@ -230,7 +229,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
                 [
                   t('数据库大小', 'Database size'),
                   db?.bytes ? (db.bytes / 1048576).toFixed(2) + ' MiB' : '—',
-                  date(d.heartbeat),
+                  date(d.heartbeat), 'mib', undefined, ' MiB',
                 ],
                 [
                   t('备份校验', 'Verification'),
@@ -241,6 +240,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
                   t('校验分块', 'Verified blocks'),
                   fmt(b?.checked),
                   t('变更分块 ', 'Changed ') + fmt(b?.changed),
+                  'changes', t('每日变更分块', 'Changed blocks per day'),
                 ],
                 [
                   t('最近备份读 / 写', 'Backup reads / writes'),

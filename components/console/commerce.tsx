@@ -1,9 +1,11 @@
 'use client';
 import React, { useState } from 'react';
 import { RefreshCw, Settings } from 'lucide-react';
-import { useRead, useWork, num, fixed, pct, path, domain, day, type Obj } from './data';
+import { useRead, useWork, num, fixed, pct, path, domain, type Obj } from './data';
 import { Btn, Wait, Seg, Select, Table, Export, IconBtn, Input, TotalStrip, Notice, Problem } from './ui';
 import { useText } from './i18n';
+import { PlatformTiles } from './platform-tiles';
+import { crawlerCalendar, crawlerSummary, statusKey } from './platform-trend';
 import { Chart } from './chart';
 
 function useData(provider: string, args: Obj) {
@@ -35,15 +37,13 @@ function Actions({ retry }: { retry: () => void }) {
     </div>
   );
 }
-const groups: Obj = { all: '全部', ok: '2xx', redirect: '3xx', missing: '4xx', error: '5xx' };
+const groups: Obj = { all: '全部', ok: '2xx', redirect: '3xx', clientError: '4xx', error: '5xx' };
 const channels: Obj = {
   ok: { title: '2xx', color: '#16a085' },
   redirect: { title: '3xx', color: '#4285f4' },
-  missing: { title: '4xx', color: '#f59e0b' },
+  clientError: { title: '4xx', color: '#f59e0b' },
   error: { title: '5xx', color: '#ef4759' },
 };
-const statusKey = (status: number) =>
-  status >= 500 ? 'error' : status >= 400 ? 'missing' : status >= 300 ? 'redirect' : 'ok';
 export function Crawler() {
   const tx = useText(),
     w = useWork();
@@ -57,26 +57,11 @@ export function Crawler() {
   const set = rows.filter(
     (x) => (!focus || x.date === focus) && (status === 'all' || statusKey(x.status) === status),
   );
-  const daily: Obj[] = state.data
-    ? Array.from({ length: +n }, (_, i) => {
-        const date = day(i - Number(n) + 1, state.data.end);
-        const subset = rows.filter((x) => x.date === date);
-        return {
-          date,
-          ...Object.fromEntries(
-            Object.keys(channels).map((k) => [
-              k,
-              state.data.missing.includes(date)
-                ? null
-                : count(
-                    subset.filter((x) => statusKey(x.status) === k),
-                    'visits',
-                  ),
-            ]),
-          ),
-        };
-      })
+  const daily = state.data
+    ? crawlerCalendar(rows, state.data.end, +n, state.data.missing, status)
     : [];
+  const cardDays = focus ? daily.filter(r => r.date === focus) : daily;
+  const total = cardDays.some(r => !r.missing) ? crawlerSummary(set) : null;
   return (
     <div className="stack">
       <div className="toolsbar wrap">
@@ -132,32 +117,15 @@ export function Crawler() {
               <h3>{tx('每日访问次数')}</h3>
               <Seg small options={Object.entries(groups)} value={status} onChange={pick} />
             </div>
-            <TotalStrip
-              items={[
-                [tx('访问次数'), num(count(set, 'visits'))],
-                [tx('网址数'), num(new Set(set.map((r) => r.path)).size)],
-                [
-                  '4xx',
-                  num(
-                    count(
-                      set.filter((x) => statusKey(x.status) === 'missing'),
-                      'visits',
-                    ),
-                  ),
-                ],
-                [
-                  '5xx',
-                  num(
-                    count(
-                      set.filter((x) => statusKey(x.status) === 'error'),
-                      'visits',
-                    ),
-                  ),
-                ],
-              ]}
-            />
+            <PlatformTiles rows={cardDays} items={[
+              { title: tx('访问次数'), value: num(total?.visits), metric: 'visits' },
+              { title: tx('网址数'), value: num(total?.urls), metric: 'urls' },
+              { title: '4xx', value: num(total?.clientError), metric: 'filtered4xx', color: channels.clientError.color },
+              { title: '5xx', value: num(total?.error), metric: 'filtered5xx', color: channels.error.color },
+            ]} />
             <Chart
               rows={daily}
+              dither
               height={230}
               keys={status === 'all' ? Object.keys(channels) : [status]}
               custom={channels as any}

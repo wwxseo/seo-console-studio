@@ -1,4 +1,7 @@
 {
+  "2027年1月1日 · v2.29.0": "Jan 1, 2027 · v2.29.0",
+  "Bing、Yandex 和 Cloudflare 的数据卡片与图表统一使用点阵。悬停小图或用方向键查看同一天的数据。": "Bing, Yandex and Cloudflare now use dithered cards and charts. Hover or use the arrow keys to compare values for the same day.",
+  "Cloudflare 爬虫分析区分 4xx 访问、零次访问和缺失日期。只有当前状态的卡片保留点阵底纹，不生成趋势。": "Cloudflare distinguishes 4xx responses from zero visits and missing dates. Status-only cards use a flat texture without a trend line.",
   "2027年1月1日 · v2.28.0": "Jan 1, 2027 · v2.28.0",
   "Google Analytics 新增四张动态点阵卡片。悬停可同步读数，点击可切换主图。概览和每日归档使用点阵面积图。": "Google Analytics adds four animated dither cards. Hover for synchronized readings or click to change the chart. Overview and daily archives use textured area charts.",
   "GSC 与 Google Analytics 直接显示点阵图表，移除原版切换。": "GSC and Google Analytics always use dither charts. The Classic switch has been removed.",
