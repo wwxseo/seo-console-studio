@@ -1,4 +1,5 @@
 import type { EdgeLocation } from './visit-location';
+import {historyTools,visitorHistory} from './visitor-history';
 import { collectVisit, visitorControl } from './visitors';
 import { gaTool, gaRead, gaControl } from './ga';
 import { noteTools, noteChange } from './workspace';
@@ -97,13 +98,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.6.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.7.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.6.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.7.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -129,12 +130,21 @@ async function mcp(req: Request, env: Cloudflare.Env) {
         })),
         ...noteTools,
         gaTool,
+        ...historyTools,
       ],
     });
   if (method !== 'tools/call') return err(-32601, 'Unknown method');
   const name = params?.name;
   const who = usesLocalKey(req) ? await serviceIdentity(req, env, 'mcp', name) : { ...owner(req, env), env };
   env = await scopedSources(who.env, who.id);
+  if (historyTools.some(t=>t.name===name)) {
+    try {
+      const data=await visitorHistory(env,who.id,name,params.arguments);
+      return ok({content:[{type:'text',text:JSON.stringify(data)}]});
+    } catch(e) {
+      return ok({isError:true,content:[{type:'text',text:e instanceof Issue?e.message:'访客历史读取失败，请缩短查询区间重试。'}]});
+    }
+  }
   if (name === gaTool.name) {
     try {
       const data = await gaRead(env, who.id, params.arguments || {}, true);
@@ -288,6 +298,8 @@ export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeL
     }
     if (url.pathname === '/api/warehouse') return json(await dataCenter(env, user.id, b));
     if (url.pathname === '/api/connect') return json(await connections(env, user.id, b));
+    if (url.pathname === '/api/visitors' && b.action==='history')
+      return json(await visitorHistory(env,user.id,b.report,b.filters));
     if (url.pathname === '/api/visitors') return json(await visitorControl(env, user.id, b));
     if (url.pathname === '/api/ga4') return json(await gaControl(env, user.id, b));
     if (url.pathname === '/api/mail') return json(await mailControl(env, user, b));

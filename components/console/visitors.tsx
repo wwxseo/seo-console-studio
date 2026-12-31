@@ -3,6 +3,7 @@ import { aiSources } from '../../lib/seo/traffic';
 import { Journey, JourneyButton, evidence } from './journey';
 import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
+import { VisitorHistory } from './visitor-history';
 import { Insights } from './visit-insights';
 import { analyze,suspect,confidence } from './visit-analysis';
 import { useMemo, useEffect, useState, Fragment } from 'react';
@@ -229,6 +230,7 @@ function Report({ site }: { site: string }) {
               ['AI 来源', rows.filter((r) => r.ai).length],
             ]}
           />
+          <VisitorHistory site={site} day={data.day} key={data.day}/>
           <Insights stats={stats} total={base.length} day={data.day} active={focus.key} pick={choose}/>
           <div className="panel ga-details">
             {focus.key && <div className="vi-active">分析筛选 · {focus.label}（{filtered.length} 条） <button type="button" onClick={()=>choose('','')}>清除分析筛选</button></div>}

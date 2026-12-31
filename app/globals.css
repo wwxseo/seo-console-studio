@@ -13191,3 +13191,18 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
  .vh-bars button:is(:hover,:focus-visible) :is(strong,i){transform:translateY(-4px)}
  .vh-bars button:hover i{box-shadow:0 4px 8px #254b9326}
 }
+.vhistory form{padding:12px 0;gap:8px}
+.vhistory form .textctl{max-width:175px;min-width:0}
+.vhistory form button[type=submit]{background:#275dc8;color:white}
+.vhistory .vh-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:12px;border-block:1px solid var(--line,#ddd);padding:14px 0;font-size:13px}
+.vhistory .vh-totals b{display:block;font-size:21px}
+.vhistory .vh-grid{overflow:auto;max-height:480px}
+.vhistory .vh-grid table{width:100%;min-width:740px;border-collapse:collapse;font-size:13px;text-align:left}
+.vhistory .vh-grid :is(td,th){padding:10px;border-bottom:1px solid var(--line,#ddd);white-space:nowrap}
+.vhistory .vh-grid td:is(:first-child,:last-child),.vhistory .vh-grid td button{white-space:normal;overflow-wrap:anywhere;min-width:110px;max-width:420px}
+.vhistory .vh-grid td button{color:#3975ea;padding:0;text-align:left}
+.vhistory .hist-chart{display:flex;align-items:end;height:112px;gap:2px;margin:0 32px 14px 0}
+.hist-chart>div{flex:1;min-width:0}
+.hist-chart i{display:block;max-width:44px;background:#84a6ed;border-radius:3px 3px 0 0}
+.hist-chart div:hover i{background:#295ed1}
+.hist-chart small{display:block;white-space:nowrap;color:var(--muted);height:20px;margin-top:6px;font-size:11px}

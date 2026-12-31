@@ -394,6 +394,10 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
+### 历史分析中心（v2.7.0）
+
+实时访客明细新增历史分析中心。支持近 7、28、90 天、自定义日期、等长对比、国家与城市、落地页、页面流向、联系事件和访客质量。现有 MCP 新增 10 个只读工具，按账号与站点查询，不返回访客 IP，保留原始记录。展开面板后按需加载。详见 [访客工具](docs/API.md#访客历史)。
+
 ### 活跃时段（v2.6.0）
 
 在实时访客明细展开「访客分析 → 活跃时段」，按所选日北京时间进站小时查看会话、意向和联系。绿色段为点击过 WhatsApp 的会话数，顶部为点击次数。历史仅记录点击标记的页面按至少一次显示。点击不代表询盘。先升级工作台，再更新访客片段，采集核心需提供页内累计动作。

@@ -1628,3 +1628,43 @@ test('Beijing entry hours deduplicate cumulative clicks and identify legacy lowe
  assert.equal(analyze([old]).hours[0].clicks,1)
  assert.equal(analyze([mergeVisit(null,{...payload,events:['提交表单']},at)]).hours[0].clicks,0)
 })
+
+test('Visitor MCP authenticated reports, pagination, period comparison and privacy',async()=>{
+ const env=environment(),{put,dateAt}=require('../lib/seo/store.ts'),{encrypt}=require('../lib/seo/accounts.ts')
+ const day=dateAt(-1),at=Date.parse(day+'T11:00:00Z')
+ const seed=async(user,when,i)=>{
+  const sid='test-secret-'+String(i).padStart(4,'0'),key='@visits:'+encodeURIComponent(site_url)+':'+when+':'+sid
+  const visit={sid,ip:'192.0.2.11',source:'Google 搜索',device:'手机',country:'CN',pages:[{at,path:'/',events:[],seconds:2},{at:at+4000,path:'/products/sample',events:['WhatsApp'],waClicks:2,seconds:5}]}
+  await put(env,user,key,await encrypt(env,user,key,visit),0)
+ }
+ for(let i=0;i<101;i++)await seed('u1',day,i)
+ await seed('u2',day,1);await seed('u1',dateAt(-2),1)
+ const before=env.sql.prepare('select count(*) as n from preferences').get().n
+ const list=(await (await call(env,'/mcp',{method:'tools/list',id:1,jsonrpc:'2.0'})).json()).result.tools.filter(t=>/visitor|landing_page_performance/.test(t.name))
+ assert.equal(list.length,10)
+ const args={site_url,end_date:day,days:1}
+ const run=(name,filters=args)=>({method:'tools/call',id:2,jsonrpc:'2.0',params:{name,arguments:filters}})
+ assert.equal((await call(env,'/mcp',run(list[0].name),{},{})).status,401)
+ for(const t of list){
+  assert.ok(t.annotations.readOnlyHint)
+  const reply=await (await call(env,'/mcp',run(t.name))).json()
+  assert.ok(!reply.result.isError,t.name)
+  const text=reply.result.content[0].text,data=JSON.parse(text)
+  assert.doesNotMatch(text,/192\.0\.2|test-secret|install|"ip"/)
+  assert.equal(data.total.sessions,101);assert.equal(data.total.wa_clicks,202)
+  if(t.name==='get_visitor_sessions')assert.equal(data.next_offset,20)
+  if(t.name==='get_visitor_hours')assert.equal(data.rows[19].sessions,101)
+  if(t.name==='compare_visitor_periods')assert.equal(data.change.sessions,100)
+ }
+ for(const extra of [{days:91},{start_date:day},{action:'disable'},{offset:-1},{country:4}]){
+  const v=await (await call(env,'/mcp',run(list[0].name,{...args,...extra}))).json()
+  assert.equal(v.result.isError,true)
+ }
+ const next=await (await call(env,'/mcp',run('compare_visitor_periods',{...args,compare_start:dateAt(-2),compare_end:dateAt(-2)}))).json()
+ assert.equal(JSON.parse(next.result.content[0].text).change.sessions,100)
+ const ui=await (await call(env,'/api/visitors',{action:'history',report:'get_visitor_summary',filters:{...args,country:'DE'}})).json()
+ assert.equal(ui.total.sessions,0)
+ const empty=await (await call(env,'/mcp',run('compare_visitor_periods',{...args,end_date:dateAt(-2)}))).json()
+ assert.equal(JSON.parse(empty.result.content[0].text).change,null)
+ assert.equal(env.sql.prepare('select count(*) as n from preferences').get().n,before)
+})
