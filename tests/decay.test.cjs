@@ -100,3 +100,102 @@ test('report uses the same snapshot and locale rules as heatmap, retains signed 
   assert.equal((await decayReport(q, end, { min_clicks_lost: 80 }, urls)).total_decay_count, 0);
   assert.equal((await decayReport(q, end, {}, new Set())).sitemap_filter_status, 'not_configured');
 });
+
+const { loadRecentPeriods, recentMetrics } = require('../lib/seo/decay-model.ts');
+const dayAt = (base, n) => new Date(Date.parse(base) + n * 86400000).toISOString().slice(0, 10);
+const daysUntil = (end) => Array.from({ length: 56 }, (_, i) => ({ date: dayAt(end, -i) }));
+test('uses the last finalized day, two disjoint four-week periods and no gap filling', async () => {
+  const end = '2026-01-09',
+    cutoff = dayAt(end, 2);
+  const days = daysUntil(end);
+  const calls = [];
+  const pair = await loadRecentPeriods(cutoff, async (dimension, span) => {
+    if (dimension === 'date') return { rows: [...days, { date: dayAt(end, 3) }] };
+    calls.push(span);
+    return { rows: [] };
+  });
+  assert.deepEqual(calls, [
+    { start_date: '2025-11-15', end_date: '2025-12-12' },
+    { start_date: '2025-12-13', end_date: '2026-01-09' },
+  ]);
+  assert.deepEqual(pair.ranges, calls);
+  for (const dates of [[], days.filter((_, i) => i !== 14), daysUntil(dayAt(cutoff, -8))]) {
+    assert.equal(
+      await loadRecentPeriods(cutoff, async (dimension) => {
+        assert.equal(dimension, 'date');
+        return { rows: dates };
+      }),
+      null,
+    );
+  }
+});
+test('a small gain is flagged only after a monthly decline, zero needs observed impressions', async () => {
+  const end = '2026-04-01';
+  const pair = await loadRecentPeriods(end, async (d, r) => {
+    if (d === 'date') return { rows: daysUntil(end) };
+    const clicks = r.end_date === end ? [1, 12, 4, 1, 9, 7] : [0, 11, 4, 8, 0];
+    return {
+      rows: clicks.map((n, i) => ({ page: String(i), ...p(n, i === 4 && n === 0 ? 0 : 100) })),
+      has_more: true,
+    };
+  });
+  assert.ok(pair.partial);
+  const recent = (i) => recentMetrics(9, String(i), pair);
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((i) => recent(i).recent_status),
+    ['recently_recovering', 'recently_recovering', 'flat', 'down', 'unknown', 'unknown'],
+  );
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((i) => recent(i).priority),
+    [0, 0, 9, 9, 9, 9],
+  );
+  assert.equal(recent(0).change_28d_pct, null);
+  assert.equal(recent(1).delta_28d_clicks, 1);
+  assert.equal(recent(5).delta_28d_clicks, null);
+  assert.equal(recentMetrics(0, '1', pair).recent_status, 'up');
+  assert.equal(recentMetrics(9, '1', null).priority, 9);
+});
+test('per-site report retains historical totals and ranks review before recent recoveries', async () => {
+  const end = '2026-04-07',
+    months = monthIntervals(end, 3);
+  const pages = ['recover', 'fall', 'missing', 'en/filtered', 'outside'].map(
+    (x) => 'https://example.org/' + x,
+  );
+  const urls = new Set(pages.slice(0, 4));
+  const q = {
+    info: { truncated: false },
+    read: async (_, r) =>
+      pages.map((page, i) => ({ page, ...p(r.start === months[0].start ? 100 : 40 + i) })),
+    query: async ([d], r) =>
+      d === 'date'
+        ? { rows: daysUntil(end) }
+        : { rows: pages.slice(0, 2).map((page, i) => ({ page, ...p(r.end === end ? [25, 2][i] : 8) })) },
+  };
+  const run = (opts) => decayReport(q, end, { exclude_locale_prefix: true, ...opts }, urls, true);
+  const report = await run({});
+  assert.deepEqual(
+    [report.total_decay_count, report.review_count, report.recent_recovering_count],
+    [3, 2, 1],
+  );
+  assert.deepEqual([report.total_clicks_lost, report.review_clicks_lost], [177, 117]);
+  assert.deepEqual(
+    report.declining_pages.map((r) => r.recent_status),
+    ['down', 'unknown', 'recently_recovering'],
+  );
+  const last = report.declining_pages.at(-1);
+  assert.deepEqual(
+    [last.status, last.priority, last.historical_priority, last.delta_28d_clicks],
+    ['severe', 0, 90, 17],
+  );
+  const slice = await run({ limit: 1 });
+  assert.equal(slice.recent_recovering_count, 1);
+  assert.equal(slice.declining_pages[0].page, pages[1]);
+  q.query = async () => {
+    throw new Error('mock outage');
+  };
+  const fallback = await run({});
+  assert.equal(fallback.recent_data_status, 'unavailable');
+  assert.equal(fallback.review_count, 3);
+  assert.equal(fallback.recent_recovering_count, 0);
+  assert.equal(fallback.declining_pages[0].page, pages[0]);
+});

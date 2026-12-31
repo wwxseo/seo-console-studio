@@ -23,12 +23,14 @@ import {
   ctrOf,
   pctChange,
   queryLoss,
+  loadRecentPeriods,
+  recentMetrics,
+  type DecayPeriod as Period,
   type Point,
   type Trend,
   type Level,
 } from '../../lib/seo/decay-model';
 
-type Period = { start_date: string; end_date: string };
 const monthRange = (m: string): Period => {
   const next = new Date(m + '-01T00:00:00Z');
   next.setUTCMonth(next.getUTCMonth() + 1);
@@ -50,7 +52,7 @@ const levels: Record<Level, [string, string]> = {
   decline: ['明显下降', 'Declining'],
   mild: ['轻微下降', 'Mild'],
   sudden: ['突降预警', 'Sudden drop'],
-  recovering: ['回升中', 'Recovering'],
+  recovering: ['月度回升', 'Monthly rebound'],
   insufficient: ['数据不足', 'Insufficient data'],
   stable: ['未触发', 'Below threshold'],
 };
@@ -83,7 +85,8 @@ type Result = {
   yoy: number | null;
   now: Point | null;
   baseline: string;
-} & ReturnType<typeof assess>;
+} & ReturnType<typeof assess> &
+  ReturnType<typeof recentMetrics>;
 
 function Mini({ series, level }: { series: Trend; level: Level }) {
   const max = Math.max(1, ...series.map((p) => p?.clicks || 0));
@@ -158,7 +161,19 @@ function LostTerms({ page, ranges, t }: { page: string; ranges: Period[]; t: Tra
     </div>
   );
 }
-function Detail({ r, ranges, t }: { r: Result; ranges: Period[]; t: Translator }) {
+const isRecent = (r: Result) => r.recent_status === 'recently_recovering';
+const recentLabel = (t: Translator) => t('近期正在恢复', 'Recovering recently');
+function Detail({
+  r,
+  ranges,
+  comparison,
+  t,
+}: {
+  r: Result;
+  ranges: Period[];
+  comparison?: Period[];
+  t: Translator;
+}) {
   const w = useWork();
   const base = r.base,
     now = r.now;
@@ -169,6 +184,16 @@ function Detail({ r, ranges, t }: { r: Result; ranges: Period[]; t: Translator }
           {t('查看页面详情', 'Page details')} <ArrowUpRight size={14} />
         </button>
         <IndexLink url={r.page} />
+        {comparison && (
+          <p className={isRecent(r) ? 'dec-recent' : ''}>
+            {t('前 28 天', 'Previous 28 days')} · {spanLabel(comparison[0])}　{num(r.previous_28d_clicks)}
+            <br />
+            {t('近 28 天', 'Last 28 days')} · {spanLabel(comparison[1])}　{num(r.clicks_28d)}
+            {r.delta_28d_clicks != null
+              ? ' (' + (r.delta_28d_clicks > 0 ? '+' : '') + num(r.delta_28d_clicks) + ')'
+              : t(' · 缺少可比记录', ' · Missing data')}
+          </p>
+        )}
         {base && now ? (
           <>
             <p>
@@ -182,9 +207,19 @@ function Detail({ r, ranges, t }: { r: Result; ranges: Period[]; t: Translator }
               {t('平均排名', 'Position')}　{fixed(base.position)} → {fixed(now.position)}
             </p>
             <p className="fine">
-              {r.signal
-                ? t(...followUp[r.signal])
-                : t('近期已有反弹，建议观察下一周期。', 'Watch the rebound over the next period.')}
+              {isRecent(r)
+                ? r.delta_28d_clicks! <= 2
+                  ? t(
+                      '仅增加 1–2 次点击，增量较小，建议再观察一周期。',
+                      'Only 1–2 extra clicks. Check again next period.',
+                    )
+                  : t(
+                      '近期点击已增长，保留月度等级，暂不列入待排查。',
+                      'Clicks are up. Keep the monthly grade and monitor before editing.',
+                    )
+                : r.signal
+                  ? t(...followUp[r.signal])
+                  : t('近期已有反弹，建议观察下一周期。', 'Watch the rebound over the next period.')}
             </p>
           </>
         ) : (
@@ -249,42 +284,16 @@ export function DecayPanel({
   const recent = useAsync(
     JSON.stringify(['decay-28', activeAccount(), grantId(), args, cutoff]),
     async () => {
-      const days = await loadData('query_gsc', {
-        ...args,
-        dimensions: ['date'],
-        start_date: day(-69, cutoff),
-        end_date: cutoff,
-      });
-      const seen = new Set<string>(
-        (days.rows || []).map((r: Obj) => r.date).filter((s: string) => s && s <= cutoff),
+      const pair = await loadRecentPeriods(cutoff, (dimension, range) =>
+        loadData('query_gsc', { ...args, data_state: 'final', dimensions: [dimension], ...range }),
       );
-      const end = [...seen].sort().at(-1);
-      if (
-        !end ||
-        end < day(-7, cutoff) ||
-        !Array.from({ length: 56 }, (_, i) => seen.has(day(-i, end))).every(Boolean)
-      )
-        return { gap: true };
-      const ranges = [
-        { start_date: day(-55, end), end_date: day(-28, end) },
-        { start_date: day(-27, end), end_date: end },
-      ];
-      const parts = await Promise.all(
-        ranges.map((range) => loadData('query_gsc', { ...args, dimensions: ['page'], ...range })),
-      );
-      return { ranges, values: parts.map((x) => points(x)), partial: parts.some(partial) };
+      return pair ?? { gap: true };
     },
   );
   const ranges: Period[] = useMemo(
     () => (rolling ? recent.data?.ranges || [] : selected.map(monthRange)),
     [rolling, selected, recent.data],
   );
-  function recentChange(page: string) {
-    const a = recent.data?.values?.[0].get(page),
-      b = recent.data?.values?.[1].get(page);
-    if (!a || !b || !a.clicks) return null;
-    return pctChange(b.clicks, a.clicks);
-  }
   const alerts = useMemo(
     () =>
       recent.data?.values
@@ -323,6 +332,7 @@ export function DecayPanel({
         now,
         baseline,
         ...model,
+        ...recentMetrics(model.priority, row.page, rolling || !recent.data?.values ? null : recent.data),
         yoy: !rolling && now && prev ? pctChange(now.clicks, prev.clicks) : null,
       });
     }
@@ -334,7 +344,10 @@ export function DecayPanel({
     );
   }, [eligible, selected, minimum, rolling, missing, ranges, cutoff, recent.data, yearMap]);
   const action = results.filter((r) => r.priority > 0);
-  const rows = group === 'action' ? action : results.filter((r) => r.level === group);
+  const recovered = results.filter(isRecent);
+  const rows =
+    group === 'action' ? action : group === 'recent' ? recovered : results.filter((r) => r.level === group);
+  const recentPending = !rolling && !recent.data?.values;
   const groups: Level[] = rolling
     ? ['sudden', 'decline', 'mild', 'insufficient']
     : ['severe', 'continuous', 'decline', 'mild', 'recovering', 'insufficient'];
@@ -361,7 +374,14 @@ export function DecayPanel({
       ? {}
       : {
           yoy_pct: r.yoy == null ? null : +r.yoy.toFixed(1),
-          change_28d_pct: recentChange(r.page) == null ? null : Number(recentChange(r.page)?.toFixed(1)),
+          recent_status: isRecent(r) ? recentLabel(t) : r.recent_status,
+          previous_28d_clicks: r.previous_28d_clicks,
+          clicks_28d: r.clicks_28d,
+          delta_28d_clicks: r.delta_28d_clicks,
+          change_28d_pct: r.change_28d_pct == null ? null : +r.change_28d_pct.toFixed(1),
+          previous_start_28d: recent.data?.ranges?.[0].start_date ?? null,
+          previous_end_28d: recent.data?.ranges?.[0].end_date ?? null,
+          start_28d: recent.data?.ranges?.[1].start_date ?? null,
           end_28d: recent.data?.ranges?.[1].end_date ?? null,
         }),
   }));
@@ -375,7 +395,11 @@ export function DecayPanel({
           {t('待排查', 'Review')} <b>{num(action.length)}</b>　{t('较基准少', 'Below baseline by')}{' '}
           <b>{num(action.reduce((n, r) => n + (r.clicks_lost || 0), 0))}</b> {t('次点击', 'clicks')}
         </span>
-        <span>{t('按优化优先级排序', 'Ordered by priority')}</span>
+        <span>
+          {group === 'recent'
+            ? t('保留原月度等级，暂不列入待排查', 'Monthly grades retained. Excluded from review.')
+            : t('按优化优先级排序', 'Ordered by priority')}
+        </span>
         <label>
           {t('最少流失点击', 'Min. loss')}{' '}
           <select
@@ -392,13 +416,34 @@ export function DecayPanel({
         </label>
       </div>
       <div className="dec-groups">
-        {['action', ...groups].map((g) => (
+        {['action', ...(rolling ? [] : ['recent']), ...groups].map((g) => (
           <button type="button" key={g} className={g} aria-pressed={group === g} onClick={() => reset(g)}>
-            {g === 'action' ? t('待排查', 'Review') : t(...levels[g as Level])}
-            <b>{num(g === 'action' ? action.length : results.filter((r) => r.level === g).length)}</b>
+            {g === 'action'
+              ? t('待排查', 'Review')
+              : g === 'recent'
+                ? recentLabel(t)
+                : t(...levels[g as Level])}
+            <b>
+              {g === 'recent'
+                ? recentPending
+                  ? recent.loading
+                    ? '…'
+                    : '—'
+                  : num(recovered.length)
+                : num(g === 'action' ? action.length : results.filter((r) => r.level === g).length)}
+            </b>
           </button>
         ))}
       </div>
+      {!rolling && recent.data?.ranges && (
+        <p className="dec-note">
+          {t(
+            '近期恢复按点击增加判断，保留在原月度分组。',
+            'Pages gaining clicks remain in their monthly groups. ',
+          )}
+          {recent.data.ranges.map(spanLabel).join(' → ')}
+        </p>
+      )}
       {clipped && (
         <p className="dec-note">
           {t(
@@ -423,7 +468,13 @@ export function DecayPanel({
           )}
         </p>
       )}
-      {!rows.length ? (
+      {group === 'recent' && recentPending ? (
+        <div className="busy">
+          {recent.loading
+            ? t('正在比较近 28 天…', 'Comparing the latest 28 days…')
+            : t('近期记录不完整，暂不判断恢复。', 'Recovery cannot be assessed without recent data.')}
+        </div>
+      ) : !rows.length ? (
         <div className="busy">
           {group === 'action' && results.length > 0 && results.every((r) => r.level === 'insufficient')
             ? t('当前页面均缺少可比数据，请查看「数据不足」。', 'No comparable pages. See Insufficient data.')
@@ -463,6 +514,7 @@ export function DecayPanel({
                       </td>
                       <td>
                         <span className="dec-status">{t(...levels[r.level])}</span>
+                        {isRecent(r) && <span className="dec-recent">{recentLabel(t)}</span>}
                       </td>
                       <td title={r.series.map((p) => num(p?.clicks)).join(' → ')}>
                         <Mini series={r.series} level={r.level} />
@@ -477,16 +529,38 @@ export function DecayPanel({
                         <>
                           <td>{year.loading ? '…' : change(r.yoy)}</td>
                           <td title={recent.data?.ranges?.map(spanLabel).join(' → ')}>
-                            {recent.loading ? '…' : change(recentChange(r.page))}
+                            {recent.loading ? (
+                              '…'
+                            ) : r.delta_28d_clicks == null ? (
+                              '—'
+                            ) : (
+                              <span className={isRecent(r) ? 'dec-recent' : ''}>
+                                {num(r.previous_28d_clicks)} → {num(r.clicks_28d)}
+                                {r.change_28d_pct != null ? ' (' + change(r.change_28d_pct) + ')' : ''}
+                              </span>
+                            )}
                           </td>
                         </>
                       )}
-                      <td>{r.signal ? t(...signals[r.signal]) : '—'}</td>
+                      <td>
+                        {isRecent(r)
+                          ? r.delta_28d_clicks! <= 2
+                            ? t('增量较小，观察', 'Small gain, monitor')
+                            : t('继续观察', 'Monitor')
+                          : r.signal
+                            ? t(...signals[r.signal])
+                            : '—'}
+                      </td>
                     </tr>
                     {active && (
                       <tr>
                         <td colSpan={rolling ? 8 : 10}>
-                          <Detail r={r} ranges={ranges} t={t} />
+                          <Detail
+                            r={r}
+                            ranges={ranges}
+                            comparison={rolling ? undefined : recent.data?.ranges}
+                            t={t}
+                          />
                         </td>
                       </tr>
                     )}
@@ -579,6 +653,12 @@ export function DecayPanel({
           {t(
             '基准至少 5 次点击，缺记录不补零。达到最少流失量后，跌幅 ≥50% 为严重，连续两次下降且累计 ≥20% 为持续，其余 ≥20% 为明显，10% 至不足 20% 为轻微。前一次下跌 ≥20% 且达到最少流失量，随后增长 ≥10% 列为回升，单独观察。',
             'At least 5 baseline clicks are required. Missing records stay unknown. After the loss minimum, ≥50% is severe, two consecutive drops totaling ≥20% are sustained, other drops ≥20% are declining and 10–20% are mild. A qualifying drop ≥20% followed by a rebound ≥10% is tracked separately.',
+          )}
+        </p>
+        <p>
+          {t(
+            '近期正在恢复只看达到月度衰退门槛的页面。站点须有连续 56 天已结算记录，两期同一网址均有展示，近 28 天点击多于前 28 天即标记。前期为零时仅列次数。增加 1–2 次仍需观察。恢复页保留原月度等级，移出待排查，未必已回到历史水平。月度回升另按自然月判断。',
+            'Only monthly declines qualify. Require 56 consecutive finalized site days and impressions for the same URL in both windows. More clicks in the latest 28 days moves the page out of review but retains its monthly grade. Zero baselines show counts only. Gains of 1–2 clicks need more observation. Monthly rebounds are assessed separately.',
           )}
         </p>
         <p>

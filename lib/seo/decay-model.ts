@@ -34,6 +34,73 @@ export function meanPoint(a: Point, b: Point): Point {
 export const ctrOf = (p: Point) => (p.clicks * 100) / p.impressions;
 export const pctChange = (value: number, base: number) => (base > 0 ? ((value - base) * 100) / base : null);
 
+export type DecayPeriod = { start_date: string; end_date: string };
+export type RecentData = {
+  ranges: [DecayPeriod, DecayPeriod];
+  values: [Map<string, Point>, Map<string, Point>];
+  partial: boolean;
+};
+
+// Keep the browser and the single-site report on the same finalized pair of windows.
+export async function loadRecentPeriods(
+  cutoff: string,
+  read: (dimension: 'date' | 'page', period: DecayPeriod) => Promise<Record<string, any>>,
+): Promise<RecentData | null> {
+  const offset = (n: number, end = cutoff) =>
+    new Date(Date.parse(end + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const days = await read('date', { start_date: offset(-69), end_date: cutoff });
+  const dates = new Set<string>();
+  for (const { date } of days.rows || []) {
+    if (date && date <= cutoff) dates.add(date);
+  }
+  const end = [...dates].sort().at(-1);
+  if (!end || end < offset(-7)) return null;
+  for (let i = 0; i < 56; i++) if (!dates.has(offset(-i, end))) return null;
+  const ranges: RecentData['ranges'] = [
+    { start_date: offset(-55, end), end_date: offset(-28, end) },
+    { start_date: offset(-27, end), end_date: end },
+  ];
+  const parts = await Promise.all(ranges.map((range) => read('page', range)));
+  function pages(part: Record<string, any>) {
+    const map = new Map<string, Point>();
+    for (const row of part.rows || []) {
+      const point = validPoint(row);
+      if (row.page && point) map.set(row.page, point);
+    }
+    return map;
+  }
+  return {
+    ranges,
+    values: [pages(parts[0]), pages(parts[1])],
+    partial: parts.some((p) => !!(p.has_more || p.truncated)),
+  };
+}
+
+// The monthly grade stays intact. Only a page with a qualifying loss can move out of review.
+export function recentMetrics(priority: number, page: string, recent?: RecentData | null) {
+  const before = recent?.values[0].get(page)?.clicks ?? null;
+  const after = recent?.values[1].get(page)?.clicks ?? null;
+  const delta = before != null && after != null ? after - before : null;
+  const rising = priority > 0 && delta != null && delta > 0;
+  return {
+    previous_28d_clicks: before,
+    clicks_28d: after,
+    delta_28d_clicks: delta,
+    change_28d_pct: before != null && after != null ? pctChange(after, before) : null,
+    recent_status:
+      delta == null
+        ? 'unknown'
+        : rising
+          ? 'recently_recovering'
+          : delta > 0
+            ? 'up'
+            : delta < 0
+              ? 'down'
+              : 'flat',
+    priority: rising ? 0 : priority,
+  };
+}
+
 function signal(base: Point, last: Point): Signal {
   if (base.position && last.position && last.position - base.position >= 2) return 'ranking';
   if (last.impressions <= base.impressions * 0.8) return 'visibility';

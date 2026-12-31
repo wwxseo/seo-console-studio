@@ -54,7 +54,7 @@
   },
   {
     "name": "get_decay_map",
-    "description": "按完整自然月评估页面点击衰退，缺记录不补零。默认比较近三个月首末月。长窗口优先用末月前相邻稳定两月的最高均值。baseline_months 标识基准，first_month_clicks 为基准点击，clicks_lost 与 drop_pct 为正向流失数和百分比，delta_clicks 与 delta_pct 保留有符号差值。按流失量和严重程度加权排序。",
+    "description": "按完整自然月评估页面点击衰退，缺记录不补零。默认比较近三个月首末月。长窗口优先用末月前相邻稳定两月的最高均值。baseline_months 标识基准，first_month_clicks 为基准点击，clicks_lost 与 drop_pct 为正向流失数和百分比，delta_clicks 与 delta_pct 保留有符号差值。保留历史 status 和流失量。连续 56 天内，近 28 天比前 28 天点击增加的衰退页标记 recent_status=recently_recovering，排在待排查页面后。recent_recovering_count 和 review_count 按完整结果统计，缺记录不判恢复。",
     "inputSchema": {
       "type": "object",
       "properties": {

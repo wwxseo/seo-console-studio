@@ -1,4 +1,13 @@
-import { assess, ctrOf, observedSlope, validPoint, type Trend } from './decay-model';
+import {
+  assess,
+  ctrOf,
+  observedSlope,
+  validPoint,
+  loadRecentPeriods,
+  recentMetrics,
+  type RecentData,
+  type Trend,
+} from './decay-model';
 import { monthIdentity, monthMatches } from '../../components/console/monthly';
 import { type Item, dateAt, read } from './store';
 import { Issue } from './provider';
@@ -238,7 +247,13 @@ export function monthIntervals(end: string, n: number) {
     return { start, end: dateAt(-1, date.toISOString().slice(0, 10)) };
   });
 }
-export async function decayReport(q: Runner, end: string, args: Item, urls: Set<string>) {
+export async function decayReport(
+  q: Runner,
+  end: string,
+  args: Item,
+  urls: Set<string>,
+  includeRecent = false,
+) {
   const ranges = monthIntervals(end, args.months || 3);
   const months = ranges.map((r) => r.start.slice(0, 7));
   const allowed = args.sitemap_only === false || !urls.size ? null : new Set([...urls].map(monthIdentity));
@@ -252,6 +267,19 @@ export async function decayReport(q: Runner, end: string, args: Item, urls: Set<
       if (!r.page || !monthMatches(r.page, allowed, !!args.exclude_locale_prefix)) continue;
       if (!data.has(r.page)) data.set(r.page, Array(n).fill(null));
       data.get(r.page)![i] = validPoint(r);
+    }
+  }
+  // The portfolio rollup remains monthly. Do not multiply its provider requests per site.
+  let recent: RecentData | null = null;
+  let recentError = false;
+  if (includeRecent && data.size) {
+    try {
+      recent = await loadRecentPeriods(end, (dimension, range) =>
+        q.query([dimension], { start: range.start_date, end: range.end_date }, 25000),
+      );
+    } catch {
+      // Keep the monthly report usable when the additional read is unavailable.
+      recentError = true;
     }
   }
   let insufficient = 0,
@@ -282,7 +310,8 @@ export async function decayReport(q: Runner, end: string, args: Item, urls: Set<
           delta_pct: pctDelta(last.clicks, first.clicks),
           status: model.level,
           signal: model.signal,
-          priority: model.priority,
+          ...recentMetrics(model.priority, page, recent),
+          historical_priority: model.priority,
           consecutive: model.consecutive,
           monthly_series: months.map((month, i) => ({
             month,
@@ -319,6 +348,27 @@ export async function decayReport(q: Runner, end: string, args: Item, urls: Set<
     page_count: data.size,
     insufficient_count: insufficient,
     recovering_count: recovering,
+    ...(includeRecent
+      ? {
+          recent_periods: recent?.ranges ?? null,
+          recent_data_status: !data.size
+            ? 'empty'
+            : recentError
+              ? 'unavailable'
+              : !recent
+                ? 'gap'
+                : recent.partial
+                  ? 'partial'
+                  : 'complete',
+          recent_recovering_count: declining_pages.filter((r) => r.recent_status === 'recently_recovering')
+            .length,
+          review_count: declining_pages.filter((r) => r.priority > 0).length,
+          review_clicks_lost: declining_pages.reduce(
+            (sum, r) => (r.priority > 0 ? sum + r.clicks_lost : sum),
+            0,
+          ),
+        }
+      : {}),
     total_decay_count: declining_pages.length,
     total_clicks_lost: declining_pages.reduce((n, r) => n + r.clicks_lost, 0),
     top_page: mostLost?.page ?? null,
@@ -328,7 +378,10 @@ export async function decayReport(q: Runner, end: string, args: Item, urls: Set<
     sitemap_filter_status:
       args.sitemap_only === false ? 'not_requested' : allowed ? 'applied' : 'not_configured',
     declining_pages: declining_pages.slice(0, limit),
-    partial_failure: ['monthly_query_enrichment'],
+    partial_failure: [
+      'monthly_query_enrichment',
+      ...(includeRecent && data.size && (!recent || recent.partial) ? ['recent_28d'] : []),
+    ],
   };
 }
 export async function migrationReport(q: Runner, old: Runner, end: string, args: Item) {

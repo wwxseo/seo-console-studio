@@ -301,7 +301,7 @@ export async function resolveNative(
     case 'get_decay_map': {
       const history = args.sitemap_only === false ? null : await baseline(env, { kind: 'history', site });
       const paths = new Set<string>((history?.rows || []).map((r: string[]) => r[0]));
-      data = await decayReport(q, end, args, paths);
+      data = await decayReport(q, end, args, paths, true);
       break;
     }
     case 'get_migration_compare': {

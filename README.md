@@ -512,7 +512,14 @@ GSC 设备卡片用环形图展示各设备的点击占比，圆心显示总点�
 - 近 28 天与紧邻的前 28 天比较，站点需有最近连续 56 天的记录，跌幅达到 40% 且满足门槛触发预警。同比使用上一年同月。基准为两个月平均时，流失可能含半次点击，合计仅统计待排查页面相对各自基准的差值。
 - 展开页面按需查询可比较的流失词，最多显示 5 项。匿名、未返回或被截断的词不能用于推算全部流失。排名、展示和点击率只提供排查线索，需结合搜索需求、收录和站内竞争核实原因。
 
-`get_decay_map` 默认分析 3 个月，`baseline_months` 标识基准月份，`first_month_clicks` 表示基准月均点击。`clicks_lost` 和 `drop_pct` 为正向流失数和百分比，同时保留有符号的 `delta_clicks` 和 `delta_pct`。没有导入快照时返回 `not_configured` 并按全部页面分析。网页按需加载的查询词和近 28 天比较独立于月度接口。
+`get_decay_map` 默认分析 3 个月，`baseline_months` 标识基准月份，`first_month_clicks` 表示基准月均点击。`clicks_lost` 和 `drop_pct` 为正向流失数和百分比，同时保留有符号的 `delta_clicks` 和 `delta_pct`。没有导入快照时返回 `not_configured` 并按全部页面分析。流失查询词由网页按需加载。
+
+### 近期正在恢复（v2.20.0）
+
+- 在 3、6、12 个月视图中，先按月度规则和最少流失量找出衰退页，再比较同一网址最新 28 天与紧邻的前 28 天。站点须有连续 56 天已结算记录，两期页面均须有展示。点击增加即标记「近期正在恢复」，增加 1–2 次时提示继续观察。前期零点击只显示次数，不计算增长百分比。
+- 恢复页保留原月度等级和历史流失数据，从「待排查」和对应的流失合计中移出。月度分组与近期恢复筛选有重叠。点击持平或下降、缺少任一期记录时不移出。月度回升与近 28 天突降仍独立计算。
+- 单站 `get_decay_map` 的 `declining_pages` 保留历史 `status` 和 `historical_priority`。近期恢复时 `recent_status` 为 `recently_recovering`，`priority` 为 0。返回两期范围 `recent_periods`、数据状态 `recent_data_status` 和每页的 `previous_28d_clicks`、`clicks_28d`、`delta_28d_clicks`、`change_28d_pct`。近期数据不可用时保留月度结果。
+- `recent_recovering_count`、`review_count`、`review_clicks_lost` 按分页前结果统计。历史总数、历史流失量和多站点月报口径不变。
 
 ### D1 容量监测（v2.18.0）
 

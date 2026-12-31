@@ -13556,6 +13556,16 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
 .dec-panel .mild {
   --dec-color: color-mix(in srgb, var(--blue) 80%, var(--ink));
 }
+.dec-panel .dec-recent {
+  display: block;
+  color: color-mix(in srgb, var(--green) 70%, var(--ink));
+  font-weight: 500;
+}
+.dec-groups button.recent[aria-pressed='true'] {
+  color: color-mix(in srgb, var(--green) 66%, var(--ink));
+  background: color-mix(in srgb, var(--green) 9%, var(--paper));
+}
+.dec-panel .recent,
 .dec-panel .recovering {
   --dec-color: color-mix(in srgb, var(--green) 85%, var(--ink));
 }

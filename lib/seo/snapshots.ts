@@ -115,7 +115,7 @@ export async function snapshot(
       .all();
     const fingerprint = JSON.stringify([
       id,
-      ...(['get_decay_map', 'get_portfolio_decay_overview'].includes(name) ? ['decay-v2'] : []),
+      ...(name === 'get_decay_map' ? ['decay-v3'] : name === 'get_portfolio_decay_overview' ? ['decay-v2'] : []),
       name,
       Object.entries(full).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
       versions.results,
