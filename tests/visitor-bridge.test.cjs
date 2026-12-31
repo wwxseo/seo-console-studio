@@ -6,15 +6,15 @@ const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../examples/studio-visitors.liquid'), 'utf8')
   .split('<script>')[1].split('</script>')[0].replace('INSTALL_ID', 'example-install');
 
-function run(touch, {skip=false, consent=true, match=true, sid='tab-0000001'}={}) {
+function run(touch, {skip=false, search="",referrer="",sessionStorage={},pathname="/products/sample",consent=true, match=true, sid='tab-0000001'}={}) {
   const sent = [];
   const at = Date.now();
-  const page = {sid, pid:'page-000001', path:'/products/sample', at, seconds:2, actions:[]};
+  const page = {sid, pid:'page-000001', path:pathname, at, seconds:2, actions:[]};
   const session = {id:'session-12345', pages:[{path:match?page.path:'/',enteredAt:at}], firstTouch:touch};
   const env = {
     studioSkipVisits:skip, Shopify:{customerPrivacy:{analyticsProcessingAllowed:()=>consent}},
     VisitCore:{snapshot:()=>page}, localStorage:{getItem:()=>JSON.stringify(session)},
-    location:{pathname:page.path}, navigator:{}, document:{readyState:'interactive'},
+    URL,URLSearchParams,sessionStorage,location:{pathname:page.path,search,origin:'https://example.org'}, navigator:{}, document:{referrer,readyState:'interactive'},
     addEventListener(){}, fetch: async (_,init)=>sent.push(JSON.parse(init.body)),
   };
   env.window=env;
@@ -42,3 +42,20 @@ test('Classify original referral before normalized Google source without forward
   assert.ok(!JSON.stringify(ad).includes('private-click-id'));
   assert.equal(classify(run({utmSource:'facebook',referrer:'google.com',clickIds:{gclid:'id'}})).source,'Facebook');
 });
+
+test('Locale redirect keeps only short-lived signal names and respects consent',()=>{
+ const cache=new Map()
+ const sessionStorage={setItem:(k,v)=>cache.set(k,v),getItem:k=>cache.get(k),removeItem:k=>cache.delete(k)}
+ const search='?ttclid=SECRET&utm_campaign=SECRET'
+ run({source:'direct'},{search,sessionStorage,consent:false})
+ assert.equal(cache.size,0)
+ run({source:'direct'},{search,sessionStorage,skip:true})
+ assert.equal(cache.size,0)
+ const r=run({source:'direct'},{search,sessionStorage})
+ assert.equal(classify(r).source,'TikTok')
+ assert.ok(!JSON.stringify([r,...cache.values()]).includes('SECRET'))
+ const redirected=run({source:'direct'},{pathname:'/fr/products/sample',referrer:'https://example.org/products/sample',sessionStorage})
+ assert.equal(classify(redirected).source,'TikTok')
+ assert.equal(redirected.restored,true)
+ assert.equal(classify(run({source:'direct'},{sessionStorage})).source,'直接访问')
+})

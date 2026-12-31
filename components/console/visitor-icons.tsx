@@ -40,6 +40,7 @@ const brands = new Map([
   ['Perplexity', 'perplexity'],
   ['Instagram', 'instagram'],
   ['Facebook', 'facebook'],
+  ['Meta','meta'],
   ['Pinterest', 'pinterest'],
 ]);
 

@@ -1588,3 +1588,26 @@ test('Session attribution by hostname and campaign signals',()=>{
  assert.deepEqual(stats.sources[0],{key:'source:DeepSeek',label:'DeepSeek',n:1,views:2,contacts:1,events:1})
  assert.equal(stats.count('source:DeepSeek'),1)
 })
+
+test('Traffic diagnostics keep ambiguous markers separate from paid clicks',()=>{
+ const {classify}=require('../lib/seo/traffic.ts')
+ const {diagnosis,confidence,analyze,suspect}=require('../components/console/visit-analysis.ts')
+ for(const [mark,label] of [['fbclid','Meta'],['ttclid','TikTok'],['li_fat_id','LinkedIn'],['twclid','X'],['epik','Pinterest']]){
+   const r=classify({direct:true,marks:[mark,'private-value']})
+   assert.deepEqual(r.marks,[mark]);assert.equal(r.source,label);assert.equal(confidence(r),'中')
+ }
+ assert.equal(classify({host:'instagram.com',marks:['fbclid']}).source,'Instagram')
+ assert.equal(confidence(classify({host:'linkedin.com',marks:['ttclid']})),'低')
+ assert.equal(confidence(classify({utm:'google',medium:'email'})),'高')
+ assert.equal(confidence(classify({host:'google.com'})),'高')
+ assert.equal(diagnosis({source:'直接访问'}),'历史未记录')
+ assert.equal(diagnosis(classify({direct:true})),'无引荐信息')
+ const burst=Array.from({length:5},(_,i)=>({at:i*1000,path:'/products/'+i,seconds:0,events:[]}))
+ assert.ok(suspect(burst));assert.ok(suspect(burst.slice(0,3),true));assert.equal(suspect(burst.slice(0,1),true),'')
+ const rows=[{sid:'a',pages:burst,...classify({marks:['ttclid']})},{sid:'b',pages:burst.slice(0,1),...classify({direct:true})}]
+ const before=JSON.stringify(rows)
+ const stats=analyze(rows)
+ assert.equal(stats.count('bot'),1);assert.equal(stats.count('identified'),1);assert.equal(stats.count('missing'),1)
+ assert.equal(stats.count('direct:无引荐信息'),1)
+ assert.equal(JSON.stringify(rows),before)
+})

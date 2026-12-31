@@ -4,7 +4,7 @@ import { Journey, JourneyButton, evidence } from './journey';
 import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
 import { Insights } from './visit-insights';
-import { analyze,suspect } from './visit-analysis';
+import { analyze,suspect,confidence } from './visit-analysis';
 import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
 import { Btn, TotalStrip } from './ui';
@@ -57,7 +57,7 @@ function summarize(r: Obj) {
     pages,
     seconds,
     contacts,
-    warning: suspect(r.pages),
+    warning: suspect(r.pages,r.automatedClient),
     countryLabel: r.country ? countryName(r.country) : '未知',
     ai: aiSources.includes(r.source),
     intent:
@@ -128,7 +128,8 @@ function Report({ site }: { site: string }) {
       setBusy(false);
     }
   }
-  const rows: Obj[] = data?.rows || [],
+  const original:Obj[]=data?.rows||[];
+  const rows:Obj[]=useMemo(()=>filters.hideBots?original.filter(r=>!r.warning):original,[original,filters.hideBots]),
     online = (r: Obj) => Date.now() - r.last < 120000;
   const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
   const [focus,setFocus]=useState({key:'',label:''});
@@ -271,6 +272,9 @@ function Report({ site }: { site: string }) {
                     在线
                   </label>
                 )}
+                <label title="仅影响当前统计、列表和导出，取消勾选恢复">
+                  <input type="checkbox" checked={!!filters.hideBots} onChange={e=>filter('hideBots',e.target.checked)}/> 隐藏疑似机器人{filters.hideBots?'（已隐藏 '+(original.length-rows.length)+'）':''}
+                </label>
                 <label title="有联系事件、浏览两款产品或可见满三分钟">
                   <input
                     type="checkbox"
@@ -341,7 +345,7 @@ function Report({ site }: { site: string }) {
                             }}
                           >
                             <SourceIcon source={r.source} />
-                            {r.source}
+                            {r.source}{confidence(r)==='中'?' · 推测':r.conflict?' · 冲突':''}
                           </span>
                           {r.host && <div className="fine" title={evidence(r)} style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:4}}>{r.host}</div>}
                         </td>

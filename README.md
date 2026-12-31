@@ -394,6 +394,12 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
+### 来源诊断（v2.5.1）
+
+在「实时访客明细 → 访客分析 → 来源诊断」查看依据和异常分组。识别率包含推测来源，可信度是规则分级，不代表实际概率。隐藏疑似机器人只影响当前视图和导出，短停留、直接访问、国家未知都不会单独触发标记。
+
+升级访客片段后，允许分析时读取点击标记名称，不提交标记值。相同标签页、同源引荐、语言前缀外路径一致且间隔不超过 15 秒时可沿用缓存的首次来源。首次页面未运行脚本或浏览器未提供来源时无法恢复。服务端仅存自动化客户端提示，不存完整用户代理字符串。
+
 ### 进站来源（v2.5.0）
 
 升级服务端后同步更新 `examples/studio-visitors.liquid`，保留自己的上报地址、安装 ID 和会话适配。首触对象可提供 referrer（仅主机名）、utmSource、utmMedium、clickIds 和 source。缺少来源时用 direct 表示无引荐的访问。采集需遵守用户同意状态，请勿在 UTM 中填写个人信息。

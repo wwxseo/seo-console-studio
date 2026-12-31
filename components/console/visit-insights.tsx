@@ -2,7 +2,7 @@ import {SourceIcon} from './visitor-icons';
 import {useState} from 'react';
 import {analyze,depthNames} from './visit-analysis';
 type Stats=ReturnType<typeof analyze>;
-const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源'];
+const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源','来源诊断'];
 const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
 export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
   const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
@@ -25,6 +25,20 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
       <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
       {!total?<p>暂无匹配会话</p>:<>
+        {tab===6&&<>
+          <p className="fine">识别率含明确与推测来源。缺失率统计未记录或没有来源依据的会话。异常仅作提示，各项可能重叠。</p>
+          {metric('identified','来源识别率','明确来源和推测来源合计')}
+          {metric('missing','依据缺失率','包含旧记录和没有引荐信息的访问')}
+          {metric('bot','疑似机器人占比','按当前筛选计算，查看全部请取消隐藏')}
+          {metric('reason:来源明确','来源明确 · 高','域名、推广标记等支持分类，不能证明访问者身份')}
+          {metric('reason:推测来源','推测来源 · 中','仅凭平台点击标记，无法确认付费')}
+          {metric('reason:标记冲突','标记冲突 · 低','多个线索不一致，请查看会话详情')}
+          {metric('reason:无法归类','无法归类 · 未知','渠道未匹配或采集信息不足')}
+          {metric('reason:历史未记录','历史未记录','缺少原始来源依据')}
+          {metric('direct:无引荐信息','直接访问 · 无引荐信息','可能是书签、输入网址或来源被隐藏')}
+          {metric('direct:历史未记录','直接访问 · 历史未记录','旧数据无法还原')}
+          {metric('restored','保留跳转前来源','同一标签页短时间内跳转到同路径语言版本')}
+        </>}
         {tab===5&&<>
           <p className="fine">首次进站来源 · 按会话统计，联系事件按每页每类去重。直接访问可能缺少来源，历史记录沿用原分类。</p>
           {s.sources.map(x=><button type="button" key={x.key} className="vi-line" aria-pressed={active===x.key} onClick={()=>pick(x.key,x.label)}>
@@ -54,7 +68,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         </>}
         {tab===3&&<>
           {metric('bot','疑似机器人','短时间高频打开页面，明细中可查看原因')}
-          <p className="fine">12 秒内至少 8 次浏览，或 30 秒内连续打开同一路径至少 6 次。快速刷新也可能触发。国家未知、直接访问或停留短均不会单独触发。只标记，不删除。</p>
+          <p className="fine">12 秒内至少 8 次浏览，或 30 秒内连续打开同一路径至少 6 次。另检查 6 秒内连续打开 5 个不同路径且每页可见不超过 1 秒、无联系事件，或自动化客户端伴随快速浏览。快速刷新也可能触发。国家未知、直接访问或停留短均不会单独触发。只标记，不删除。</p>
         </>}
         {tab===4&&<>
           {!!n('geoSample')&&<p className="fine">新版定位样本 {n('geoSample')} 条 · IP {pct(n('geoIP'),n('geoSample'))} · 国家 {pct(n('geoCountry'),n('geoSample'))} · 城市 {pct(n('geoCity'),n('geoSample'))} · 服务端提供国家 {n('geoServer')} 条。仅统计字段覆盖率。</p>}

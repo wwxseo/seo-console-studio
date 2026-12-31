@@ -1,3 +1,4 @@
+import {confidence,diagnosis} from './visit-analysis';
 import { useRef, useEffect } from 'react';
 import {
   ArrowRight,
@@ -31,7 +32,7 @@ function describe(path: string) {
   return { Icon: FileText, type: '页面', label: slug };
 }
 export function evidence(r: Obj) {
-  return r.via ? [r.via, r.utm && 'utm_source='+r.utm, r.medium && 'utm_medium='+r.medium, r.click && r.click+' 广告标识', r.host].filter(Boolean).join(' · ') : '未记录来源依据';
+  return [diagnosis(r),'可信度 '+confidence(r),r.restored&&'跳转前保留',...(r.marks||[]),r.via, r.utm && 'utm_source='+r.utm, r.medium && 'utm_medium='+r.medium, r.click && r.click+' 广告标识', r.host].filter(Boolean).join(' · ');
 }
 export function JourneyButton({ visit: r, show }: { visit: Obj; show: () => void }) {
   const paths: string[] = r.pages.map((p: Obj) => p.path);

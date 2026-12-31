@@ -1,8 +1,29 @@
 type Page = {path:string; at:number; seconds:number; events:string[]};
-type Session = {source?:string; sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; via?:string; pages:Page[]};
+type Evidence={source?:string;via?:string;host?:string;utm?:string;click?:string;inferred?:boolean;conflict?:boolean;restored?:boolean};
+export function diagnosis(r:Evidence){
+  if(r.conflict)return '标记冲突';
+  if(!r.via)return '历史未记录';
+  if(r.source==='直接访问')return '无引荐信息';
+  if(!r.source||['未知来源','其他来源','其他付费'].includes(r.source))return '无法归类';
+  if(r.inferred)return '推测来源';
+  if(r.via==='来源域名'&&!r.host)return '历史未记录';
+  return '来源明确';
+}
+export function confidence(r:Evidence){
+  const d=diagnosis(r);
+  return d==='来源明确'?'高':d==='推测来源'?'中':d==='标记冲突'?'低':'未知';
+}
+type Session = Evidence & {automatedClient?:boolean; sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; pages:Page[]};
 export const depthNames = ['1 页','2 页','3–5 页','6 页以上'];
 export function depth(n:number){return n<=2?n-1:n<=5?2:3}
-export function suspect(pages:Page[]){
+export function suspect(pages:Page[],automatedClient=false){
+  if(automatedClient&&pages.length>=3&&pages.slice(0,3).every(p=>p.seconds<=1&&!p.events.length)&&pages[2].at-pages[0].at<=8000)
+    return '自动化客户端特征，8 秒内连续打开 3 页且每页可见不超过 1 秒';
+  for(let i=4;i<pages.length;i++){
+    if(pages[i].at-pages[i-4].at>6000)continue;
+    const burst=pages.slice(i-4,i+1);
+    if(new Set(burst.map(p=>p.path)).size===5&&burst.every(p=>p.seconds<=1&&!p.events.length))return '6 秒内打开 5 个不同路径且每页可见不超过 1 秒';
+  }
   for(let i=0;i<pages.length;i++){
     if(i>=7 && pages[i].at-pages[i-7].at<=12000) return '12 秒内记录至少 8 次浏览';
     if(i>=5 && pages[i].at-pages[i-5].at<=30000 &&
@@ -44,7 +65,13 @@ export function analyze(rows:Session[]){
     }
     if(!r.via)add('legacy',sid);
     if(pages.every(p=>!p.seconds))add('zero',sid);
-    if(suspect(pages))add('bot',sid);
+    if(suspect(pages,r.automatedClient))add('bot',sid);
+    const reason=diagnosis(r);
+    add('reason:'+reason,sid);
+    if(reason==='来源明确'||reason==='推测来源')add('identified',sid);
+    if(['历史未记录','无引荐信息'].includes(reason)||(!r.host&&!r.utm&&!r.click&&r.via==='无来源信息'))add('missing',sid);
+    if(r.restored)add('restored',sid);
+    if(r.source==='直接访问')add('direct:'+reason,sid);
     if(pages.length>=100)add('cap',sid);
     if(pages.length>1 && pages.every(p=>p.path===path))add('repeat',sid);
     if(pages.some(p=>p.seconds*1000>r.last-p.at+5000))add('clock',sid);

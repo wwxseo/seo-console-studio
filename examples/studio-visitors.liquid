@@ -29,6 +29,45 @@
       click:ids.gclid||ids.gbraid||ids.wbraid?'google':ids.msclkid?'bing':'',
       direct:t.source==='direct'||t.source==='(direct)'};
   }
+  // Retain only permitted signals across a short same-tab language redirect.
+  const key='studio_entry_v1';
+  let landing;
+  function capture(){
+    try{
+      if(window.studioSkipVisits||document.prerendering||!allowed())return;
+      const q=new URLSearchParams(location.search||'');
+      const ref=document.referrer?new URL(document.referrer):null;
+      const internal=ref?.origin===location.origin && !!ref;
+      const path=location.pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/|$)/i,'').replace(/\/$/,'');
+      const signal=attribution({utmSource:q.get('utm_source'),utmMedium:q.get('utm_medium'),referrer:internal?'':ref?.hostname,
+        clickIds:{gclid:q.get('gclid'),gbraid:q.get('gbraid'),wbraid:q.get('wbraid'),msclkid:q.get('msclkid')}});
+      const marks=['fbclid','ttclid','li_fat_id','twclid','epik'].filter(k=>q.get(k));
+      const now=Date.now();
+      landing={...signal,marks,at:now,path};
+      if(!path.includes('..')&&/^\/(?:products|collections|blogs|pages|policies)\/[\p{L}\p{N}_./-]+$|^(?:|\/cart|\/search)$/iu.test(path)&&path.length<=240){
+        if(internal&&!signal.utm&&!signal.click&&!marks.length){
+          const prev=read(sessionStorage,key);
+          if(prev.path===path&&now>=prev.at&&now-prev.at<=15000&&Array.isArray(prev.marks)){
+            const safe=attribution({utmSource:prev.utm,utmMedium:prev.medium,referrer:prev.host});
+            landing={...safe,at:prev.at,restored:true,click:['google','bing'].includes(prev.click)?prev.click:'',
+              marks:['fbclid','ttclid','li_fat_id','twclid','epik'].filter(k=>prev.marks.includes(k))};
+          }
+        }
+        if(signal.host||signal.utm||signal.click||marks.length)sessionStorage.setItem(key,JSON.stringify(landing));
+        else sessionStorage.removeItem(key);
+      }
+    }catch{}
+  }
+  capture();
+  function signals(t){
+    if(!landing)capture();
+    const first=attribution(t);
+    if(!landing||t?.capturedAt&&Math.abs(t.capturedAt-landing.at)>30000&&!landing.restored)return first;
+    const own=first.utm||first.host||first.click;
+    const {utm,medium,host,click,marks,restored}=landing;
+    const recover=!own&&(utm||host||click||marks?.length);
+    return {...first,...(recover?{utm,medium,host,click}:{}),marks,restored:!!(recover&&restored)};
+  }
   function context(p){
     let session={},visitor={};
     try {
@@ -37,12 +76,14 @@
     }catch{}
     const linked=session.pages?.some(x=>x.path===p.path&&Math.abs(x.enteredAt-p.at)<30000);
     const sid=linked&&/^[a-zA-Z0-9_-]{10,64}$/.test(session.id)?session.id:p.sid;
-    return {sid,...attribution(session.firstTouch||session.currentTouch),repeat:visitor.visitCount?visitor.visitCount>1:null};
+    return {sid,...signals(session.firstTouch||session.currentTouch),repeat:visitor.visitCount?visitor.visitCount>1:null};
   }
   function send() {
     try {
       if (window.studioSkipVisits || !allowed() || document.prerendering) {
         entry=undefined;
+        landing=undefined;
+        try{sessionStorage.removeItem(key)}catch{}
         events.clear();
 
         index = window.dataLayer?.length || 0;

@@ -58,12 +58,14 @@ export function mergeVisit(old: Item | null, b: Item, now: number, edge:EdgeLoca
     ...(old ? {
       source:old.source, via:old.via, host:old.host,
       utm:old.utm, medium:old.medium, click:old.click,
+      marks:old.marks, conflict:old.conflict, inferred:old.inferred, restored:old.restored,
     } : b.signals===1 ? classify(b) : {
     via: ['来源域名', 'UTM', '广告标识', '无来源信息'].includes(b.via) ? b.via : '',
     host: b.via === '来源域名' && typeof b.host === 'string' &&
       /^(?:google\.(?:com|cat|[a-z]{2}|(?:co|com)\.[a-z]{2})|(?:[a-z0-9-]+\.){0,2}(?:bing\.com|chatgpt\.com|perplexity\.ai|claude\.ai|pinterest\.com|pin\.it|facebook\.com|fb\.com|instagram\.com)|(?:gemini|bard)\.google\.com|chat\.openai\.com)$/.test(b.host) && b.host.length <= 90 ? b.host : '',
     source: (sources.includes(b.source) ? b.source : '其他来源'),
     }),
+    automatedClient:old?.automatedClient===true||b.automatedClient===true,
     device: old?.device || (['手机', '电脑', '平板'].includes(b.device) ? b.device : '未知'),
     repeat: old?.repeat ?? (typeof b.repeat === 'boolean' ? b.repeat : null),
     ...locate(old,b,edge),
@@ -94,6 +96,8 @@ async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
   }
   const b = JSON.parse(raw + decoder.decode());
   if (!valid(b?.install) || !valid(b.sid)) return;
+  // Store a single diagnostic flag, never the raw browser string.
+  b.automatedClient=/curl\/|wget\/|python-requests|httpclient|playwright|puppeteer|selenium|phantomjs|scrapy/i.test(req.headers.get('user-agent')||'');
   const entry = await read(env, directory, b.install, '');
   if (!entry.value) return;
   const { user, site } = await decrypt(env, directory, b.install, entry.value);

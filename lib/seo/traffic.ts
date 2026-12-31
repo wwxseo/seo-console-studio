@@ -119,5 +119,16 @@ export function classify(b: Record<string, unknown>) {
   else if (!origin && !utm) source = host ? '外链推荐' : b.direct === true ? '直接访问' : '未知来源';
   else if (origin?.includes('搜索') && medium && !['organic', 'search', 'seo'].includes(medium))
     source = '其他来源';
-  return { source, via, host, utm, medium, click };
+  const markerPlatforms=new Map([['fbclid','Meta'],['ttclid','TikTok'],['li_fat_id','LinkedIn'],['twclid','X'],['epik','Pinterest']]);
+  const marks=Array.isArray(b.marks)?[...markerPlatforms.keys()].filter(k=>(b.marks as unknown[]).includes(k)):[];
+  const hint=marks.length===1?markerPlatforms.get(marks[0]):undefined;
+  const referred=platform(host);
+  const matches=(a?:string,b?:string)=>!a||!b||a===b||(a==='Meta'&&['Facebook','Instagram','Messenger'].includes(b));
+  const conflict=marks.length>1||!matches(hint,origin)||!matches(hint,referred)||!!(click&&utm&&origin!==names.get(click))||
+    !!(email&&(click||marks.length))||!!(utm&&origin&&referred&&origin!==referred);
+  const inferred=!utm&&!click&&!email&&!!hint&&!referred;
+  if(inferred)source=paid&&ads.has(hint!)?ads.get(hint!)!:hint!;
+  else if(marks.length>1&&!origin&&!utm&&!email)source='未知来源';
+  const evidence=marks.length&&!utm&&!click&&!host&&!email?'点击标记':via;
+  return {source,via:evidence,host,utm,medium,click,marks,conflict,inferred,restored:b.restored===true};
 }
