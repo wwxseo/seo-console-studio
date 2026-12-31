@@ -5,6 +5,7 @@
     install = 'INSTALL_ID';
   if (
     install === 'INSTALL' + '_ID' ||
+    window.studioSkipVisits ||
     window.__studioVisits ||
     window.Shopify?.designMode ||
     navigator.webdriver
@@ -41,7 +42,7 @@
   }
   function send() {
     try {
-      if (!allowed() || document.prerendering) {
+      if (window.studioSkipVisits || !allowed() || document.prerendering) {
         events.clear();
 
         index = window.dataLayer?.length || 0;

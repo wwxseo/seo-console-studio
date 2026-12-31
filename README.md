@@ -394,7 +394,9 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
-### 实时访客（v2.2.0）
+### 实时访客（v2.2.1）
+
+将 examples/studio-internal.liquid 中的 G-XXXXXXXXXX 改为实际 GA4 衡量 ID，放入主题 snippets 并在 layout/theme.liquid 的 head 开头、所有 Google 标签之前加入 `{% render 'studio-internal' %}`。同步更新下方访客片段。工作台「实时访客 → 采集设置 → 管理当前浏览器的内部访问」会在店铺打开本机设置。仅打开链接不会修改偏好。勾选后保存，在其他已打开的店铺标签页刷新。标记仅保存在该浏览器的店铺源，独立设备需分别设置。临时恢复仅适用于当前标签页，满 15 分钟后重新排除。清除站点数据会移除设置。历史不变。此方式覆盖同一页面的指定 Google 标签，独立沙箱、结账及服务端事件需另行验证。
 
 先登记 HTTPS 根地址，在「实时访客 → 采集设置」启用接收。将 examples/studio-visitors.liquid 中的示例域名和 INSTALL_ID 替换为自部署地址和安装 ID，按已有跟踪脚本调整存储键与事件名。在主题副本的 body 结束前加入 `{% render 'studio-visitors' %}`。仅允许分析时发送，演示服务器禁用此入口。
 

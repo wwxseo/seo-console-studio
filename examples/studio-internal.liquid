@@ -1,0 +1,89 @@
+{% doc %}
+  Browser-specific analytics preferences. Render first in head, before any tags.
+{% enddoc %}
+<script>
+(() => {
+  const key = 'studio.exclusion.v1', id = 'G-XXXXXXXXXX';
+  const manage = location.hash === '#studio-browser' && window.top === window;
+  const load = () => {
+    try { return localStorage.getItem(key) || ''; } catch { return ''; }
+  };
+  let until = 0;
+  const saved = load();
+  addEventListener('storage', e => { if (e.key === key && e.newValue) apply(); });
+
+
+  if (!manage && !saved) return;
+  try { until = Number(sessionStorage.getItem(key)); } catch {}
+  function paused() { return Date.now() < until && until <= Date.now() + 900000; }
+  function disable() { window['ga-disable-' + id] = true; }
+  function apply() {
+    const flags = load();
+    if (manage || (!paused() && flags.includes('g'))) disable();
+    if (manage || (!paused() && flags.includes('v'))) window.studioSkipVisits = true;
+  }
+  apply();
+  if (paused()) setTimeout(apply, until - Date.now() + 1);
+  addEventListener('pageshow', apply);
+  if (!manage) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    const box = document.createElement('dialog');
+    box.style.cssText = 'margin:auto;padding:24px;width:min(420px,94vw);border:1px solid #ddd;border-radius:12px;background:white;color:#222;font:15px/1.6 system-ui';
+    box.setAttribute('aria-label','内部访问管理');
+    const write = (tag, text) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      box.append(el);
+      return el;
+    };
+    write('strong','内部访问管理 · 当前浏览器');
+    const status = write('p','');
+    status.setAttribute('role','status');
+    const option = (text) => {
+      const label = write('label',text);
+      label.style.display = 'block';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.style.cssText = 'appearance:auto;position:static;opacity:1;width:16px;height:16px;margin-right:8px';
+      label.prepend(input);
+      return input;
+    };
+    const visits = option('排除实时访客和后续归档'), ga = option('排除 GA4');
+    const show = () => {
+      const flags = load();
+      visits.checked = !flags || flags.includes('v');
+      ga.checked = !flags || flags.includes('g');
+      status.textContent = !flags ? '尚未排除' : paused() ? '本标签页临时采集至 ' + new Date(until).toLocaleTimeString() :
+        '已排除 ' + [visits.checked && '实时访客', ga.checked && 'GA4'].filter(Boolean).join('、');
+    };
+    const action = (name, fn) => {
+      const btn = write('button', name);
+      btn.type = 'button';
+      btn.style.cssText = 'margin:8px 6px 0 0;padding:6px 10px;border:1px solid #aaa;border-radius:6px;cursor:pointer;background:#fff;color:#222';
+      btn.onclick = () => {
+        try { fn(); show(); } catch { status.textContent = '设置失败，请检查浏览器是否允许站点存储。'; }
+      };
+    };
+    function save(flags) {
+      sessionStorage.removeItem(key);
+      until = 0;
+      if (flags) localStorage.setItem(key, flags);
+      else localStorage.removeItem(key);
+      if (load() !== flags) throw Error();
+    }
+    action('保存排除', () => save((visits.checked?'v':'') + (ga.checked?'g':'')));
+    action('取消排除', () => save(''));
+    action('本标签恢复 15 分钟', () => {
+      if (!load()) return;
+      const end = Date.now()+900000;
+      sessionStorage.setItem(key,String(end));
+      until = end;
+    });
+    write('p','设置页不计入统计。更改后请重新加载已打开的店铺页面。WhatsApp 通知保持原样。');
+    action('进入店铺', () => { history.replaceState(null,'',location.pathname + location.search); location.reload(); });
+    show();
+    document.body.append(box);
+    box.showModal();
+  }, {once:true});
+})();
+</script>

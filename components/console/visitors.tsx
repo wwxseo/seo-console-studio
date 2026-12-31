@@ -28,6 +28,9 @@ export function Visitors() {
   return <Report key={site} site={site} />;
 }
 function Report({ site }: { site: string }) {
+  const shop = /^https:\/\/[a-z0-9.-]+\/?$/i.test(site)
+    ? new URL('/#studio-browser', site).href
+    : /^sc-domain:[a-z0-9.-]+$/i.test(site) ? 'https://' + site.slice(10) + '/#studio-browser' : '';
   const [date, setDate] = useState(''),
     [data, setData] = useState<Obj>(),
     [error, setError] = useState(''),
@@ -139,6 +142,16 @@ function Report({ site }: { site: string }) {
             <span className="fine" style={{ overflowWrap: 'anywhere' }}>
               安装 ID　{data.install || '启用后生成'}
             </span>
+            {shop && (
+              <div style={{ width: '100%' }}>
+                <a href={shop} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>
+                  管理当前浏览器的内部访问
+                </a>
+                <div className="fine">
+                  在店铺中设置实时访客和 GA4 排除。每个浏览器单独设置，清除站点数据后需重设。已采集的历史记录保持不变。
+                </div>
+              </div>
+            )}
           </div>
         )}
         {error && <div role="alert">{error}</div>}
