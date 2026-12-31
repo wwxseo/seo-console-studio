@@ -53,6 +53,9 @@ export function mergeVisit(old: Item | null, b: Item, now: number) {
     sid: b.sid,
     last: now,
     pages,
+    via: old ? old.via : ['来源域名', 'UTM', '广告标识', '无来源信息'].includes(b.via) ? b.via : '',
+    host: old ? old.host : b.via === '来源域名' && typeof b.host === 'string' &&
+      /^(?:google\.(?:com|cat|[a-z]{2}|(?:co|com)\.[a-z]{2})|(?:[a-z0-9-]+\.){0,2}(?:bing\.com|chatgpt\.com|perplexity\.ai|claude\.ai|pinterest\.com|pin\.it|facebook\.com|fb\.com|instagram\.com)|(?:gemini|bard)\.google\.com|chat\.openai\.com)$/.test(b.host) && b.host.length <= 90 ? b.host : '',
     source: old?.source || (sources.includes(b.source) ? b.source : '其他来源'),
     device: old?.device || (['手机', '电脑', '平板'].includes(b.device) ? b.device : '未知'),
     repeat: old?.repeat ?? (typeof b.repeat === 'boolean' ? b.repeat : null),

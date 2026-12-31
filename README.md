@@ -394,7 +394,11 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
-### 实时访客明细（v2.2.4）
+### 实时访客明细（v2.3.0）
+
+实时访客明细合并平台与终端图标，新增可调宽度的访问路径列。点击路径查看右侧时间线、页面可见时长、联系事件和来源依据，国家列仍可展开。 页面名称从路径推断，时间线按进入时间排列。来源依据仅适用于新版片段，无法追溯缺失数据。
+
+新片段复用已有上下文的随机会话 ID（session.id、pages[].path 和 enteredAt），跨标签页依赖同源共享存储，缺少上下文则沿用核心快照 ID。来源按 UTM、广告点击标识、外部域名和直接访问判断，仅传递分类和识别方式及已知来源域名。
 
 实时访客明细在终端和进站来源旁显示设备及平台图标，保留原始文字和来源分类。 图标随应用提供，无需请求第三方服务。
 

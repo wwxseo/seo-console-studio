@@ -1,4 +1,5 @@
 'use client';
+import { Journey, JourneyButton, evidence } from './journey';
 import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
 import { useEffect, useState, Fragment } from 'react';
@@ -39,6 +40,7 @@ function Report({ site }: { site: string }) {
     [error, setError] = useState(''),
     [refresh, setRefresh] = useState(0),
     [filters, setFilters] = useState<Obj>({}),
+    [detail, setDetail] = useState(''),
     [open, setOpen] = useState(''),
     [manage, setManage] = useState(false),
     [limit, setLimit] = useState(100),
@@ -96,12 +98,14 @@ function Report({ site }: { site: string }) {
       (!filters.intent || r.intent) &&
       (!filters.online || online(r)),
   );
+  const selected = filtered.find(r=>r.sid===detail);
   function filter(k: string, v: any) {
     setFilters({ ...filters, [k]: v });
     setLimit(100);
   }
   return (
     <div className="stack ga-report visits220">
+      {selected && <Journey visit={selected} site={site} online={online(selected)} close={()=>setDetail('')} />}
       <div className="panel p20 stack">
         <div className="ga-bar">
           <strong>实时访客明细</strong>
@@ -256,9 +260,9 @@ function Report({ site }: { site: string }) {
                 <tbody>
                   {filtered.slice(0, limit).map((r) => (
                     <Fragment key={r.sid}>
-                      <tr style={{ cursor: 'pointer' }} onClick={() => setOpen(open === r.sid ? '' : r.sid)}>
+                      <tr style={{ cursor: 'pointer' }} onClick={() => setDetail(r.sid)}>
                         <td style={{ padding: 14 }}>
-                          <button className="bare" aria-expanded={open === r.sid}>
+                          <button className="bare" aria-expanded={open === r.sid} onClick={e=>{e.stopPropagation();setOpen(open===r.sid?'':r.sid)}}>
                             {open === r.sid ? '▾' : '▸'}{' '}
                             {r.country
                               ? String.fromCodePoint(
@@ -276,7 +280,7 @@ function Report({ site }: { site: string }) {
                           <div className="fine">{r.repeat == null ? '—' : r.repeat ? '回访' : '新访'}</div>
                         </td>
                         <td>
-                          <span
+                          <span title={evidence(r)}
                             style={{
                               borderRadius: 5,
                               padding: '4px 8px',
@@ -293,6 +297,9 @@ function Report({ site }: { site: string }) {
                           </span>
                         </td>
                         <td>
+                          <JourneyButton visit={r} show={()=>setDetail(r.sid)} />
+                        </td>
+                        <td>
                           {r.pages.length} 页 {r.intent && <span className="ga-tag">高意向</span>}
                           <div className="fine">{duration(r.seconds)}</div>
                         </td>
@@ -305,7 +312,7 @@ function Report({ site }: { site: string }) {
                       {open === r.sid && (
                         <tr>
                           <td
-                            colSpan={6}
+                            colSpan={7}
                             style={{ padding: 18, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                           >
                             {r.pages.map((p: Obj, i: number) => (

@@ -13093,9 +13093,8 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
   .visits220 thead {display:none}
   .visits220 tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;border-top:1px solid var(--line,#e5e7eb);gap:8px}
   .visits220 table td {padding:3px!important;border:0;overflow-wrap:anywhere}
-  .visits220 td:first-child,.visits220 td:nth-child(5) {grid-column:1/-1}
-  .visits220 td:nth-child(6) {grid-area:3/2}
-  .visits220 td:nth-child(6)::before {content:"最后访问 ";font-size:12px;color:var(--muted)}
+  .visits220 td:first-child {grid-column:1/-1}
+  .visits220 td:nth-child(7)::before {content:"最后访问 ";font-size:12px;color:var(--muted)}
   .visits220 .totals > div:last-child {grid-column:1/-1}
 }
 
@@ -13112,4 +13111,31 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
 @media (max-width:880px) {
   .visits220 .visit-sized {width:100%!important}
   .visits220 :is(.visit-reset,colgroup) {display:none}
+}
+
+.visits220 .visit-route {display:flex; align-items:center; gap:6px; width:100%; max-width:220px; color:inherit; text-align:left; font:inherit; background:none; border:0; padding:4px 0; cursor:pointer}
+.visits220 .visit-route span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:capitalize}
+.visits220 .visit-route svg {display:inline-block;color:var(--muted);vertical-align:middle}
+.visits220 .visit-route:hover, .visits220 .visit-route:hover svg {color:#3975ea}
+.visit-journey {position:fixed; inset:0 0 0 auto; margin:0; width:min(440px,100vw); max-width:100vw; height:100dvh; max-height:100dvh; padding:0; border:0; color:inherit; background:var(--bg,#fff); overflow-y:auto; overscroll-behavior:contain; box-shadow:-5px 0 28px #0001; overflow-wrap:anywhere; font-size:14px}
+.visit-journey::backdrop {background:#10182835}
+.visit-journey header,.visit-journey section {padding:20px 24px; border-bottom:1px solid var(--line,#ddd)}
+.visit-journey header {display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; background:inherit; z-index:1}
+.visit-journey h3 {font-size:17px; margin:0 0 4px}
+.visit-journey ol {padding:0 0 0 5px; list-style:none; margin:20px 0 0}
+.visit-journey li {position:relative; border-left:1px solid var(--line,#ddd); padding:0 0 22px 20px}
+.visit-journey li:last-child {border-color:transparent}
+.visit-journey li::before {content:'';position:absolute;left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:#3975ea}
+.visit-journey a {display:block; color:#3975ea; margin:4px 0; font-size:13px}
+.visit-journey a svg {display:inline;vertical-align:middle}
+.journey-line {display:flex; align-items:center; gap:7px; margin:12px 0 4px}
+.visit-journey li .journey-line {margin:0 0 6px; font-weight:600}
+.journey-line time {margin-left:auto;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--muted)}
+.journey-label {text-transform:capitalize}
+.journey-event {color:#087453; background:#def8ec; border-radius:5px; padding:4px 8px; display:inline-block; margin-top:8px; font-size:13px}
+@media (max-width:880px) {
+ .visits220 td:nth-child(4) {grid-column:1/-1}
+ .visits220 .visit-route {max-width:100%}
+ .visits220 td:nth-child(6) {grid-column:1/-1;grid-row:5}
+ .visits220 td:nth-child(7) {grid-area:4/2}
 }

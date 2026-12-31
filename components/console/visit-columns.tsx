@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-const labels = ['国家 / 城市', '终端', '进站来源', '浏览 / 可见时间', '联系事件', '最后访问 ↓'];
-const minimum = [158, 86, 150, 146, 96, 120];
+const labels = ['国家 / 城市', '终端', '进站来源', '访问路径', '浏览 / 可见时间', '联系事件', '最后访问 ↓'];
+const minimum = [158, 86, 150, 140, 146, 96, 120];
 const key = 'studio.visitors.widths.v1';
 type Widths = number[] | null;
 
@@ -10,6 +10,7 @@ export function useVisitWidths() {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (Array.isArray(saved) && saved.length === 6) saved.splice(3, 0, 190);
       if (
         Array.isArray(saved) &&
         saved.length === labels.length &&
@@ -57,7 +58,7 @@ export function VisitTable({
     <table
       className={current ? 'visit-sized' : undefined}
       style={{
-        minWidth: current ? 0 : 840,
+        minWidth: current ? 0 : 960,
         width: current ? current.reduce((a, b) => a + b, 0) : '100%',
         tableLayout: current ? 'fixed' : 'auto',
         whiteSpace: current ? 'normal' : 'nowrap',

@@ -17,32 +17,44 @@
   const read = (storage, key) => JSON.parse(storage.getItem(key) || '{}') || {};
   const events = new Set();
   let last="",index=0;
-  function source(t) {
-    const s = String(t?.source || '').toLowerCase();
-    if (!s) return '其他来源';
-    if (s === 'direct' || s === '(direct)') return '直接访问';
-    for (const name of [
-      'ChatGPT',
-      'Claude',
-      'Gemini',
-      'Perplexity',
-      'Pinterest',
-      'Facebook',
-      'Instagram',
-      'Google',
-      'Bing',
-    ]) {
-      if (new RegExp('(^|[.])' + name + '([.]|$)', 'i').test(s)) {
-        if (['Google', 'Bing'].includes(name))
-          return name + (/cpc|paid/i.test(t.medium) ? ' Ads' : ' 搜索');
-        return name;
-      }
-    }
-    return '其他来源';
+  let entry;
+  function attribution(t={}) {
+    const ids=t.clickIds||{};
+    const utm=String(t.utmSource||'').trim().toLowerCase();
+    const host=String(t.referrer||'').toLowerCase().replace(/^www\./,'');
+    const ad=ids.gclid||ids.gbraid||ids.wbraid?'Google':ids.msclkid?'Bing':'';
+    const via=utm?'UTM':ad?'广告标识':host?'来源域名':'';
+    const s=utm||host||String(t.source||'').toLowerCase();
+    const named=utm||!host;
+    const matches=(d)=>s===d||s.endsWith('.'+d);
+    let source='其他来源';
+    if(ad&&!utm)source=ad+' Ads';
+    else if(matches('gemini.google.com')||matches('bard.google.com')||(named&&s==='gemini'))source='Gemini';
+    else if(matches('chatgpt.com')||matches('chat.openai.com')||(named&&s==='chatgpt'))source='ChatGPT';
+    else if(matches('claude.ai')||(named&&s==='claude'))source='Claude';
+    else if(matches('perplexity.ai')||(named&&s==='perplexity'))source='Perplexity';
+    else if(matches('pinterest.com')||matches('pin.it')||(named&&s==='pinterest'))source='Pinterest';
+    else if(matches('facebook.com')||matches('fb.com')||(named&&['fb','facebook'].includes(s)))source='Facebook';
+    else if(matches('instagram.com')||(named&&['ig','instagram'].includes(s)))source='Instagram';
+    else if((named&&s==='google')||/^google\.(?:com|cat|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(s))source=/(?:cpc|ppc|paid)/i.test(t.medium)||ad==='Google'?'Google Ads':'Google 搜索';
+    else if((named&&s==='bing')||s==='bing.com'||s==='cn.bing.com')source=/(?:cpc|ppc|paid)/i.test(t.medium)||ad==='Bing'?'Bing Ads':'Bing 搜索';
+    else if(!via&&['direct','(direct)'].includes(s))source='直接访问';
+    return {source,via:via||(source==='直接访问'?'无来源信息':''),host:via==='来源域名'&&source!=='其他来源'?host:''};
+  }
+  function context(p){
+    let session={},visitor={};
+    try {
+      session=read(localStorage,'lead_session_v1');
+      visitor=read(localStorage,'lead_visitor_v1');
+    }catch{}
+    const linked=session.pages?.some(x=>x.path===p.path&&Math.abs(x.enteredAt-p.at)<30000);
+    const sid=linked&&/^[a-zA-Z0-9_-]{10,64}$/.test(session.id)?session.id:p.sid;
+    return {sid,...attribution(session.firstTouch||session.currentTouch),repeat:visitor.visitCount?visitor.visitCount>1:null};
   }
   function send() {
     try {
       if (window.studioSkipVisits || !allowed() || document.prerendering) {
+        entry=undefined;
         events.clear();
 
         index = window.dataLayer?.length || 0;
@@ -54,7 +66,7 @@
       if(!p||p.path!==location.pathname||Date.now()-p.at>1800000)return
       if(p.actions.includes('whatsapp_click'))events.add('WhatsApp')
       if(p.actions.includes('email_click'))events.add('点击邮箱')
-      const session=read(localStorage,'lead_session_v1'), visitor=read(localStorage,'lead_visitor_v1')
+      if(!entry) entry=context(p)
       const layer = window.dataLayer || [];
       for (const entry of layer.slice(index)) {
         if (entry?.event === 'email_copy') events.add('复制邮箱');
@@ -68,7 +80,7 @@
       index = layer.length;
       const geo=p.geo||{}
       const ip=String(geo.ip||'').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.)\d{1,3}$/)?.[1]||String(geo.ip||'').match(/^((?:[a-f\d]{1,4}:){3})/i)?.[1]
-      const body=JSON.stringify({install,sid:p.sid,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],repeat:visitor.visitCount?visitor.visitCount>1:null,source:source(session.firstTouch||session.currentTouch),events:[...events]})
+      const body=JSON.stringify({install,...entry,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],events:[...events]})
       if (body === last || body.length > 1500) return;
       last = body;
       fetch(endpoint, {
@@ -78,11 +90,11 @@
         referrerPolicy: 'strict-origin',
         keepalive: true,
         body,
-      }).catch(() => {});
+      }).catch(() => {if(last===body) last="";});
     } catch {}
   }
   function start() {
-    window.studioVisitUpdate=send;
+
     document.addEventListener('visitorConsentCollected', send);
 
     document.addEventListener(
@@ -100,6 +112,7 @@
       if (!document.hidden) send();
     }, 60000);
   }
+  window.studioVisitUpdate=send;
   if (document.readyState === 'complete') start();
   else window.addEventListener('load', start, { once: true });
 })();
