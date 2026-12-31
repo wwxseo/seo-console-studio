@@ -167,20 +167,10 @@ function Freshness({ data }: { data?: Obj }) {
 export function Dashboard() {
   const w = useWork(), tx = useText(), clock = w.gscClock;
   const m = useMetrics();
-  const [style, setStyle] = useState(() => {
-    try { return localStorage.getItem('studio.gsc.chartStyle') === 'classic' ? 'classic' : 'ink'; }
-    catch { return 'ink'; }
-  });
-  const picker = <Seg aria="图表样式" small className="gsc-style"
-    options={[['classic', '原版'], ['ink', '点阵']]} value={style}
-    onChange={next => {
-      setStyle(next);
-      try { localStorage.setItem('studio.gsc.chartStyle', next); } catch { /* Storage may be disabled. */ }
-    }} />;
   if (clock?.loading || (clock?.error && w.live) || (w.gsc?.hours && !w.gsc.hours.now.length))
     return (
       <>
-        <FilterBar extra={picker} />
+        <FilterBar />
         {clock?.loading ? <Busy /> : clock?.error ? <Problem message={clock.error} retry={clock.retry} /> :
           <section className="panel gsc-plot">
             <Freshness />
@@ -189,11 +179,11 @@ export function Dashboard() {
       </>
     );
   return <>
-    <FilterBar extra={picker} />
-    <GscDashboard key={w.live || 'calendar'} m={m} dither={style === 'ink'} />
+    <FilterBar />
+    <GscDashboard key={w.live || 'calendar'} m={m} />
   </>;
 }
-function GscDashboard({ m, dither }: { m: ReturnType<typeof useMetrics>; dither: boolean }) {
+function GscDashboard({ m }: { m: ReturnType<typeof useMetrics> }) {
   const tx = useText();
   const w = useWork(),
     standard = defaultDates(w),
@@ -289,7 +279,7 @@ function GscDashboard({ m, dither }: { m: ReturnType<typeof useMetrics>; dither:
   const liveKeys = m.active.filter((k) => k !== 'position' || !noQuery);
   const vs = w.compare !== 'off' && (standard || time.data?.hasCompare);
   return (
-      <div className={'stack loose' + (dither ? ' gsc-dither' : '')}>
+      <div className="stack loose gsc-dither">
         {event && w.prevStart && w.prevEnd && (
           <div className={'panel time-compare' + (event.kind === 'note' ? ' time-note' : '')}>
             <div className="compare-description">
@@ -359,7 +349,7 @@ function GscDashboard({ m, dither }: { m: ReturnType<typeof useMetrics>; dither:
           {totals ? (
             <KPIs
               data={totals}
-              trendRows={dither ? (time.data?.rows ?? []) : undefined}
+              trendRows={time.data?.rows ?? []}
               from={lastTotals.current}
               active={liveKeys}
               toggle={m.toggle}
@@ -375,7 +365,7 @@ function GscDashboard({ m, dither }: { m: ReturnType<typeof useMetrics>; dither:
             <Wait state={time}>
               {time.data?.empty ? <div className="gsc-wait">{tx('当前范围暂无数据')}</div> :
               <Chart
-                dither={dither}
+                dither
                 keys={liveKeys.length ? liveKeys : ['clicks']}
                 rows={time.data?.rows}
                 compare={vs}

@@ -1,7 +1,8 @@
 'use client';
 import { CountryFlag } from './country-flag';
-import { useEffect, useRef, useState } from 'react';
-import { Line, LineChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnalyticsTiles, AnalyticsTrend, AnalyticsLegend } from './ga-ink';
+import { gaCalendar } from './ga-trend';
 import { request, useAsync, useWork, day, previous, type Obj, num } from './data';
 import { Select, Table, Problem, Export, Btn, Seg } from './ui';
 import { countryName } from './filter-model';
@@ -128,6 +129,16 @@ function Panel({ site }: { site: string }) {
     id + JSON.stringify(prev),
     () => read(view, prev),
     enabled && trend && w.compare !== 'off',
+  );
+  const comparing = w.compare !== 'off';
+  const priorTotals = useAsync(
+    id + 'total' + JSON.stringify(prev),
+    () => read('totals', prev),
+    enabled && view === 'overview' && comparing,
+  );
+  const days = useMemo(
+    () => trend && data.data?.rows ? gaCalendar(data.data.rows, start, end) : [],
+    [trend, data.data, start, end],
   );
   async function action(action: string) {
     B(true);
@@ -273,7 +284,7 @@ function Panel({ site }: { site: string }) {
         {msg}
       </div>
     );
-  const all: Obj[] = data.data?.rows || [],
+  const all: Obj[] = trend ? days.filter(day => !day.missing) : data.data?.rows || [],
     rows = all.filter((r) =>
       [r.date, r.name, r.opportunity].join(' ').toLowerCase().includes(query.toLowerCase()),
     );
@@ -307,20 +318,10 @@ function Panel({ site }: { site: string }) {
     all: keys,
   };
   const visible = grouped ? groups[group] : keys;
-  const series = trend
-    ? all.map((r) => ({
-        date: r.date,
-        now: r[metric],
-        before: compare.data?.rows?.find(
-          (p: Obj) =>
-            Date.parse(p.date) - Date.parse(prev.start_date) === Date.parse(r.date) - Date.parse(start),
-        )?.[metric],
-      }))
-    : [];
   return (
     <div className="stack ga-report">
       {view !== 'realtime' && <FilterBar basic />}
-      <div className="panel p20 stack">
+      <div className="panel p20 stack ga-summary">
         <div className="ga-bar">
           <strong>Google Analytics 4</strong>
           <div className="row wrap">
@@ -399,22 +400,14 @@ function Panel({ site }: { site: string }) {
               (totals.error ? (
                 <Problem message={totals.error} retry={totals.retry} />
               ) : (
-                <div className="ga-kpis">
-                  {['sessions', 'activeUsers', 'screenPageViews', 'keyEvents'].map((k) => (
-                    <button key={k} aria-pressed={metric === k} onClick={() => T(k)}>
-                      <span>{names[k]}</span>
-                      <strong>{fmt(k, totals.data?.rows?.[0]?.[k])}</strong>
-                    </button>
-                  ))}
-                </div>
+                <AnalyticsTiles days={days} totals={totals.data?.rows?.[0]} prior={priorTotals.data?.rows?.[0]}
+                  metric={metric} choose={T} names={names} compare={comparing} />
               ))}
+            {priorTotals.error && <Problem message={priorTotals.error} retry={priorTotals.retry} />}
             {trend && (
               <>
                 <div className="ga-bar">
-                  <div className="ga-legend fine">
-                    <span>本期</span>
-                    {w.compare !== 'off' && <span>对比期</span>}
-                  </div>
+                  <AnalyticsLegend metric={metric} compare={comparing} />
                   <Select
                     aria-label="趋势指标"
                     value={metric}
@@ -428,45 +421,8 @@ function Panel({ site }: { site: string }) {
                   )}
                 </div>
                 {compare.error && <Problem message={compare.error} retry={compare.retry} />}
-                <ResponsiveContainer width="100%" height={215}>
-                  <LineChart data={series} margin={{ top: 10, right: 24, left: 0, bottom: 4 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                    <XAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 12, fill: 'var(--muted)' }}
-                      tickMargin={9}
-                      dataKey="date"
-                      tickFormatter={(s) => s.slice(5)}
-                      minTickGap={28}
-                    />
-                    <YAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fontSize: 12, fill: 'var(--muted)' }}
-                      width={56}
-                      tickFormatter={(v) => fmt(metric, v)}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        background: 'var(--bg)',
-                        border: '1px solid var(--line)',
-                        borderRadius: 6,
-                      }}
-                      formatter={(v) => fmt(metric, Number(v))}
-                    />
-                    <Line dataKey="now" name="本期" stroke="#235bff" strokeWidth={2} dot={false} />
-                    {w.compare !== 'off' && (
-                      <Line
-                        dataKey="before"
-                        name="对比期"
-                        stroke="#8996ae"
-                        strokeDasharray="4 4"
-                        dot={false}
-                      />
-                    )}
-                  </LineChart>
-                </ResponsiveContainer>
+                <AnalyticsTrend days={days} prior={compare.data?.rows ?? []} priorStart={prev.start_date}
+                  compare={comparing} metric={metric} fmt={fmt} />
               </>
             )}
             {history && (

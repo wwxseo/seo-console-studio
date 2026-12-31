@@ -47,7 +47,10 @@ export function useTileCursor(rows?: Obj[]) {
   return { index, events, clear, move: (i: number) => { if (i !== index) set({ rows, index: i }); } };
 }
 
-const phases: Record<string, number> = { clicks: .7, impressions: 3.9, ctr: 5.8, position: 8.4 };
+const phases: Record<string, number> = {
+  clicks: .7, impressions: 3.9, ctr: 5.8, position: 8.4,
+  sessions: .7, activeUsers: 3.9, screenPageViews: 5.8, keyEvents: 8.4,
+};
 
 const InkCanvas = React.memo(function InkCanvas({ fill, metric }: { fill: string; metric: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);

@@ -130,7 +130,7 @@ export function RowSpark({
     </svg>
   );
 }
-function Rolling({ value, from }: { value: string; from?: string }) {
+export function Rolling({ value, from }: { value: string; from?: string }) {
   const old = useRef(value);
   const previous = from ?? old.current;
   useEffect(() => {
