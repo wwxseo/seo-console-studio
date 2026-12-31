@@ -6,6 +6,7 @@ import {
   Globe,
   Users,
   ChevronUp,
+  ChevronLeft,
   ChevronDown,
   Settings,
   Megaphone,
@@ -315,12 +316,33 @@ function PrivateConsole() {
     },
     [view],
   );
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    try { setCompact(localStorage.getItem('studio.sidebar.compact') === '1'); }
+    catch { /* Storage is optional in private browsing. */ }
+  }, []);
+  const toggleSidebar = useCallback(() => {
+    setCompact(!compact);
+    try { localStorage.setItem('studio.sidebar.compact', compact ? '0' : '1'); }
+    catch { /* Keep the in-memory preference. */ }
+  }, [compact]);
   const refresh = useCallback(() => {
     clearReads(true);
     setRev((v) => v + 1);
   }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' &&
+        !e.defaultPrevented && !e.isComposing && profile.layout !== 'top' &&
+        window.matchMedia('(min-width: 768px)').matches &&
+        !(e.target instanceof HTMLElement && (e.target.isContentEditable ||
+          e.target.closest('input,textarea,select,[role="textbox"]'))) &&
+        !document.querySelector('.shade,dialog[open]')
+      ) {
+        e.preventDefault();
+        if (!e.repeat) toggleSidebar();
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (view.site) switchOpen((s) => !s);
@@ -340,7 +362,7 @@ function PrivateConsole() {
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [view.site]);
+  }, [view.site, profile.layout, toggleSidebar]);
   useEffect(() => {
     document.title = view.site
       ? t(tabName(view.tab)) + ' · ' + domain(view.site) + ' · Search Console Studio'
@@ -459,23 +481,31 @@ function PrivateConsole() {
       <BrandMark />
     </button>
   );
+  const toggleLabel = profile.lang === 'en'
+    ? (compact ? 'Expand sidebar' : 'Collapse sidebar')
+    : (compact ? '展开侧边栏' : '折叠侧边栏');
   const selection = !!view.site;
   return (
     <Work.Provider value={ctx}>
       {!user?.bootstrap?.demo && sites.includes(ctx.site) && <OnSiteTasks site={ctx.site} />}
       <div
-        className={'workspace ' + (profile.layout === 'top' ? 'nav-top ' : '') + (openMenu ? 'nav-open' : '')}
+        className={'workspace ' + (profile.layout === 'top' ? 'nav-top ' : compact ? 'nav-compact ' : '') + (openMenu ? 'nav-open' : '')}
       >
         {openMenu && <div className="drawer-mask" onClick={() => setOpen(false)} />}
         <aside className="sidebar">
           <div className="brand-row">
             {logo}
             {user?.bootstrap?.demo && <span className="demo-flag">演示</span>}
+            <button type="button" className="sidebar-toggle" aria-label={toggleLabel}
+              aria-expanded={!compact} aria-controls="studio-nav" aria-keyshortcuts="Meta+B Control+B"
+              title={toggleLabel + ' (⌘B / Ctrl+B)'} onClick={toggleSidebar}>
+              <ChevronLeft size={17} />
+            </button>
             <IconBtn className="mobile" title="关闭导航" onClick={() => setOpen(false)}>
               <X />
             </IconBtn>
           </div>
-          <nav ref={navigation} aria-label={t('站点导航')}>
+          <nav id="studio-nav" ref={navigation} aria-label={t('站点导航')}>
             {meta.map(([group, items]) => (
               <div key={group} className="nav-group">
                 {group && <div className="nav-cat">{t(group)}</div>}
@@ -484,25 +514,25 @@ function PrivateConsole() {
                   if (tab.endsWith('-graph'))
                     return (
                       <a
-                        className={cls}
+                        className={cls} title={compact && profile.layout !== 'top' ? t(name) : undefined}
                         key={tab}
                         href={'/tools/' + tab + '/'}
                         target="_blank"
                         rel="noreferrer"
                       >
                         <Icon />
-                        {t(name)}
+                        <span className="sidebar-name">{t(name)}</span>
                       </a>
                     );
                   return (
                     <button
                       key={tab}
                       aria-current={tab === view.tab ? 'page' : undefined}
-                      className={cls}
+                      className={cls} title={compact && profile.layout !== 'top' ? t(name) : undefined}
                       onClick={() => nav({ tab })}
                     >
                       <Icon />
-                      {t(name)}
+                      <span className="sidebar-name">{t(name)}</span>
                       {tab === 'notes' && sites.includes(view.site) && <Due site={view.site} />}
                     </button>
                   );
@@ -713,7 +743,7 @@ function Account({ ctx: w, open, set }: { ctx: ContextType; open: boolean; set: 
   ];
   return (
     <div ref={r} className="account-box">
-      <button className="account" aria-expanded={open} onClick={() => set(!open)}>
+      <button className="account" title={zh ? '账户菜单' : 'Account menu'} aria-expanded={open} onClick={() => set(!open)}>
         <span className="avatar">
           {name[0]?.toUpperCase()}
           {w.user.bootstrap?.avatar?.startsWith('https://lh3.googleusercontent.com/') && (
