@@ -202,7 +202,7 @@ import { MCPSettings, APISettings, Extension } from './settings-tools';
 import { MailSettings } from './mail';
 import { Connections } from './connections';
 import historyLog from './releases.json';
-function EventItem({ entry, initial = false }: { entry: string[]; initial?: boolean }) {
+function EventItem({ entry, initial = false, version }: { entry: string[]; initial?: boolean; version?: string }) {
   const [open, show] = useState(initial);
   const tx = useText();
   const [kind, title, detail] = entry;
@@ -212,7 +212,7 @@ function EventItem({ entry, initial = false }: { entry: string[]; initial?: bool
         {tx(kind)}
       </span>
       <div>
-        <p>{tx(title)}</p>
+        <p>{version && <small className="muted">{version} · </small>}{tx(title)}</p>
         {detail &&
           (open ? (
             <p className="muted log-more">{tx(detail)}</p>
@@ -225,27 +225,54 @@ function EventItem({ entry, initial = false }: { entry: string[]; initial?: bool
     </li>
   );
 }
-function EventDay({ row, first }: { row: any; first: boolean }) {
-  const [date, items] = row as [string, string[][]];
+type Change = { entry: string[]; version?: string };
+type Day = { date: string; versions: string[]; changes: Change[] };
+
+const days = new Map<string, Day>();
+for (const [label, entries] of historyLog as [string, string[][]][]) {
+  const match = label.match(/^(?:(.+) · )?(v\d+\.\d+\.\d+)$/);
+  const date = match ? match[1] || '早期版本' : label;
+  const version = match?.[2];
+  const day: Day = days.get(date) ?? { date, versions: [], changes: [] };
+  if (version) day.versions.push(version);
+  for (const [kind, ...text] of entries) {
+    day.changes.push({ entry: [kind === '新增' ? '新功能' : kind, ...text], version });
+  }
+  days.set(date, day);
+}
+
+const highlights: Record<string, string> = {
+  '2026年12月31日': '新增实时访客明细和访问路径，改进 IP 定位与显示，扩展 GA4、Bing 和 Yandex 报表。',
+  '2026年12月30日': '加快工作台和排名追踪的加载速度，优化报表缓存。',
+};
+
+function EventDay({ day }: { day: Day }) {
+  const { date, versions, changes } = day;
   const [open, show] = useState(false);
   const tx = useText();
-  const newer = items.filter((x) => x[0] === '新功能'),
-    others = items.filter((x) => x[0] !== '新功能');
-  const counts = ['改进', '修复']
-    .map((k) => [k, others.filter((x) => x[0] === k).length] as const)
-    .filter((x) => x[1]);
+  const grouped = versions.length > 1;
+  const visible = grouped ? [] : changes.filter(({ entry }) => entry[0] === '新功能');
+  const hidden = grouped ? changes : changes.filter(({ entry }) => entry[0] !== '新功能');
+  const counts = new Map<string, number>();
+  for (const { entry: [kind] } of hidden) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const summary = Array.from(counts, ([kind, n]) => n + ' ' + tx('项') + tx(kind)).join('、');
   return (
     <section>
-      <h2>{date}</h2>
+      <h2>
+        {tx(date)}
+        {versions.length > 0 && ' · ' + versions[0]}
+        {grouped && ' · ' + versions.length + ' ' + tx('个版本')}
+      </h2>
+      {grouped && highlights[date] && <p>{tx(highlights[date])}</p>}
       <ul>
-        {[...newer, ...(open ? others : [])].map((entry, i) => (
-          <EventItem key={i} entry={entry} initial={first && i === 0} />
+        {[...visible, ...(open ? hidden : [])].map(({ entry, version }, i) => (
+          <EventItem key={i} entry={entry} version={grouped ? version : undefined} />
         ))}
       </ul>
-      {!!others.length && (
+      {!!hidden.length && (
         <div className="fine">
-          {!open && tx('另有 ')}
-          {!open && counts.map(([k, n]) => n + ' ' + tx('项') + tx(k)).join('、')}{' '}
+          {!open && visible.length > 0 && tx('另有 ')}
+          {!open && summary}{' '}
           <button aria-expanded={open} onClick={() => show(!open)}>
             {tx(open ? '收起' : '展开')}
           </button>
@@ -259,8 +286,8 @@ export function Changelog() {
   return (
     <div className="changelog stack loose">
       <h1>{tx('更新日志')}</h1>
-      {historyLog.map((row, i) => (
-        <EventDay row={row} key={String(row[0])} first={i === 1 || i === 3} />
+      {Array.from(days.values()).map((day) => (
+        <EventDay day={day} key={day.date} />
       ))}
     </div>
   );
