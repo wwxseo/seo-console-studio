@@ -1,3 +1,4 @@
+import {cloudTools,cloudView} from './cloud-ops';
 import type { EdgeLocation } from './visit-location';
 import {historyTools,visitorHistory} from './visitor-history';
 import { collectVisit, visitorControl } from './visitors';
@@ -98,13 +99,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.7.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.8.0' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.7.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.8.0' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -130,12 +131,18 @@ async function mcp(req: Request, env: Cloudflare.Env) {
         })),
         ...noteTools,
         gaTool,
-        ...historyTools,
+        ...historyTools,...cloudTools,
       ],
     });
   if (method !== 'tools/call') return err(-32601, 'Unknown method');
   const name = params?.name;
   const who = usesLocalKey(req) ? await serviceIdentity(req, env, 'mcp', name) : { ...owner(req, env), env };
+  if(cloudTools.some(tool=>tool.name===name)){
+    if(who.env.profileRef||who.id.includes('::')||req.headers.has('x-seo-account'))throw new Issue(403,'请使用主账号。')
+    const data=await cloudView(who.env,who.id)
+    const value=name==='get_cloudflare_runs'?data.operations:name==='get_cloudflare_backup'?{database:data.database,backup:data.backup,io:data.io}:data
+    return ok({content:[{type:'text',text:JSON.stringify(value)}]})
+  }
   env = await scopedSources(who.env, who.id);
   if (historyTools.some(t=>t.name===name)) {
     try {
@@ -243,6 +250,13 @@ export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeL
     }
     const user = owner(req, env);
     const principal = user.id;
+    if(url.pathname==='/api/cloud-ops'){
+      if(req.method!=='POST'||req.headers.has('x-seo-account'))throw new Issue(403,'请使用主账号。')
+      sameOrigin(req)
+      const input=await payload(req)
+      if(input.action!=='status'&&(!['retry','backup'].includes(input.action)||input.confirmed!==true||user.id==='demo'))throw new Issue(400,'无效的操作。')
+      return json(await cloudView(env,user.id,input.action))
+    }
     if (url.pathname === '/api/accounts') {
       if (req.method !== 'POST') throw new Issue(405, '请使用 POST。');
       sameOrigin(req);

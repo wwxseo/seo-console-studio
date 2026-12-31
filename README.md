@@ -446,3 +446,12 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 前台可见时约每分钟上报，工作台每 30 秒刷新，最近两分钟收到数据的会话计入在线。浏览两个不同产品、可见满三分钟或触发联系事件即标高意向，仅作筛选参考。每站每日约 5000 个会话，每会话最多 100 个页面，单页最长 30 分钟。按上海日期分桶，历史数据随库保存，当前无自动清理。屏蔽脚本、多标签、跨日和缺失同意均可能影响计数。
 
 POST /api/visit 仅接收 2 KiB 内的上报，统一返回 204；在登录后查看列表确认入库。安装 ID 与 Origin 是公开的，请在代理层对此路径限流。浏览器提交的事件可伪造，不应用于计费或身份验证。暂停接收可保留历史；回滚时移除主题 render 行并恢复旧版工作台。
+
+## Cloudflare 管理中心 v2.8.0
+
+管理员可从平台 → Cloudflare 查看采集状态、运行记录、D1 归档和 Gmail 故障通知。爬虫分析仍使用单独的 Zone 只读授权。管理中心无需改变商店 DNS。
+
+1. 为工作台与专用 Worker 配置相同的随机 STUDIO_CRON_SECRET（至少 40 字符），使用密钥存储。STUDIO_ORIGIN 指向工作台 HTTPS 源。勿提交任何密钥。仅启用一个采集调度器。
+2. 准备专用 D1，执行 scripts/cloudflare/schema.sql，将其绑定为 Worker 的 DB。部署 scripts/cloudflare/worker.mjs，关闭公开路由。UTC Cron 分别设为 `0 1 * * *`、`10,25 1 * * *`、`2,7,12,17,22,27,32,37,42,47,52,57 * * * *`。第三项轮询手动任务，并在北京时间 09:00 后按日执行备份。首次连接会初始化，空库不会覆盖有效副本。失败约半小时后再试。
+3. 通过签名 POST /api/daily-run 交换任务及密文。D1 容量为整库大小，读写统计仅计归档分片，不代表账单。按行号、采集时间与长度识别变更，回读校验密文，保留最近七个不同版本。仅含主账号 search_days、search_runs、search_windows。保管原 SITE_VAULT_KEY 与 STUDIO_OWNER_ID。使用 Wrangler 导出 studio_manifest 和 studio_archive 到隔离 SQLite 数据库后，在安全环境设置上述环境变量并执行 `node scripts/cloudflare/restore.mjs copy.sqlite recovered.json [revision]`（Node 24）。输出明文用于核验，禁止公开，不自动覆盖生产库。
+4. 从工作台设置配置 Gmail 发件人。同类失败每日最多提醒管理员一次。Worker 停止、工作台失联或 Gmail 授权失效时通知可能无法送达。主账号 MCP 只读查询 get_cloudflare_status、get_cloudflare_runs、get_cloudflare_backup。回退时先恢复原 Worker 定时配置，再回退应用版本，保留独立归档。

@@ -1,3 +1,4 @@
+import {cron} from '../lib/seo/cron';
 import { proxyLocation } from '../lib/seo/visit-location';
 import { startBackground } from './background';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -62,7 +63,7 @@ async function boot() {
       'origin',
       'sec-fetch-site',
       'x-seo-account',
-      'x-studio-start',
+      'x-studio-start','x-job-time','x-job-mac','x-job-action',
       'idempotency-key',
     ]) {
       const v = input.headers[h];
@@ -71,7 +72,7 @@ async function boot() {
     if (
       method === 'POST' &&
       !headers.has('origin') &&
-      !['/api/mcp', '/mcp'].includes(path) &&
+      !['/api/mcp', '/mcp','/api/daily-run'].includes(path) &&
       !path.startsWith('/api/v1/')
     )
       return fail(403, '仅接受同源请求。');
@@ -89,6 +90,7 @@ async function boot() {
       body = Buffer.concat(blocks).toString('utf8');
     }
     const req = new Request(url, { method, headers, body });
+    if(path==='/api/daily-run'&&!demo)return cron(req,{...env,...{STUDIO_CRON_SECRET:process.env.STUDIO_CRON_SECRET}});
     const actor = sessions.current(req);
     if (path === '/login') {
       if (actor) return redirect(nextPage(req));

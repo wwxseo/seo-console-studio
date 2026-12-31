@@ -130,7 +130,7 @@ export const documentation = (origin: string, kind: string) => {
   if (kind !== 'openapi.json') throw new Issue(404, '未找到该文档。');
   return {
     openapi: '3.1.0',
-    info: { title: 'Search Console Studio · Private API', version: '2.7.0', description: notice },
+    info: { title: 'Search Console Studio · Private API', version: '2.8.0', description: notice },
     servers: [{ url: origin }],
     components: {
       securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Site API Key' } },

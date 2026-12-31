@@ -15,6 +15,7 @@ import {
 import { request, useRead, useAsync, useWork, errorText, domain, clearReads, type Obj } from './data';
 import { Btn, Wait, Busy, Problem, Seg, Modal, IconBtn, Select, Notice } from './ui';
 import { useText } from './i18n';
+import {CloudCenter} from './cloud-center';
 import { Merchant, Crawler } from './commerce';
 
 const service: Obj = {
@@ -341,6 +342,11 @@ export function Connections({ site }: { site: string }) {
   );
 }
 export function PlatformPanel({ kind }: { kind: 'gmc' | 'cloudflare' }) {
+ const w=useWork()
+ const panel=<ConnectedPanel kind={kind}/>
+ return kind==='cloudflare'&&!w.user.reader&&!w.user.account?<CloudCenter>{panel}</CloudCenter>:panel
+}
+function ConnectedPanel({ kind }: { kind: 'gmc' | 'cloudflare' }) {
   const w = useWork(),
     tx = useText(),
     c = useConnections(w.site);

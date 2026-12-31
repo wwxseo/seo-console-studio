@@ -13206,3 +13206,11 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
 .hist-chart i{display:block;max-width:44px;background:#84a6ed;border-radius:3px 3px 0 0}
 .hist-chart div:hover i{background:#295ed1}
 .hist-chart small{display:block;white-space:nowrap;color:var(--muted);height:20px;margin-top:6px;font-size:11px}
+
+.cf280-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:12px}
+.cf280-grid>.panel,.cf280-empty{padding:18px}
+.cf280-grid strong{display:block;font-size:23px;letter-spacing:-.025em;margin:10px 0 5px;font-weight:600}
+.cf280 small{opacity:.68}
+.cf280 .tablebox{overflow:auto}
+.cf280 .tablebox td,.cf280 .tablebox th{white-space:nowrap;padding:12px 15px}
+.cf280>.row{max-width:100%;overflow-x:auto}

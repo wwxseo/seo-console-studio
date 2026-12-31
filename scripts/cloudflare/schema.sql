@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS studio_archive (version TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(version,part));
+CREATE TABLE IF NOT EXISTS studio_manifest (revision TEXT PRIMARY KEY,created INTEGER NOT NULL,content TEXT NOT NULL);
