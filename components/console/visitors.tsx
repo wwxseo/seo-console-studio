@@ -2,7 +2,9 @@
 import { Journey, JourneyButton, evidence } from './journey';
 import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
-import { useEffect, useState, Fragment } from 'react';
+import { Insights } from './visit-insights';
+import { analyze,suspect } from './visit-analysis';
+import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
 import { Btn, TotalStrip } from './ui';
 import { countryName } from './filter-model';
@@ -18,6 +20,7 @@ function summarize(r: Obj) {
     pages,
     seconds,
     contacts,
+    warning: suspect(r.pages),
     countryLabel: r.country ? countryName(r.country) : '未知',
     ai: ['ChatGPT', 'Gemini', 'Perplexity', 'Claude'].includes(r.source),
     intent:
@@ -91,17 +94,24 @@ function Report({ site }: { site: string }) {
   const rows: Obj[] = data?.rows || [],
     online = (r: Obj) => Date.now() - r.last < 120000;
   const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
-  const filtered = rows.filter(
+  const [focus,setFocus]=useState({key:'',label:''});
+  const base = useMemo(()=>rows.filter(
     (r) =>
       Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
       r.pages.length >= Number(filters.min || 1) &&
       (!filters.intent || r.intent) &&
       (!filters.online || online(r)),
-  );
+  ),[rows,filters]);
+  const stats = useMemo(()=>analyze(base as Parameters<typeof analyze>[0]),[base]);
+  const filtered=focus.key ? base.filter(r=>stats.groups.get(focus.key)?.has(r.sid)) : base;
+  function choose(key:string,label:string){
+    setFocus(key===focus.key?{key:'',label:''}:{key,label});
+    setLimit(100);
+  }
   const selected = filtered.find(r=>r.sid===detail);
   function filter(k: string, v: any) {
+    choose("","");
     setFilters({ ...filters, [k]: v });
-    setLimit(100);
   }
   return (
     <div className="stack ga-report visits220">
@@ -120,13 +130,14 @@ function Report({ site }: { site: string }) {
                 if (!e.target.value || e.target.value === (date || today())) return;
                 setDate(e.target.value === today() ? '' : e.target.value);
                 setData(undefined);
+                choose("","");
                 setFilters({});
               }}
             />
             <Btn
               onClick={() => {
                 setDate('');
-                if (date) setData(undefined);
+                if (date) {setData(undefined); choose('','');setFilters({});}
                 setRefresh((n) => n + 1);
               }}
             >
@@ -180,7 +191,9 @@ function Report({ site }: { site: string }) {
               ['AI 来源', rows.filter((r) => r.ai).length],
             ]}
           />
+          <Insights stats={stats} total={base.length} day={data.day} active={focus.key} pick={choose}/>
           <div className="panel ga-details">
+            {focus.key && <div className="vi-active">分析筛选 · {focus.label}（{filtered.length} 条） <button type="button" onClick={()=>choose('','')}>清除分析筛选</button></div>}
             <div className="ga-bar">
               <div className="row wrap">
                 {Object.entries(options).map(([k, label]) => (
@@ -302,6 +315,7 @@ function Report({ site }: { site: string }) {
                         <td>
                           {r.pages.length} 页 {r.intent && <span className="ga-tag">高意向</span>}
                           <div className="fine">{duration(r.seconds)}</div>
+                          {r.warning&&<span className="ga-tag" title={r.warning}>疑似机器人</span>}
                         </td>
                         <td>{r.contacts || '—'}</td>
                         <td>

@@ -1,0 +1,63 @@
+import {useState} from 'react';
+import {analyze,depthNames} from './visit-analysis';
+type Stats=ReturnType<typeof analyze>;
+const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康'];
+const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
+export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
+  const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
+  const n=s.count;
+  const has=(path:string)=>path.toLowerCase().includes(query.trim().toLowerCase());
+  const entries=tab===1?s.entries.filter(x=>has(x.path)):[];
+  const edges=tab===2?s.edges.filter(x=>has(x.from)||has(x.to)):[];
+  const actions=tab===2?s.actions.filter(x=>has(x.path)||has(x.event)):[];
+  const metric=(key:string,label:string,hint:string)=>(
+    <button type="button" key={key} disabled={!n(key)} aria-pressed={active===key}
+      className="vi-metric" onClick={()=>pick(key,label)}>
+      <span>{label}<small className="fine">{hint}</small></span>
+      <span className="vi-track"><i style={{width:pct(n(key),total)}} /></span>
+      <b>{n(key)} <small>{pct(n(key),total)}</small></b>
+    </button>);
+  return <details className="panel vi-panel">
+    <summary>访客分析 <span className="fine">{day}　跨路径 {n('cross')}　国家未知 {n('unknown')}　疑似机器人 {n('bot')}</span></summary>
+    <div className="vi-body">
+      <div className="row wrap">{tabs.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
+        onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
+      <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
+      {!total?<p>暂无匹配会话</p>:<>
+        {tab===0&&<>
+          {depthNames.map((label,i)=>metric('depth:'+i,label,i===0?'仅记录一次浏览':'包含同页重复打开'))}
+          {metric('cross','访问不同路径','至少两个不同网址路径，与上方分组有重叠')}
+          {metric('repeat','仅重复同一路径','多次打开同一页，未记录跳转')}
+        </>}
+        {(tab===1||tab===2)&&<>
+          <input aria-label="搜索路径" className="textctl" placeholder="搜索路径" value={query} onChange={e=>{search(e.target.value);more(10)}}/>
+          {tab===1?<><p className="fine">入口取首个记录页。续览率为随后查看其他路径的会话占比，联系按会话去重。</p>
+            {entries.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,'入口 '+e.path)}>
+              <span>{e.path}</span><span>{e.n} 会话　续览 {e.next}（{pct(e.next,e.n)}）　联系 {e.contacts}</span>
+            </button>)}</>:<><p className="fine">按进入时间排列，忽略连续同路径。共 {s.transitions} 次跨路径浏览，多标签页顺序不一定代表直接点击。</p>
+            {edges.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,e.from+' → '+e.to)}>
+              <span>{e.from} <b>→</b> {e.to}</span><span>{e.n} 次　{n(e.key)} 会话</span>
+            </button>)}</>}
+          {actions.length>0&&<><p className="fine">发生联系事件的页面 · 同一页同类事件只计一次，点击不等于有效询盘。</p>
+          {actions.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,e.path+' → '+e.event)}>
+          <span>{e.path} <b>→</b> {e.event}</span><span>{n(e.key)} 会话</span></button>)}</>}
+          {!entries.length&&!edges.length&&!actions.length&&<p>暂无匹配路径</p>}
+          {Math.max(entries.length,edges.length,actions.length)>limit&&<button type="button" onClick={()=>more(limit+25)}>显示更多路径</button>}
+        </>}
+        {tab===3&&<>
+          {metric('bot','疑似机器人','短时间高频打开页面，明细中可查看原因')}
+          <p className="fine">12 秒内至少 8 次浏览，或 30 秒内连续打开同一路径至少 6 次。快速刷新也可能触发。国家未知、直接访问或停留短均不会单独触发。只标记，不删除。</p>
+        </>}
+        {tab===4&&<>
+          {metric('unknown','国家未知','定位尚未返回或不可用，仍计入会话')}
+          {metric('zero','可见时长为零','可能快速离开或未收到后续上报')}
+          {metric('legacy','缺少来源依据','包含旧版记录，直接访问已注明无来源信息的除外')}
+          {metric('cap','达到单会话记录上限','已记录 100 页，后续新页可能缺失')}
+          {metric('clock','时间异常','单页可见时长超过记录跨度 5 秒以上，检查设备时钟')}
+          {s.eligible?metric('split','疑似会话断开','同 IP 和终端在 2 分钟内以新会话访问另一页，统计涉及的会话'):<p className="fine">缺少完整 IP，无法核对跨会话连续性。</p>}
+          <p className="fine">连续性可比 {s.eligible} 条。共享网络可能误判，不自动合并。各项可重叠。仅检查已收到的记录，无法判断从未上报的访问。</p>
+        </>}
+      </>}
+    </div>
+  </details>
+}

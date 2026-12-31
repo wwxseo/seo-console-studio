@@ -125,6 +125,7 @@ export function Journey({
         </div>
       </section>
       <section>
+        {r.warning && <p className="fine">疑似机器人 · {r.warning}</p>}
         <strong>访问时间线</strong>
         <ol>
           {r.pages.map((p: Obj, i: number) => {

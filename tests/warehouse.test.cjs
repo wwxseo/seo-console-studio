@@ -1490,3 +1490,42 @@ test('Visitor journey keeps page order and rejects arbitrary source evidence',()
  assert.equal(mergeVisit(merged,base,4000).pages.length,2)
  assert.equal(mergeVisit(null,{...base,via:'UTM',host:'google.com'},3000).host,'')
 })
+
+const {analyze,depth,suspect}=require('../components/console/visit-analysis.ts');
+function visit240(sid,paths,ip='',start=0){
+ const pages=paths.map((path,i)=>({path,at:start+i*1000,seconds:1,events:[]}));
+ return {sid,pages,ip,device:'手机',last:pages.at(-1).at+1000};
+}
+test('访客分析区分浏览深度、同页重复与跨路径续览',()=>{
+ assert.deepEqual([1,2,3,5,6,100].map(depth),[0,1,2,2,3,3]);
+ const rows=[visit240('a',['/','/']),visit240('b',['/','/b','/','/b'])];
+ rows[1].pages[1].events=['WhatsApp'];rows[1].pages[3].events=['WhatsApp'];
+ const s=analyze(rows);
+ assert.equal(s.count('cross'),1);assert.equal(s.count('repeat'),1);
+ assert.equal(s.entries[0].next,1);assert.equal(s.entries[0].contacts,1);
+ assert.equal(s.transitions,3);assert.equal(s.edges[0].n,2);assert.equal(s.count(s.edges[0].key),1);
+ assert.equal(s.actions[0].n,2);assert.equal(s.count(s.actions[0].key),1);
+ assert.equal(analyze([]).count('unknown'),0);
+});
+test('国家缺失与高频行为分开，慢速浏览不误判',()=>{
+ const fast=visit240('a',Array.from({length:8},(_,i)=>'/'+i));
+ const repeats=visit240('b',Array(6).fill('/'));
+ const slow=visit240('c',Array(9).fill('/'));
+ slow.pages.forEach((p,i)=>p.at=i*10000);
+ assert.ok(suspect(fast.pages));assert.ok(suspect(repeats.pages));assert.equal(suspect(slow.pages),'');
+ const s=analyze([fast,repeats,slow,visit240('d',['/'])]);
+ assert.equal(s.count('bot'),2);assert.equal(s.count('unknown'),4);
+});
+test('连续性提示仅匹配完整 IP、同终端及两分钟内的不同路径，不合并',()=>{
+ const pair=(ip,at=121000,path='/b')=>analyze([visit240('a',['/'],ip),visit240('b',[path],ip,at)]);
+ assert.equal(pair('192.0.2.1').count('split'),2);
+ assert.equal(pair('192.0.2.*').eligible,0);assert.equal(pair('').count('split'),0);
+ assert.equal(pair('192.0.2.1',121001).count('split'),0);
+ assert.equal(pair('192.0.2.1',3000,'/').count('split'),0);
+});
+test('采集健康区分旧记录、零时长、时钟异常与页数上限',()=>{
+ const a=visit240('a',['/']);a.pages[0].seconds=0;a.via='无来源信息';
+ const b=visit240('b',Array(100).fill('/b'));b.pages[99].seconds=30;
+ const s=analyze([a,b]);
+ for(const key of ['legacy','zero','clock','cap'])assert.equal(s.count(key),1);
+});
