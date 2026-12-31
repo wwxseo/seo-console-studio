@@ -94,13 +94,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.9.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.9.1' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '1.9.0' },
+      serverInfo: { name: 'seo-console-studio', version: '1.9.1' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});

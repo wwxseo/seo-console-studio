@@ -58,13 +58,19 @@ export function hits(r: Item, d: Rules) {
     checks.push('排名');
   return checks;
 }
-export function due(d: Item, now = new Date()) {
+export function due(d: Item, now = new Date(Date.now())) {
   const tz = new Date(now.getTime() + 28800000),
     time = tz.getUTCHours() * 60 + tz.getUTCMinutes(),
     date = tz.toISOString().slice(0, 10);
   return ['alert', 'weekly'].filter(
     (k) =>
-      d[k] && d['done_' + k] !== date && (k === 'alert' ? time >= 510 : time >= 540 && tz.getUTCDay() === 1),
+      d[k] &&
+      d['done_' + k] !== date &&
+      !(
+        d['attempt_' + k]?.day === date &&
+        (d['attempt_' + k].sending || d['attempt_' + k].until > now.getTime() || d['attempt_' + k].tries >= 3)
+      ) &&
+      (k === 'alert' ? time >= 510 : time >= 540 && tz.getUTCDay() === 1),
   );
 }
 const asText = (v: any) =>
@@ -187,9 +193,11 @@ async function deliver(
   to: string,
   report: Item,
   id: string,
+  dispatch?: () => Promise<void>,
 ) {
   if (typeof token !== 'string')
-    return sendGmail(token, from, to, report.subject, report.text, id, report.html);
+    return sendGmail(token, from, to, report.subject, report.text, id, report.html, dispatch);
+  await dispatch?.();
   let res: Response;
   try {
     res = await fetch('https://api.resend.com/emails', {
@@ -206,7 +214,10 @@ async function deliver(
   } catch {
     throw new Issue(502, '连接邮件服务中断，请核对服务商记录，避免重复发送。');
   }
-  if (!res.ok) throw new Issue(502, '邮件服务返回 HTTP ' + res.status + '，请核对发件域名和授权。');
+  if (!res.ok)
+    throw Object.assign(new Issue(502, '邮件服务返回 HTTP ' + res.status + '，请核对发件域名和授权。'), {
+      rejected: res.status < 500 && res.status !== 408,
+    });
   const info = (await res.json()) as Item;
   if (!info.id) throw new Issue(502, '邮件服务未返回收件编号，请核对发送记录。');
   return { accepted: true };
@@ -305,10 +316,21 @@ export async function mailControl(env: Cloudflare.Env, user: Actor, b: Item) {
     );
   }
   if (b.action !== 'tick') throw new Issue(400, '无效的邮件操作。');
-  const kind = due(s.value)[0];
+  const available = due(s.value);
+  const kind = b.kind ? available.find((k) => k === b.kind) : available[0];
   if (!kind) return { idle: true };
-  const nonce = crypto.randomUUID();
-  s.value['done_' + kind] = dateAt();
+  const day = dateAt(),
+    slot = 'attempt_' + kind;
+  const previous = s.value[slot]?.day === day ? s.value[slot] : undefined;
+  const nonce = previous?.nonce || crypto.randomUUID();
+  const attempt = {
+    day,
+    nonce,
+    until: Date.now() + 180000,
+    tries: (previous?.tries || 0) + 1,
+    sending: false,
+  };
+  s.value[slot] = attempt;
   s.updated = await put(env, id, key, s.value, s.updated);
   try {
     const report = await mailReport(env, id, site, s.value, kind);
@@ -320,13 +342,24 @@ export async function mailControl(env: Cloudflare.Env, user: Actor, b: Item) {
               active = await read<Item>(env, id, server, {});
             if (fresh.updated !== s.updated || active.updated !== sender.updated)
               throw new Issue(409, '发件配置已变更，本次发送已取消。');
-            return deliver(sender.value.from, token, s.value.email, report, nonce);
+            if (dateAt() !== day) throw new Issue(409, '发送日期已变更。');
+            // Persist the uncertain state before dispatch. A timeout after
+            // acceptance must never cause a second Gmail delivery.
+            const dispatch = async () => {
+              attempt.sending = true;
+              s.updated = await put(env, id, key, s.value, s.updated);
+            };
+            return deliver(sender.value.from, token, s.value.email, report, nonce, dispatch);
           })();
-    s.value.last = { date: dateAt(), kind, ...result };
+    s.value['done_' + kind] = day;
+    delete s.value[slot];
+    s.value.last = { date: day, kind, ...result };
     s.value.error = '';
     await put(env, id, key, s.value, s.updated);
     return result;
   } catch (e) {
+    if (attempt.sending && (e as any)?.rejected === true) attempt.sending = false;
+    attempt.until = Date.now() + 300000;
     s.value.error = e instanceof Issue ? e.message : '邮件处理失败。';
     try {
       await put(env, id, key, s.value, s.updated);

@@ -2,7 +2,7 @@
 import { bySourceHost, sourceHost, exclusion } from '@/lib/seo/yandex';
 import { useText } from './i18n';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { collectBing } from './bing-analysis';
+import { aggregatePair, collectBing } from './bing-analysis';
 import { Flow } from './search-panels';
 import { BingCrawl } from './bing-crawl';
 import {
@@ -119,6 +119,11 @@ export function Bing() {
     !!d && d.source !== 'history' && (!compare || !!prev.data) && !grantId(),
   );
   const bundle = complete.data;
+  const custom = w.compare === 'custom' || w.compare === 'year';
+  const fallback = (key: 'queries' | 'pages') =>
+    custom && d
+      ? aggregatePair(d, prev.data || null, key)
+      : { rows: d?.[key] || [], lost: d?.['lost_' + key] || [], total: d?.['total_lost_' + key] };
   const notes = useRead('get_notes', { site_url: w.site, limit: 500 });
   const performance = (v: Obj) => ({
     ...v.summary,
@@ -130,14 +135,16 @@ export function Bing() {
         performance(d),
         prev.data
           ? performance(prev.data)
-          : {
-              clicks: d.summary.prev_clicks,
-              impressions: d.summary.prev_impressions,
-              position: d.summary.prev_position,
-              ctr: d.summary.prev_impressions
-                ? (100 * d.summary.prev_clicks) / d.summary.prev_impressions
-                : d.summary.prev_ctr,
-            },
+          : custom
+            ? {}
+            : {
+                clicks: d.summary.prev_clicks,
+                impressions: d.summary.prev_impressions,
+                position: d.summary.prev_position,
+                ctr: d.summary.prev_impressions
+                  ? (100 * d.summary.prev_clicks) / d.summary.prev_impressions
+                  : d.summary.prev_ctr,
+              },
       )
     : {};
   const priorDates = new Map<string, Obj>((prev.data?.daily || []).map((r: Obj) => [r.date, r]));
@@ -195,13 +202,13 @@ export function Bing() {
             )}
             <div className="grid2 report-pair">
               <DimensionPanel
-                initial={bundle?.queries || d?.queries || []}
+                initial={bundle?.queries || fallback('queries').rows}
                 bing
                 dimension="query"
                 preparing={complete.loading}
               />
               <DimensionPanel
-                initial={bundle?.pages || d?.pages || []}
+                initial={bundle?.pages || fallback('pages').rows}
                 bing
                 dimension="page"
                 preparing={complete.loading}
@@ -234,25 +241,29 @@ export function Bing() {
             <details className="panel bing-previous-only">
               <summary>{tx('上期出现、本期未出现的查询词和页面')}</summary>
               <div className="grid2 report-pair">
-                {['queries', 'pages'].map((k, i) => (
+                {(['queries', 'pages'] as const).map((k, i) => (
                   <section key={k}>
                     <div className="headrow">
                       <h3>{i ? tx('丢失页面') : tx('丢失查询词')}</h3>
                       <small>
                         {tx('共 ')}
-                        {num(d?.['total_lost_' + k])}
+                        {num(
+                          (i ? bundle?.pagesPartial : bundle?.partial) === false
+                            ? bundle?.['lost_' + k]?.length
+                            : fallback(k).total,
+                        )}
                         {tx(' 条')}
                       </small>
                       <span className="right" />
                       <Export
-                        rows={bundle?.['lost_' + k] || d?.['lost_' + k] || []}
+                        rows={bundle?.['lost_' + k] || fallback(k).lost || []}
                         name={'Bing-lost-' + k}
                         small
                       />
                     </div>
                     <Table
                       classname="minitable"
-                      rows={bundle?.['lost_' + k] || d?.['lost_' + k]}
+                      rows={bundle?.['lost_' + k] || fallback(k).lost}
                       cols={[{ key: i ? 'page' : 'query', w: '50%' }, 'prev_position', 'prev_clicks']}
                       click={(r) => w.detail('row', r)}
                     />

@@ -14,6 +14,15 @@ export function startBackground(env: Cloudflare.Env) {
     if (busy || stop || !ready(new Date())) return;
     busy = true;
     try {
+      try {
+        for (let i = 0; i < 100 && !stop; i++) {
+          const mail = await runDueMail(env, 'owner');
+          if (mail.failed) console.warn('Mail check failed');
+          if (!mail.remaining) break;
+        }
+      } catch {
+        console.warn('Mail check incomplete');
+      }
       const today = dateAt();
       if (finished !== today) {
         const call = (action: string) => refreshSearchHistory(env, 'owner', { action });
@@ -27,11 +36,6 @@ export function startBackground(env: Cloudflare.Env) {
         if (s.state === 'running' || s.state === 'pending' || dateAt() !== today) return;
         if (s.failed === 0 || retryDay === today) finished = today;
         console.log('Daily refresh', today, s.complete, s.failed, s.warnings);
-      }
-      for (let i = 0; i < 100 && !stop; i++) {
-        const mail = await runDueMail(env, 'owner');
-        if (mail.failed) console.warn('Mail check failed');
-        if (!mail.remaining || mail.failed) break;
       }
     } catch {
       console.warn('Daily check incomplete; retrying later');

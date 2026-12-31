@@ -62,9 +62,11 @@ export async function sendGmail(
   text: string,
   id: string,
   html?: string,
+  dispatch?: () => Promise<void>,
 ) {
   const raw = mime(from, to, subject, text, id, html);
   const token = await refreshGmail(grant);
+  await dispatch?.();
   try {
     const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
@@ -73,7 +75,10 @@ export async function sendGmail(
       headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
       body: JSON.stringify({ raw }),
     });
-    if (!r.ok) throw new Issue(502, 'Gmail API 返回 HTTP ' + r.status + '，请检查发信权限与配额。');
+    if (!r.ok)
+      throw Object.assign(new Issue(502, 'Gmail API 返回 HTTP ' + r.status + '，请检查发信权限与配额。'), {
+        rejected: r.status < 500 && r.status !== 408,
+      });
     if (((await r.json()) as any).id) return { accepted: true };
   } catch (e) {
     if (e instanceof Issue) throw e;

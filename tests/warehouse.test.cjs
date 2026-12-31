@@ -1181,3 +1181,162 @@ test('Bing reports keep official dates, isolate dimensions, skip unchanged impor
     global.fetch = old;
   }
 });
+
+for (const source of ['bing', 'yandex'])
+  test(source + ' retains omitted detail, updates corrections, archives prior chunks', async () => {
+    const env = environment();
+    await setup(env, [source]);
+    const old = global.fetch;
+    const route = source === 'bing' ? 'bing-history' : 'yandex-report';
+    const args = { site_url, dimension: 'QUERY', kind: 'collectDetails', confirmed: true };
+    const date = '2025-01-03';
+    try {
+      for (const names of [['A', 'B'], ['B', 'C'], ['B']]) {
+        global.fetch = async () =>
+          Response.json(
+            source === 'bing'
+              ? {
+                  d: names.map((Query) => ({
+                    Query,
+                    Date: '/Date(' + Date.parse(date) + '-0800)/',
+                    Clicks: 1,
+                    Impressions: names.length * 10,
+                    AvgImpressionPosition: 3,
+                  })),
+                }
+              : {
+                  count: names.length,
+                  text_indicator_to_statistics: names.map((value) => ({
+                    text_indicator: { value },
+                    statistics: [{ date, field: 'IMPRESSIONS', value: names.length * 10 }],
+                  })),
+                },
+          );
+        await post(env, route, args);
+      }
+      const data = await post(env, route, { ...args, kind: 'history', start: date, end: date });
+      assert.deepEqual(data.rows.map((x) => [x.text, x.impressions]).sort(), [
+        ['A', 20],
+        ['B', 10],
+        ['C', 20],
+      ]);
+      assert.equal(
+        env.sql.prepare("SELECT count(*) n FROM preferences WHERE pref_key LIKE '@previous:%'").get().n,
+        1,
+      );
+    } finally {
+      global.fetch = old;
+    }
+  });
+test('Bing compares selected aggregates without inferring losses from capped lists', () => {
+  const { buildBingWindow } = require('../components/console/bing-analysis.ts');
+  const report = (day, clicks) => ({
+    period: { start: day, end: day },
+    daily: [],
+    total_queries: 2,
+    total_pages: 2,
+    queries: [{ query: 'q', clicks, prev_clicks: 1 }],
+    pages: [{ page: 'p', clicks, prev_clicks: 1 }],
+  });
+  const cur = report('2025-06-01', 3),
+    prev = report('2024-06-01', 9);
+  prev.queries.push({ query: 'other', clicks: 12 });
+  const result = buildBingWindow(cur, prev, new Map());
+  assert.equal(result.queries[0].prev_clicks, 9);
+  assert.equal(result.pages[0].prev_clicks, 9);
+  assert.deepEqual(result.lost_queries, []);
+});
+test('failed generation retries after cooldown, successful skip closes day', async () => {
+  const env = environment(),
+    id = 'u1',
+    user = { id, email: 'demo@example.test' },
+    key = '@report-email:' + site_url;
+  const { put, read } = require('../lib/seo/store.ts'),
+    { encrypt } = require('../lib/seo/accounts.ts');
+  const provider = require('../lib/seo/provider.ts'),
+    { mailControl } = require('../lib/seo/mail.ts');
+  const now = Date.now,
+    original = provider.runTool;
+  let time = Date.parse('2026-12-31T03:00:00Z');
+  Date.now = () => time;
+  try {
+    const senderVersion = await put(
+      env,
+      id,
+      '@outgoing-mail',
+      { sealed: await encrypt(env, id, '@outgoing-mail', 'mock') },
+      0,
+    );
+    await put(env, id, key, { alert: true, senderVersion, watch: {} }, 0);
+    const run = () => mailControl(env, user, { action: 'tick', site: site_url });
+    provider.runTool = async () => {
+      throw Error('offline');
+    };
+    await assert.rejects(run(), /offline/);
+    assert.equal((await read(env, id, key, {})).value.done_alert, undefined);
+    assert.deepEqual(await run(), { idle: true });
+    time += 301000;
+    provider.runTool = async () => ({
+      period: {
+        current: { start: '2026-12-22', end: '2026-12-28' },
+        previous: { start: '2026-12-15', end: '2026-12-21' },
+      },
+      totals: { clicks: 12, impressions: 44 },
+    });
+    assert.deepEqual(await run(), { skipped: true });
+    assert.deepEqual(await run(), { idle: true });
+  } finally {
+    Date.now = now;
+    provider.runTool = original;
+  }
+});
+
+test('weekly mail retries rejection but never replays unknown delivery', async () => {
+  const env = environment(),
+    id = 'u1',
+    user = { id, email: 'demo@example.test' },
+    key = '@report-email:' + site_url;
+  const { put, read } = require('../lib/seo/store.ts'),
+    { encrypt } = require('../lib/seo/accounts.ts');
+  const provider = require('../lib/seo/provider.ts'),
+    { mailControl } = require('../lib/seo/mail.ts');
+  const now = Date.now,
+    original = provider.runTool,
+    old = global.fetch;
+  let time = Date.parse('2026-12-28T03:00:00Z'),
+    calls = 0;
+  Date.now = () => time;
+  try {
+    const senderVersion = await put(
+      env,
+      id,
+      '@outgoing-mail',
+      { sealed: await encrypt(env, id, '@outgoing-mail', 'mock') },
+      0,
+    );
+    await put(env, id, key, { weekly: true, senderVersion, watch: {} }, 0);
+    const run = () => mailControl(env, user, { action: 'tick', site: site_url, kind: 'weekly' });
+    provider.runTool = async () => ({
+      period: {
+        current: { start: '2026-12-22', end: '2026-12-28' },
+        previous: { start: '2026-12-15', end: '2026-12-21' },
+      },
+      totals: { clicks: 12, impressions: 44 },
+    });
+    global.fetch = async () => {
+      if (++calls === 1) return new Response(null, { status: 429 });
+      throw Error('timeout');
+    };
+    await assert.rejects(run(), /429/);
+    time += 301000;
+    await assert.rejects(run(), /中断/);
+    time += 301000;
+    assert.deepEqual(await run(), { idle: true });
+    assert.equal(calls, 2);
+    assert.equal((await read(env, id, key, {})).value.done_weekly, undefined);
+  } finally {
+    Date.now = now;
+    provider.runTool = original;
+    global.fetch = old;
+  }
+});

@@ -105,6 +105,51 @@ function departed(now: Observations, prior: Observations | undefined, key: 'quer
     }))
     .sort((a, b) => b.prev_clicks - a.prev_clicks || b.prev_impressions - a.prev_impressions);
 }
+// Aggregate reports embed the adjacent period. Only reuse that comparison
+// when its dates match. A missing key in a capped list is unknown.
+export function aggregatePair(current: Obj, prior: Obj | null, series: 'queries' | 'pages') {
+  const key = series === 'queries' ? 'query' : 'page';
+  const rows: Obj[] = current[series] || [];
+  if (
+    prior?.period &&
+    current.previous_period?.start === prior.period.start &&
+    current.previous_period?.end === prior.period.end
+  )
+    return { rows, lost: current['lost_' + series] || [], total: current['total_lost_' + series] };
+  const old: Obj[] = prior?.[series] || [];
+  const index = new Map(old.map((r) => [r[key], r]));
+  const seen = new Set(rows.map((r) => r[key]));
+  const lost =
+    rows.length === current['total_' + series]
+      ? old
+          .filter((v) => !seen.has(v[key]))
+          .map((v) => ({
+            [key]: v[key],
+            prev_clicks: v.clicks,
+            prev_impressions: v.impressions,
+            prev_position: v.position,
+            prev_ctr: v.ctr,
+          }))
+      : [];
+  const full = prior && old.length === prior['total_' + series];
+  return {
+    lost,
+    total: full && rows.length === current['total_' + series] ? lost.length : null,
+    rows: rows.map((r) => {
+      const prev = index.get(r[key]);
+      return {
+        ...r,
+        prev_clicks: prev?.clicks ?? (full ? 0 : null),
+        prev_impressions: prev?.impressions ?? (full ? 0 : null),
+        prev_position: prev?.position ?? null,
+        prev_ctr: prev?.ctr ?? null,
+        click_change_pct: prev ? pct(r.clicks, prev.clicks) : null,
+        impression_change_pct: prev ? pct(r.impressions, prev.impressions) : null,
+        position_change: prev?.position && r.position ? r.position - prev.position : null,
+      };
+    }),
+  };
+}
 export function buildBingWindow(current: Obj, previous: Obj | null, samples: Map<string, Obj>) {
   const q = windowRows(current, samples, 'query'),
     p = windowRows(current, samples, 'page');
@@ -115,13 +160,21 @@ export function buildBingWindow(current: Obj, previous: Obj | null, samples: Map
     pagesPartial = p.capped || !!prevP?.capped;
   const movements = partial ? null : compileSummary(q, prevQ);
   return {
-    queries: partial ? current.queries : list(q, prevQ, 'query'),
-    pages: pagesPartial ? current.pages : list(p, prevP, 'page'),
+    queries: partial
+      ? previous
+        ? aggregatePair(current, previous, 'queries').rows
+        : current.queries
+      : list(q, prevQ, 'query'),
+    pages: pagesPartial
+      ? previous
+        ? aggregatePair(current, previous, 'pages').rows
+        : current.pages
+      : list(p, prevP, 'page'),
     movements,
     partial,
     pagesPartial,
-    lost_queries: partial ? undefined : departed(q, prevQ, 'query'),
-    lost_pages: pagesPartial ? undefined : departed(p, prevP, 'page'),
+    lost_queries: partial ? aggregatePair(current, previous, 'queries').lost : departed(q, prevQ, 'query'),
+    lost_pages: pagesPartial ? aggregatePair(current, previous, 'pages').lost : departed(p, prevP, 'page'),
   };
 }
 export const responseGroups = ['c301', 'c302', 'c4xx', 'c5xx', 'other'] as const;

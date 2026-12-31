@@ -51,25 +51,64 @@ async function save(
   marker?: { id: string; hash: string },
 ) {
   const db = needDB(env);
-  let count = 0;
+  let count = 0,
+    retained = 0;
   for (const [date, rows] of days) {
     const k = key + date + ':';
+    // A top list is not a deletion feed. Keep omitted observations and replace
+    // matching values (never sum snapshots). Keep the previous encrypted chunks
+    // under a separate namespace, with their original encryption context.
+    const old = await db
+      .prepare(
+        'SELECT pref_key,value,updated FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<? ORDER BY pref_key',
+      )
+      .bind(user, k, k + '~')
+      .all<Item>();
+    let revision = 0;
+    const before = retained;
+    for (const chunk of old.results) {
+      revision = Math.max(revision, chunk.updated);
+      for (const point of (await decrypt(env, user, chunk.pref_key, JSON.parse(chunk.value))) as Point[]) {
+        const next = rows.get(point[0]);
+        if (!next) {
+          rows.set(point[0], point);
+          retained++;
+        } else if (next[2] == null && point[2] != null) {
+          rows.set(point[0], point);
+          retained++;
+        }
+      }
+    }
+    const stamp = Math.max(Date.now(), revision + 1);
+    const backup = '@previous:' + k;
     const jobs = [
       db
         .prepare('DELETE FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<?')
+        .bind(user, backup, backup + '~'),
+      db
+        .prepare(
+          "INSERT INTO preferences(user_id,pref_key,value,updated) SELECT user_id,'@previous:'||pref_key,value,updated FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<?",
+        )
         .bind(user, k, k + '~'),
+      // A concurrent newer write keeps its first chunk, so INSERT conflicts
+      // and the entire batch rolls back instead of overwriting that snapshot.
+      db
+        .prepare('DELETE FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<? AND updated<=?')
+        .bind(user, k, k + '~', revision),
     ];
+    let index = 0;
     let part: string[] = [],
       size = 0;
     async function flush() {
+      const chunkKey = k + ++index;
       jobs.push(
         db
           .prepare('INSERT INTO preferences(user_id,pref_key,value,updated) VALUES(?,?,?,?)')
           .bind(
             user,
-            k + jobs.length,
-            JSON.stringify(await encrypt(env, user, k + jobs.length, JSON.parse('[' + part.join(',') + ']'))),
-            Date.now(),
+            chunkKey,
+            JSON.stringify(await encrypt(env, user, chunkKey, JSON.parse('[' + part.join(',') + ']'))),
+            stamp,
           ),
       );
       part = [];
@@ -82,18 +121,26 @@ async function save(
       size += json.length + 1;
     }
     if (part.length) await flush();
+    const flag = '@incomplete:' + key + date;
+    jobs.push(
+      retained === before
+        ? db.prepare('DELETE FROM preferences WHERE user_id=? AND pref_key=?').bind(user, flag)
+        : db
+            .prepare('INSERT OR REPLACE INTO preferences(user_id,pref_key,value,updated) VALUES(?,?,?,?)')
+            .bind(user, flag, 'true', stamp),
+    );
     if (marker)
       jobs.push(
         db
           .prepare(
             'INSERT INTO preferences(user_id,pref_key,value,updated) VALUES(?,?,?,?) ON CONFLICT(user_id,pref_key) DO UPDATE SET value=excluded.value, updated=excluded.updated',
           )
-          .bind(user, marker.id, marker.hash, Date.now()),
+          .bind(user, marker.id, retained === before ? JSON.stringify([marker.hash, index]) : 'null', stamp),
       );
     await db.batch(jobs);
     count += rows.size;
   }
-  return count;
+  return { count, retained };
 }
 
 const bingPrefix = (site: string, url: string, kind: Kind) =>
@@ -152,13 +199,26 @@ export async function collectBingDetails(
       .prepare('SELECT pref_key,value FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<?')
       .bind(user, '@hash:' + key, '@hash:' + key + '~')
       .all<Item>();
-    const known = new Map(markers.results.map((r) => [r.pref_key, r.value]));
+    const known = new Map(markers.results.map((r) => [r.pref_key, JSON.parse(r.value)]));
+    const chunks = await needDB(env)
+      .prepare('SELECT pref_key FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<?')
+      .bind(user, key, key + '~')
+      .all<Item>();
+    const keys = new Set(chunks.results.map((r) => r.pref_key));
     for (const [date, rows] of days) {
       const id = '@hash:' + key + date;
       const bytes = new TextEncoder().encode(JSON.stringify([...rows.values()]));
       const hash = JSON.stringify(toBase64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
-      if (known.get(id) === hash) continue;
-      await save(env, user, key, new Map([[date, rows]]), { id, hash });
+      const prior = known.get(id);
+      if (
+        Array.isArray(prior) &&
+        prior[0] === hash &&
+        prior[1] > 0 &&
+        Array.from({ length: prior[1] }, (_, i) => keys.has(key + date + ':' + (i + 1))).every(Boolean)
+      )
+        continue;
+      const result = await save(env, user, key, new Map([[date, rows]]), { id, hash });
+      if (result.retained) empty = true;
     }
   }
   return { count, coverage, state: count ? (empty ? 'partial' : 'ok') : 'empty' };
@@ -186,7 +246,8 @@ export async function collectDetails(
   const hosts = c.sites.filter((h: Item) => !selected || h.url === selected);
   if (!hosts.length) throw new Issue(403, '此站点不在当前连接中。');
   let count = 0,
-    coverage = 14;
+    coverage = 14,
+    retained = 0;
   for (const host of hosts) {
     const entries: Item[] = [];
     let total: number | undefined;
@@ -230,9 +291,11 @@ export async function collectDetails(
       throw new Issue(502, 'Yandex 分页有重复，请重试。');
     const days = unpack(entries);
     coverage = Math.min(coverage, days.size);
-    count += await save(env, user, prefix(site, host, kind), days);
+    const result = await save(env, user, prefix(site, host, kind), days);
+    count += result.count - result.retained;
+    retained += result.retained;
   }
-  return { state: count ? (coverage < 14 ? 'partial' : 'ok') : 'empty', count, coverage };
+  return { state: count ? (coverage < 14 || retained ? 'partial' : 'ok') : 'empty', count, coverage };
 }
 
 type Range = { start: string; end: string };
@@ -241,6 +304,11 @@ async function load(env: Cloudflare.Env, user: string, key: string, range: Range
     days = validateRange(start, end);
   const items = new Map<string, Item[]>(),
     dates = new Set<string>();
+  const flag = '@incomplete:' + key;
+  const incomplete = await needDB(env)
+    .prepare('SELECT pref_key FROM preferences WHERE user_id=? AND pref_key>=? AND pref_key<? LIMIT 1')
+    .bind(user, flag + start, flag + end + '~')
+    .first<Item>();
   let cursor = key + start;
   for (;;) {
     const q = await needDB(env)
@@ -277,6 +345,7 @@ async function load(env: Cloudflare.Env, user: string, key: string, range: Range
   return {
     items,
     dates: [...dates],
+    incomplete: !!incomplete,
     observed: dates.size,
     days,
     start,
@@ -322,6 +391,8 @@ export async function history(env: Cloudflare.Env, user: string, b: Item, bing =
   const p = prior ? await load(env, user, key, prior, b.focus) : null;
   const complete =
     !!p &&
+    !a.incomplete &&
+    !p.incomplete &&
     (bing
       ? a.observed === p.observed && weeklyCoverage(a) && weeklyCoverage(p)
       : p.days === p.observed && a.days === a.observed);
