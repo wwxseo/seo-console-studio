@@ -32,9 +32,30 @@ import { DayField } from './field-picker';
 import { useText } from './i18n';
 import { useInbox } from './note-inbox';
 import { linkPage, useLinkedPage, IndexLink } from './index-health';
-import { noteClicks } from './note-model';
+import { noteClicks, noteTrend } from './note-model';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 const percent = (v: number | null | undefined) => (v == null ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + '%');
+function ClickChange({ comparison, series }: { comparison?: Obj; series?: Obj }) {
+  const tx = useText();
+  const plot = noteTrend(comparison, series);
+  const label = percent(comparison?.click_change_pct);
+  if (!plot) return <b className="rv-no-trend">{label}</b>;
+  const delta = plot.to - plot.from;
+  const hint = tx('前后两期点击') + ' ' + plot.from + ' → ' + plot.to +
+    ' (' + (delta > 0 ? '+' : '') + delta + ')' +
+    (plot.rolling ? ' · ' + tx('按日滚动，跳过变更日') : '');
+  return (
+    <b className={'rv-change rv-change-' + plot.direction} title={hint}>
+      <svg viewBox="0 0 60 24" width="60" height="24" fill="none" role="img" aria-label={hint}>
+        <path d={'M3 ' + plot.firstY + ' H57'} stroke="currentColor" opacity=".32" strokeDasharray="2 3" />
+        <polyline points={plot.points} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="3" cy={plot.firstY} r="1.7" fill="var(--bg)" stroke="currentColor" strokeWidth="1.3" />
+        <circle cx="57" cy={plot.lastY} r="2.5" fill="currentColor" />
+      </svg>
+      <span>{label}</span>
+    </b>
+  );
+}
 function project(n: Obj) {
   if (n.review?.project) return n.review.project;
   const s = n.title.replace(/^\[[^\]]+\]\s*/, '').trim();
@@ -240,7 +261,7 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
           <span>{n.date}</span>
           <span>{n.d ? 'D+' + n.d : v?.after?.end ? tx('观察中') : '—'}</span>
           <b title={v?.after?.clicks?.toString()}>{noteClicks(v?.after?.clicks)}</b>
-          <b>{percent(v?.click_change_pct)}</b>
+          <ClickChange comparison={v} series={n.clickTrend} />
           <span className={'rv-state ' + style} title={tx(a.reason)}>
             {tx(a.label)} <small>· {tx(a.trust)}</small>
           </span>
