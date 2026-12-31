@@ -1,4 +1,10 @@
 {
+  "2027年1月1日 · v2.27.0": "Jan 1, 2027 · v2.27.0",
+  "GSC 首页新增动态点阵趋势卡。悬停或按左右方向键可同步查看四项指标，顶栏可切回原版。": "New animated dither cards on the GSC dashboard. Hover or use the arrow keys to read all four metrics together. Switch back to Classic in the toolbar.",
+  "点阵仅在卡片可见时流动，支持减少动态效果。缺失时段留空，未定稿部分用虚线标示。": "The dither animates only in view and respects reduced motion. Missing intervals stay blank and preliminary data uses dashed lines.",
+  "原版": "Classic",
+  "点阵": "Dither",
+  "图表样式": "Chart style",
   "2027年1月1日 · v2.26.0": "Jan 1, 2027 · v2.26.0",
   "笔记按点击增减统计，样本量和同期改动单独提示。策略效果可选对比节点，查看平均增减和实际增长页数。": "Notes now count actual click changes and show sample size and concurrent changes separately. Compare strategies at a chosen checkpoint, with average click differences and counts of pages gaining clicks.",
   "点击表现": "Click trend",

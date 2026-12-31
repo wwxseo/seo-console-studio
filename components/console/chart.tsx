@@ -1,4 +1,6 @@
 'use client';
+import { InkTrend, InkStamp, useTileCursor } from './gsc-ink';
+import { trendArea } from './gsc-trend';
 import { crawlTicks } from './bing-analysis';
 import { TimelineCard, NoteIcon, type Comparison, type Anchor } from './timeline';
 import { useText } from './i18n';
@@ -204,6 +206,7 @@ export function KPIs({
   compare = true,
   disabled = [],
   unavailable = false,
+  trendRows,
   from,
 }: {
   from?: Obj;
@@ -213,10 +216,12 @@ export function KPIs({
   compare?: boolean;
   disabled?: string[];
   unavailable?: boolean;
+  trendRows?: Obj[];
 }) {
   const tx = useText();
+  const cursor = useTileCursor(trendRows);
   return (
-    <div className="panel metrics">
+    <div className={trendRows ? 'ink-tiles' : 'panel metrics'}>
       {metrics.map((key, i) => {
         const value = data[key],
           prev = data['prev_' + key],
@@ -230,9 +235,11 @@ export function KPIs({
             aria-pressed={active.includes(key)}
             disabled={disabled.includes(key)}
             onClick={() => toggle(key)}
-            title={tx(labels[key]) + '  ' + num(value)}
+            {...cursor.events}
+            style={trendRows ? { '--ink-color': inks[i] } as React.CSSProperties : undefined}
+            title={trendRows ? undefined : tx(labels[key]) + '  ' + num(value)}
           >
-            <div className="flex gap6 metric-name">
+            <div className="flex gap6 metric-name" title={trendRows ? num(value) : undefined}>
               <Icon size={14} color={inks[i]} />
               {tx(labels[key])}
             </div>
@@ -257,6 +264,9 @@ export function KPIs({
                 />
                 <span>vs {fmt(prev)}</span>
               </div>
+            )}
+            {trendRows && !disabled.includes(key) && (
+              <InkTrend metric={key} ink="var(--trend-color)" rows={trendRows} cursor={cursor} />
             )}
           </button>
         );
@@ -297,6 +307,7 @@ export function Chart({
   shared = false,
   tipPrevious = true,
   shade = true,
+  dither = false,
   markers = false,
   portfolio = false,
   seriesLayout,
@@ -318,6 +329,7 @@ export function Chart({
   shared?: boolean;
   tipPrevious?: boolean;
   shade?: boolean;
+  dither?: boolean;
   markers?: boolean;
   portfolio?: boolean;
   bing?: boolean;
@@ -452,6 +464,9 @@ export function Chart({
       label: custom?.[key]?.title || tx(labels[key]) || key,
       observed,
       d: trend ?? draw(current),
+      wash: dither && shade && len > 1
+        ? trendArea(current, x, v => top + h * (reverse ? v / cap : 1 - v / cap), top + h)
+        : '',
       solid: partialAt < 0 ? null : draw(current.map((v, k) => k < partialAt ? v : null)),
       provisional: partialAt < 0 ? '' : draw(current.map((v, k) => k >= partialAt - 1 ? v : null)),
       p: prev.length ? draw(prev) : '',
@@ -546,12 +561,25 @@ export function Chart({
         aria-label={series.map((s) => s.label).join('、') + tx('趋势')}
       >
         <defs>
+          {dither && <>
+            <linearGradient id={id + 'density'} x1="0" y1="0" x2="0" y2="1">
+              <stop stopColor="white" />
+              <stop offset=".65" stopColor="white" stopOpacity=".35" />
+              <stop offset="1" stopColor="white" stopOpacity="0" />
+            </linearGradient>
+            <mask id={id + 'fade'} maskUnits="userSpaceOnUse" x={left} y={top} width={w} height={h}>
+              <rect x={left} y={top} width={w} height={h} fill={'url(#' + id + 'density)'} />
+            </mask>
+          </>}
+          {dither && series.map((s, i) => (
+            <InkStamp key={s.key} id={id + 'grain' + i} ink={s.color} />
+          ))}
           {series.map((s, i) => (
             <linearGradient key={i} id={id + i} x1="0" x2="0" y1="0" y2="1">
               <stop
                 offset="0"
                 stopColor={s.color}
-                stopOpacity={portfolio ? '.18' : mini ? '.055' : timeline ? '.12' : '.08'}
+                stopOpacity={dither ? '.145' : portfolio ? '.18' : mini ? '.055' : timeline ? '.12' : '.08'}
               />
               <stop offset="1" stopColor={s.color} stopOpacity="0" />
             </linearGradient>
@@ -731,7 +759,14 @@ export function Chart({
           ))}
         {(portfolio || segment ? [...series].reverse() : series).map((s, i) => (
           <g key={s.key}>
-            {shade &&
+            {s.wash && (
+              <g pointerEvents="none">
+                <path d={s.wash} fill={'url(#' + id + i + ')'} />
+                <path d={s.wash} fill={'url(#' + id + 'grain' + i + ')'}
+                  mask={'url(#' + id + 'fade)'} opacity=".12" />
+              </g>
+            )}
+            {!dither && shade &&
               (!portfolio || s.key === 'clicks') &&
               (seriesLayout !== 'crawl' || s.key === 'avg') &&
               (!mini || s.current.some((v) => v > 0)) &&

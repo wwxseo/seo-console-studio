@@ -81,7 +81,7 @@ const months = (m: number, anchor: string) => {
 };
 const monthName = (t: string) => (t ? Number(t.slice(5, 7)) + '月' + Number(t.slice(8, 10)) + '日' : '');
 const listOf = (obj: Obj) => Object.entries(obj) as [string, string][];
-export function FilterBar({ basic = false }: { basic?: boolean }) {
+export function FilterBar({ basic = false, extra }: { basic?: boolean; extra?: React.ReactNode }) {
   const tx = useText();
   const w = useWork();
   const [pop, set] = useState('');
@@ -153,6 +153,7 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
               title={tx('重置日期、比较、搜索类型和筛选条件')} onClick={() => choose(resetSearch())}>
               <RotateCcw size={14} />{tx('重置')}
             </button>}
+            {extra}
             {!!w.filters.length && (
               <div className="filter-chips" onClickCapture={e => {
                 if (!(e.target instanceof Element) || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
