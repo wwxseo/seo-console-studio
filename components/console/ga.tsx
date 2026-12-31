@@ -3,7 +3,50 @@ import { useEffect, useRef, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { request, useAsync, useWork, day, previous, type Obj, num } from './data';
 import { Select, Table, Problem, Export, Btn, Seg } from './ui';
+import { countryName } from './filter-model';
+import regions from '../../lib/seo/regions.json';
 import { FilterBar } from './filters';
+// GA4 stores the English label, including in previously collected rows.
+const countryCodes = new Map<string, string>(
+  Object.entries({
+    'Hong Kong': 'HK',
+    Macao: 'MO',
+    Macau: 'MO',
+    Palestine: 'PS',
+    Kosovo: 'XK',
+    Turkey: 'TR',
+    Türkiye: 'TR',
+    'Czech Republic': 'CZ',
+    'United States': 'US',
+    'South Korea': 'KR',
+    'North Korea': 'KP',
+    'Ivory Coast': 'CI',
+  }),
+);
+for (const code of Object.values(regions)) {
+  countryCodes.set(countryName(code, 'en'), code);
+}
+
+function CountryFlag({ name }: { name: string }) {
+  const code = countryCodes.get(name);
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: 'inline-block',
+        width: 22,
+        marginRight: 6,
+        fontSize: 16,
+        lineHeight: '20px',
+        verticalAlign: 'middle',
+        textAlign: 'center',
+      }}
+    >
+      {code ? String.fromCodePoint(...Array.from(code, (c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : '🌐'}
+    </span>
+  );
+}
+
 const views: Record<string, string> = {
   overview: '流量概览',
   seo: 'SEO 联合分析',
@@ -529,6 +572,7 @@ function Panel({ site }: { site: string }) {
                     r.date
                   ) : (
                     <span className="ga-path" tabIndex={0} title={r.name}>
+                      {mode === 'countries' && <CountryFlag name={r.name} />}
                       {r.name}
                     </span>
                   ),
