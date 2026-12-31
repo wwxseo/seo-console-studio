@@ -66,7 +66,7 @@ export async function monthPack(env: Cloudflare.Env, id: string, b: Item) {
       b.months.map(async (m: string) =>
         monthKeys.set(
           m,
-          '@month-v1:' +
+          '@month-v2:' +
             toBase64(
               new Uint8Array(
                 await crypto.subtle.digest(
@@ -124,8 +124,12 @@ export async function monthPack(env: Cloudflare.Env, id: string, b: Item) {
     const value = await runTool(env, 'query_gsc', args);
     if (!Array.isArray(value.rows)) throw new Issue(502, '缺少页面数据。');
     const result = {
-      rows: value.rows.map((r: Item) => [r.page, r.clicks, r.impressions]),
-      has_more: !!value.has_more,
+      rows: value.rows.map((r: Item) =>
+        r.position == null
+          ? [r.page, r.clicks, r.impressions]
+          : [r.page, r.clicks, r.impressions, r.position],
+      ),
+      has_more: !!(value.has_more || value.truncated),
     };
     if (secret && live && value.source === 'google' && !result.has_more)
       try {
@@ -167,7 +171,7 @@ export async function warmLast(env: Cloudflare.Env, owner: string, site: string)
     );
     if (!scoped.seo?.strict) return;
     await scoped.DB?.prepare(
-      "DELETE FROM preferences WHERE user_id=? AND pref_key GLOB '@month-v1:*' AND updated<?",
+      "DELETE FROM preferences WHERE user_id=? AND pref_key GLOB '@month-v[12]:*' AND updated<?",
     )
       .bind(owner, Date.now() - 31 * dayMs)
       .run();

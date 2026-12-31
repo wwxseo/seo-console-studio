@@ -97,23 +97,25 @@ export async function snapshot(
     rank ? sliceRanks(data, mode.rankRequest === a ? { ...a, limit: 10000 } : a) : data;
   let key: string, ctx: string, prior: Item | undefined;
   try {
+    const useHistory = name === 'get_decay_map' && a.sitemap_only !== false && !env.profileRef;
     const versions = await db
       .prepare(
-        'SELECT pref_key,updated FROM preferences WHERE user_id=? AND pref_key IN (?,?,?) ORDER BY pref_key',
+        'SELECT pref_key,updated FROM preferences WHERE (user_id=? AND pref_key IN (?,?,?)) OR (user_id=? AND pref_key=?) ORDER BY pref_key',
       )
       .bind(
         id,
         '@sites:registry:v1',
         '@bindings:' + site,
-        name === 'get_decay_map'
-          ? '@map-queue:' + site
-          : rank || name === 'get_topic_clusters' || name === 'get_segment_trends'
-            ? '@owned:v1:' + site
-            : '@sites:registry:v1',
+        rank || name === 'get_topic_clusters' || name === 'get_segment_trends'
+          ? '@owned:v1:' + site
+          : '@sites:registry:v1',
+        useHistory ? 'site-baseline-v1' : id,
+        useHistory ? 'baseline:history:' + site : '@sites:registry:v1',
       )
       .all();
     const fingerprint = JSON.stringify([
       id,
+      ...(['get_decay_map', 'get_portfolio_decay_overview'].includes(name) ? ['decay-v2'] : []),
       name,
       Object.entries(full).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
       versions.results,

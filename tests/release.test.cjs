@@ -352,6 +352,13 @@ test('server snapshots isolate accounts, binding revisions, requests and manual 
     '[]',
     Date.now(),
   );
+  assert.equal((await decay()).scan, 1); // Inspection queue changes cannot alter the sitemap cohort.
+  db.prepare('INSERT INTO preferences VALUES(?,?,?,?)').run(
+    'site-baseline-v1',
+    'baseline:history:https://example.com/',
+    '[]',
+    Date.now(),
+  );
   assert.equal((await decay()).scan, 2);
   assert.equal((await decay(true)).scan, 3);
   db.prepare('DELETE FROM preferences WHERE user_id=?').run('decay');

@@ -1,3 +1,5 @@
+import { assess, ctrOf, observedSlope, validPoint, type Trend } from './decay-model';
+import { monthIdentity, monthMatches } from '../../components/console/monthly';
 import { type Item, dateAt, read } from './store';
 import { Issue } from './provider';
 import {
@@ -237,57 +239,74 @@ export function monthIntervals(end: string, n: number) {
   });
 }
 export async function decayReport(q: Runner, end: string, args: Item, urls: Set<string>) {
-  const ranges = monthIntervals(end, args.months || 6),
-    months = ranges.map((r) => r.start.slice(0, 7)),
-    data = new Map<string, Item[]>(),
-    minimum = args.min_first_clicks ?? 5;
-  for (let i = 0; i < ranges.length; i++) {
-    const rows = await q.read(['page'], ranges[i]);
+  const ranges = monthIntervals(end, args.months || 3);
+  const months = ranges.map((r) => r.start.slice(0, 7));
+  const allowed = args.sitemap_only === false || !urls.size ? null : new Set([...urls].map(monthIdentity));
+  const data = new Map<string, Trend>();
+  const n = months.length;
+  const clipped: string[] = [];
+  for (const [i, range] of ranges.entries()) {
+    const rows = await q.read(['page'], range, 25000);
+    if (rows.length >= 25000) clipped.push(months[i]);
     for (const r of rows) {
-      if (
-        (args.exclude_locale_prefix && language(r.page) !== '__other__') ||
-        (args.sitemap_only !== false && urls.size && !urls.has(r.page))
-      )
-        continue;
-      if (!data.has(r.page)) data.set(r.page, []);
-      data.get(r.page)![i] = r;
+      if (!r.page || !monthMatches(r.page, allowed, !!args.exclude_locale_prefix)) continue;
+      if (!data.has(r.page)) data.set(r.page, Array(n).fill(null));
+      data.get(r.page)![i] = validPoint(r);
     }
   }
-  const n = months.length,
-    mid = (n - 1) / 2;
-  const declining_pages = Array.from(data, ([page, list]) => {
-    const first = list[0] || emptyPoint,
-      last = list[n - 1] || emptyPoint;
-    const series = months.map((month, i) => ({
-      month,
-      clicks: list[i]?.clicks || 0,
-      impressions: list[i]?.impressions || 0,
-      position: list[i]?.position ?? null,
-    }));
-    const slope = series.reduce((a, s, i) => a + (i - mid) * s.clicks, 0) / ((n * (n * n - 1)) / 12);
-    return {
-      page,
-      path: pathOf(page),
-      first_month: months[0],
-      first_month_clicks: first.clicks,
-      first_month_impressions: first.impressions,
-      last_month: months[n - 1],
-      last_month_clicks: last.clicks,
-      last_month_impressions: last.impressions,
-      delta_clicks: last.clicks - first.clicks,
-      delta_pct: pctDelta(last.clicks, first.clicks),
-      monthly_series: series,
-      trend_slope_clicks_per_month: +slope.toFixed(3),
-      avg_position_change_weighted: null,
-      avg_ctr_change_pct_weighted: null,
-      competing_pages_count: null,
-      yoy_last_month_ratio: n >= 13 && list[n - 13]?.clicks ? last.clicks / list[n - 13].clicks : null,
-      top_losing_queries: null,
-    };
-  })
-    .filter((x) => x.first_month_clicks >= minimum && x.delta_clicks < 0)
-    .sort((a, b) => a.delta_clicks - b.delta_clicks);
+  let insufficient = 0,
+    recovering = 0;
+  const declining_pages = Array.from(data)
+    .flatMap(([page, series]) => {
+      const model = assess(series, args.min_clicks_lost ?? 5, false, args.min_first_clicks ?? 5);
+      if (model.level === 'insufficient') insufficient++;
+      if (model.level === 'recovering') recovering++;
+      const first = model.base,
+        last = series[n - 1];
+      if (!first || !last || !model.priority) return [];
+      const lost = first.clicks - last.clicks;
+      return [
+        {
+          page,
+          path: pathOf(page),
+          first_month: months[model.start],
+          baseline_months: months.slice(model.start, model.start + model.width),
+          first_month_clicks: first.clicks,
+          first_month_impressions: first.impressions,
+          last_month: months[n - 1],
+          last_month_clicks: last.clicks,
+          last_month_impressions: last.impressions,
+          clicks_lost: lost,
+          drop_pct: model.drop_pct,
+          delta_clicks: -lost,
+          delta_pct: pctDelta(last.clicks, first.clicks),
+          status: model.level,
+          signal: model.signal,
+          priority: model.priority,
+          consecutive: model.consecutive,
+          monthly_series: months.map((month, i) => ({
+            month,
+            clicks: series[i]?.clicks ?? null,
+            impressions: series[i]?.impressions ?? null,
+            position: series[i]?.position ?? null,
+          })),
+          trend_slope_clicks_per_month: observedSlope(series),
+          avg_position_change_weighted:
+            first.position && last.position ? +(last.position - first.position).toFixed(2) : null,
+          avg_ctr_change_pct_weighted: pctDelta(ctrOf(last), ctrOf(first)),
+          competing_pages_count: null,
+          yoy_last_month_ratio:
+            n >= 13 && series[n - 13]?.clicks ? last.clicks / series[n - 13]!.clicks : null,
+          top_losing_queries: null,
+        },
+      ];
+    })
+    .sort((a, b) => b.priority - a.priority || b.clicks_lost - a.clicks_lost || a.page.localeCompare(b.page));
   const limit = args.limit || 500;
+  const mostLost = declining_pages.reduce<(typeof declining_pages)[number] | undefined>(
+    (top, x) => (!top || x.clicks_lost > top.clicks_lost ? x : top),
+    undefined,
+  );
   return {
     months_analyzed: months,
     data_window: {
@@ -295,14 +314,19 @@ export async function decayReport(q: Runner, end: string, args: Item, urls: Set<
       end_month: months.at(-1),
       months_analyzed: n,
       generated_at: new Date().toISOString(),
-      monthly_rows_truncated: q.info.truncated ? months : [],
+      monthly_rows_truncated: clipped.length ? clipped : q.info.truncated ? months : [],
     },
     page_count: data.size,
+    insufficient_count: insufficient,
+    recovering_count: recovering,
     total_decay_count: declining_pages.length,
+    total_clicks_lost: declining_pages.reduce((n, r) => n + r.clicks_lost, 0),
+    top_page: mostLost?.page ?? null,
+    top_page_clicks_lost: mostLost?.clicks_lost ?? 0,
     returned_count: Math.min(limit, declining_pages.length),
-    truncated: declining_pages.length > limit,
+    truncated: declining_pages.length > limit || q.info.truncated,
     sitemap_filter_status:
-      args.sitemap_only === false ? 'not_requested' : urls.size ? 'applied' : 'not_configured',
+      args.sitemap_only === false ? 'not_requested' : allowed ? 'applied' : 'not_configured',
     declining_pages: declining_pages.slice(0, limit),
     partial_failure: ['monthly_query_enrichment'],
   };

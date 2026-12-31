@@ -54,7 +54,7 @@
   },
   {
     "name": "get_decay_map",
-    "description": "按自然月查看页面点击变化，列出符合衰退条件的页面。月份缺失时保留缺口。",
+    "description": "按完整自然月评估页面点击衰退，缺记录不补零。默认比较近三个月首末月。长窗口优先用末月前相邻稳定两月的最高均值。baseline_months 标识基准，first_month_clicks 为基准点击，clicks_lost 与 drop_pct 为正向流失数和百分比，delta_clicks 与 delta_pct 保留有符号差值。按流失量和严重程度加权排序。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -63,10 +63,10 @@
         },
         "months": {
           "type": "integer",
-          "description": "向前分析的完整自然月数。",
+          "description": "分析的完整自然月数，默认 3。",
           "minimum": 2,
           "maximum": 15,
-          "default": 6
+          "default": 3
         },
         "limit": {
           "type": "integer",
@@ -77,18 +77,18 @@
         },
         "min_first_clicks": {
           "type": "integer",
-          "description": "首月点击数下限。",
+          "description": "基准期最低月均点击量。",
           "minimum": 1,
           "default": 5
         },
         "exclude_locale_prefix": {
           "type": "boolean",
-          "description": "是否在页面分析中排除语言前缀路径。",
+          "description": "按热力图规则排除有语言前缀的路径。",
           "default": false
         },
         "sitemap_only": {
           "type": "boolean",
-          "description": "是否按已保存的站点地图筛选页面。",
+          "description": "按已导入的站点地图历史快照路径筛选。无快照时返回 not_configured。",
           "default": true
         },
         "search_type": {
@@ -103,6 +103,12 @@
           ],
           "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
           "default": "web"
+        },
+        "min_clicks_lost": {
+          "type": "integer",
+          "description": "至少流失多少次点击才计入衰退。",
+          "minimum": 1,
+          "default": 5
         }
       },
       "required": [
@@ -339,14 +345,14 @@
       "properties": {
         "months": {
           "type": "integer",
-          "description": "向前分析的完整自然月数。",
+          "description": "分析的完整自然月数，默认 3。",
           "minimum": 2,
           "maximum": 15,
-          "default": 6
+          "default": 3
         },
         "min_first_clicks": {
           "type": "integer",
-          "description": "首月点击数下限。",
+          "description": "基准期最低月均点击量。",
           "minimum": 1,
           "default": 10
         },
@@ -387,6 +393,12 @@
           ],
           "description": "搜索渠道。不同渠道支持的维度和指标可能不同。",
           "default": "web"
+        },
+        "min_clicks_lost": {
+          "type": "integer",
+          "description": "至少流失多少次点击才计入衰退。",
+          "minimum": 1,
+          "default": 5
         }
       }
     }

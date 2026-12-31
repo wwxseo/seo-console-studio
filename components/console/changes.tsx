@@ -47,6 +47,7 @@ import {
 } from './ui';
 import { ImpactChart } from './impact-chart';
 import { largestChanges } from './impact-model';
+import { DecayPanel } from './decay-panel';
 import { Lazy } from './dashboard';
 import { buildMonthRows, collectMonths, heatLevel, monthIdentity, monthPath, monthSpans } from './monthly';
 import { calendarMonths } from './monthly';
@@ -88,6 +89,7 @@ export function Decay() {
                 loadData('@month-pack', {
                   site: w.site,
                   type: w.type,
+                  include_position: true,
                   months: months.slice(offset, offset + 4),
                 }),
               );
@@ -96,11 +98,14 @@ export function Decay() {
             if (item.error) throw Error(item.error);
             return {
               has_more: item.has_more,
-              rows: item.rows.map(([page, clicks, impressions]: [string, number, number]) => ({
-                page,
-                clicks,
-                impressions,
-              })),
+              rows: item.rows.map(
+                ([page, clicks, impressions, position]: [string, number, number, number?]) => ({
+                  page,
+                  clicks,
+                  impressions,
+                  position,
+                }),
+              ),
             };
           }
           return await loadData('query_gsc', {
@@ -128,7 +133,7 @@ export function Decay() {
       missing: months.filter((m, i) => batches[i].status === 'rejected'),
       truncated: months.filter((m, i) => {
         const b = batches[i];
-        return b.status === 'fulfilled' && b.value.has_more;
+        return b.status === 'fulfilled' && (b.value.has_more || b.value.truncated);
       }),
       failed,
     };
@@ -341,7 +346,16 @@ export function Decay() {
         </label>
       </div>
       <Lazy>
-        <Declines />
+        {!pending && state.data && !(sitemap && base.error) && (
+          <DecayPanel
+            key={JSON.stringify([w.site, w.type])}
+            raw={state.data.list}
+            visible={list}
+            months={months}
+            missing={state.data.missing}
+            truncated={state.data.truncated}
+          />
+        )}
       </Lazy>
     </div>
   );
@@ -352,43 +366,6 @@ function decodeSafe(s: string) {
   } catch {
     return s;
   }
-}
-function Declines() {
-  const tx = useText();
-  const w = useWork();
-  const state = useRead('get_decay_map', {
-    site_url: w.site,
-    months: 12,
-    sitemap_only: w.profile.sitemapDecay ?? true,
-    exclude_locale_prefix: w.profile.localeDecay ?? false,
-    min_first_clicks: 5,
-    limit: 500,
-    search_type: w.type,
-  });
-  const list: Obj[] = state.data?.declining_pages || [];
-  return (
-    <div className="panel">
-      <div className="headrow">
-        <h3>{tx('衰退页面')}</h3>
-        <span className="right" />
-        <Export rows={list} name="衰退页面" small />
-      </div>
-      <Wait state={state}>
-        <Table
-          rows={list}
-          cols={[
-            { key: 'page', w: '45%' },
-            'first_month_clicks',
-            'last_month_clicks',
-            'clicks_lost',
-            'drop_pct',
-          ]}
-          click={(r) => w.detail('row', r)}
-          empty={tx('当前条件下没有持续衰退的页面')}
-        />
-      </Wait>
-    </div>
-  );
 }
 export function windowImpact(all: Obj[], start: string, end: string, span = 28, latest = day(-2)) {
   const from = day(-span, start),

@@ -1,3 +1,4 @@
+import { baseline } from './baseline';
 import { Issue, runTool, writes } from './provider';
 import { dateAt, read, type Item, localDate } from './store';
 import { googleAnalytics, googleInspect } from './gsc';
@@ -101,9 +102,9 @@ async function multi(env: Cloudflare.Env, id: string, name: string, args: Item, 
           first_month: r.months_analyzed[0],
           last_month: r.months_analyzed.at(-1),
           decaying_pages: r.total_decay_count,
-          lost_clicks: -sum(pages, 'delta_clicks'),
-          top_page: pages[0]?.page || null,
-          top_page_clicks_lost: -(pages[0]?.delta_clicks || 0),
+          lost_clicks: r.total_clicks_lost,
+          top_page: r.top_page,
+          top_page_clicks_lost: r.top_page_clicks_lost,
         });
         flat.push(
           ...pages.map((x) => ({
@@ -157,7 +158,7 @@ async function multi(env: Cloudflare.Env, id: string, name: string, args: Item, 
   if (name === 'get_portfolio_decay_overview')
     return {
       ...common,
-      months: args.months || 6,
+      months: args.months || 3,
       min_first_clicks: args.min_first_clicks ?? 5,
       totals: {
         sites_in_scope: totalSites,
@@ -297,9 +298,12 @@ export async function resolveNative(
     case 'get_international_seo':
       data = await countries(q, a, b);
       break;
-    case 'get_decay_map':
-      data = await decayReport(q, end, args, args.sitemap_only === false ? new Set() : await urls());
+    case 'get_decay_map': {
+      const history = args.sitemap_only === false ? null : await baseline(env, { kind: 'history', site });
+      const paths = new Set<string>((history?.rows || []).map((r: string[]) => r[0]));
+      data = await decayReport(q, end, args, paths);
       break;
+    }
     case 'get_migration_compare': {
       const old = args.old_site || site;
       if (old !== site && !known.includes(old)) throw new Issue(403, '请先登记旧站点并授权。');

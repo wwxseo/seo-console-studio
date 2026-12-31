@@ -16,6 +16,13 @@ export function monthPath(url: string): string {
 
 export const monthIdentity = (url: string) => monthPath(url).replace(/\/+$/, '') || '/';
 
+export function monthMatches(page: string, allowed: Set<string> | null, excludeLanguages: boolean) {
+  const path = monthPath(page);
+  if (allowed && !allowed.has(monthIdentity(page))) return false;
+  if (excludeLanguages && /^\/[a-z]{2}(?:-[a-z]{2,4})?(?:\/|$)/i.test(path)) return false;
+  return true;
+}
+
 // Insert URLs in calendar order. Request completion order must not affect
 // the relative order of rows with the same period total.
 export function collectMonths(months: string[], responses: (Obj[] | null)[]) {
@@ -26,7 +33,7 @@ export function collectMonths(months: string[], responses: (Obj[] | null)[]) {
     for (const item of batch) {
       if (!item.page || !month) continue;
       const row = entries.get(item.page) ?? { page: item.page };
-      row[month] = { clicks: item.clicks, impressions: item.impressions };
+      row[month] = { clicks: item.clicks, impressions: item.impressions, position: item.position };
       entries.set(item.page, row);
     }
   }
@@ -44,9 +51,7 @@ export function buildMonthRows(
   const result: Obj[] = [];
   const absent = new Set(missing);
   for (const entry of entries) {
-    const path = monthPath(entry.page);
-    if (allowed && !allowed.has(monthIdentity(entry.page))) continue;
-    if (excludeLanguages && /^\/[a-z]{2}(?:-[a-z]{2,4})?(?:\/|$)/i.test(path)) continue;
+    if (!monthMatches(entry.page, allowed, excludeLanguages)) continue;
     const row: Obj = { page: entry.page, total: 0 };
     let seen = false;
     for (const m of months) {
