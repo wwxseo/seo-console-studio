@@ -89,6 +89,11 @@ test('signed task, recovery, incremental update, failed write, corruption and is
  });
  const result=await execute({cron:'tick'},env);
  assert.equal(result.checked,1);
+ assert.equal(result.database.versions[0].revision,result.revision);
+ const snapshot=await require('../lib/seo/store.ts').read(env,'owner','@cloud-ops:v1',{});
+ assert.equal(snapshot.value.samples[0].total,1);
+ assert.equal(snapshot.value.operations[0].changed,1);
+ assert.equal(snapshot.value.versions.length,1);
  assert.equal((await recover(env.sql,'owner',env.SITE_VAULT_KEY)).search_days.length,1);
  await assert.rejects(recover(env.sql,'other',env.SITE_VAULT_KEY));
  const api=b=>call(env,'ops',b);

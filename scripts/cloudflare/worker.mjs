@@ -60,7 +60,7 @@ export async function mirror(api, db, stats, budget = 9) {
       return (await hash(sealed)) === list.results[0].digest;
     };
     if (!(await read())) {
-      if (--budget < 0) return { pending: true };
+      if (--budget < 0) return { pending: true, checked, total: manifest.parts.length };
       const { sealed, digest } = await api({ op: 'block', table: p.table, version: p.version });
       if ((await hash(sealed)) !== digest) throw Error('backup');
       const stmts = [db.prepare('DELETE FROM studio_archive WHERE version=?').bind(p.version)];
@@ -99,12 +99,22 @@ export async function mirror(api, db, stats, budget = 9) {
 }
 async function database(db, stats) {
   const row = await db.prepare('SELECT count(*) AS blocks FROM studio_archive').all();
-  const last = await db.prepare('SELECT content FROM studio_manifest ORDER BY created DESC LIMIT 1').first();
+  const history = await db
+    .prepare(
+      "SELECT revision,created,json_extract(content,'$.counts') AS totals FROM studio_manifest ORDER BY created DESC LIMIT 7",
+    )
+    .all();
+  const versions = history.results.map((r) => ({
+    revision: r.revision,
+    at: r.created,
+    counts: JSON.parse(r.totals),
+  }));
   return {
     ...stats,
     bytes: row.meta.size_after,
     blocks: row.results[0].blocks,
-    counts: last ? JSON.parse(last.content).counts : {},
+    versions,
+    counts: versions[0]?.counts || {},
   };
 }
 export async function execute(event, env, request = (action, b) => call(env, action, b)) {
@@ -120,6 +130,7 @@ export async function execute(event, env, request = (action, b) => call(env, act
   try {
     if (r.kind === 'heartbeat') {
       const task = await api({ op: 'poll' });
+      r.inventory = !!task.inventory;
       if (task.task) {
         r.kind = task.task;
         r.ack = task.ack;
@@ -129,7 +140,7 @@ export async function execute(event, env, request = (action, b) => call(env, act
       const result = await mirror(api, env.DB, stats);
       if (result.pending) {
         r.kind = 'heartbeat';
-        r.pending = true;
+        Object.assign(r, result);
         delete r.ack;
       } else Object.assign(r, result);
     }
@@ -184,7 +195,8 @@ export async function execute(event, env, request = (action, b) => call(env, act
         : 'connection';
   }
   try {
-    if (r.kind !== 'heartbeat' || r.pending) r.database = await database(env.DB, stats);
+    if (r.kind !== 'heartbeat' || r.pending || r.inventory || new Date().getUTCMinutes() < 5)
+      r.database = await database(env.DB, stats);
   } catch {
     if (r.kind === 'backup') {
       r.ok = false;

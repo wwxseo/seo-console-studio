@@ -116,6 +116,8 @@ export async function cloudView(env: Cloudflare.Env, id: string, action = 'statu
     heartbeat: info.heartbeat || 0,
     io: info.io,
     samples: info.samples || [],
+    versions: info.versions || [],
+    staging: info.staging || null,
     operations: info.operations || [],
     backup,
     current,
@@ -168,6 +170,7 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
     const day = new Date(Date.now() + 28800000).toISOString().slice(0, 10);
     if (job.updated > (state.ack || 0)) return { task: job.value.action, ack: job.updated };
     return {
+      inventory: !state.versions,
       task:
         state.backup?.day !== day &&
         nowReady(state) &&
@@ -191,9 +194,23 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
       rowsWritten: num(b.database.rowsWritten),
     };
   if (b.database) {
+    if (Array.isArray(b.database.versions))
+      state.versions = b.database.versions
+        .slice(0, 7)
+        .filter((v: Item) => /^[a-zA-Z0-9_-]{43}$/.test(v.revision) && num(v.at))
+        .map((v: Item) => ({
+          revision: v.revision,
+          at: v.at,
+          counts: Object.fromEntries(tables.map((k) => [k, num(v.counts?.[k])])),
+        }));
+    if (b.pending) state.staging = { checked: num(b.checked), total: num(b.total) };
+    if (kind === 'backup') state.staging = false;
+
     const samples = state.samples || [];
     const sample = samples[0]?.day === day ? samples.shift() : { day, read: 0, written: 0 };
     sample.bytes = state.database.bytes;
+    if (state.versions?.length)
+      sample.total = state.database.counts.reduce((a: number, b: number) => a + b, 0);
     sample.read += state.database.rowsRead;
     sample.written += state.database.rowsWritten;
     state.samples = [sample, ...samples].slice(0, 30);
@@ -207,6 +224,7 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
   if (kind === 'backup') state.failedBackup = b.ok ? 0 : now;
   if (kind !== 'heartbeat') {
     const event = {
+      ...(kind === 'backup' && b.ok ? { changed: num(b.changed) } : {}),
       kind,
       at: now,
       ms: num(b.ms),
@@ -230,11 +248,12 @@ export async function cloudJob(env: Cloudflare.Env, id: string, b: Item) {
         day,
         revision: live.revision,
         counts: live.counts,
+        total: live.parts.length,
         checked: b.checked,
         changed: num(b.changed),
       };
     }
-    state.operations = [event, ...(state.operations || [])].slice(0, 60);
+    state.operations = [event, ...(state.operations || [])].slice(0, 240);
     if (!event.ok)
       state.alert = {
         at: now,

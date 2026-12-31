@@ -1,4 +1,5 @@
 'use client';
+import { Overview, Jobs, Storage, Versions } from './cloud-visual';
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, Download, RotateCw } from 'lucide-react';
 import { useAsync, request, useWork, errorText, type Obj } from './data';
@@ -7,6 +8,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
   const w = useWork(),
     en = w.profile.lang === 'en',
     t = (zh: string, eng: string) => (en ? eng : zh);
+  const [selected, choose] = useState('');
   const [tab, select] = useState('home'),
     [rev, set] = useState(0),
     [busy, toggle] = useState(false);
@@ -68,7 +70,12 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
     </div>
   );
   const runs = (d?.operations || []).filter((x: Obj) =>
-    tab === 'db' ? x.kind === 'backup' : tab === 'jobs' ? x.kind !== 'backup' : true,
+    ['db', 'backup'].includes(tab)
+      ? x.kind === 'backup'
+      : tab === 'jobs'
+        ? x.kind !== 'backup' &&
+          (!selected || new Date(x.at + 28800000).toISOString().slice(0, 10) === selected)
+        : true,
   );
   const next = new Date(Date.now() + 28800000);
   next.setUTCHours(9, 0, 0, 0);
@@ -96,6 +103,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
             ['home', t('运行概览', 'Overview')],
             ['jobs', 'Workers'],
             ['db', t('D1 数据库', 'D1 database')],
+            ['backup', t('备份中心', 'Backups')],
             ['bots', t('爬虫分析', 'Crawlers')],
           ]}
           value={tab}
@@ -140,6 +148,15 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
                   : t('仅在任务失败时通知管理员', 'Failures only · admin inbox'),
               ],
             ])}
+          {tab === 'home' && <Overview d={d} t={t} live={!!live} select={select} />}
+          {tab === 'jobs' && (
+            <Jobs
+              records={d.operations.filter((x: Obj) => x.kind !== 'backup')}
+              selected={selected}
+              choose={choose}
+              t={t}
+            />
+          )}
           {tab === 'jobs' && (
             <>
               <div className="between wrap">
@@ -172,7 +189,9 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
               ))}
             </>
           )}
-          {tab === 'db' && (
+          {tab === 'db' && <Storage d={d} t={t} />}
+          {tab === 'backup' && <Versions d={d} t={t} date={date} />}
+          {tab === 'backup' && (
             <>
               <div className="between wrap">
                 <div>
@@ -255,35 +274,35 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
                   </tbody>
                 </table>
               </section>
-              {!!d.samples?.length && (
-                <section className="panel tablebox">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>{t('日期（北京时间）', 'Day (UTC+8)')}</th>
-                        <th>D1 (MiB)</th>
-                        <th>{t('归档分片读取', 'Fragments read')}</th>
-                        <th>{t('归档分片写入', 'Fragments written')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {d.samples.map((x: Obj) => (
-                        <tr key={x.day}>
-                          <td>{x.day}</td>
-                          <td>{x.bytes ? (x.bytes / 1048576).toFixed(2) : '—'}</td>
-                          <td>{fmt(x.read)}</td>
-                          <td>{fmt(x.written)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              )}
             </>
+          )}
+          {tab === 'db' && !!d.samples?.length && (
+            <section className="panel tablebox">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('日期（北京时间）', 'Day (UTC+8)')}</th>
+                    <th>D1 (MiB)</th>
+                    <th>{t('归档分片读取', 'Fragments read')}</th>
+                    <th>{t('归档分片写入', 'Fragments written')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.samples.map((x: Obj) => (
+                    <tr key={x.day}>
+                      <td>{x.day}</td>
+                      <td>{x.bytes ? (x.bytes / 1048576).toFixed(2) : '—'}</td>
+                      <td>{fmt(x.read)}</td>
+                      <td>{fmt(x.written)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
           )}
           <div className="between wrap">
             <h3>{t('执行记录', 'Run history')}</h3>
-            <small>{t('最近 60 次 · 心跳间隔最长 20 分钟', 'Last 60 runs · Heartbeat up to 20 min')}</small>
+            <small>{t('最近 240 次 · 北京时间', 'Last 240 runs · UTC+8')}</small>
           </div>
           {runs.length ? (
             <div className="panel tablebox">
@@ -322,10 +341,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
             </div>
           ) : (
             <div className="panel cf280-empty muted">
-              {t(
-                '暂未收到执行记录。爬虫分析可独立使用。',
-                'No runs reported yet. Crawlers work independently.',
-              )}
+              {t('当前筛选范围暂无执行记录。', 'No runs in this selection.')}
             </div>
           )}
         </>
