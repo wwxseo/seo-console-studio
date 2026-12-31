@@ -1,3 +1,4 @@
+import { runIndexRotation } from '../lib/seo/index-rotation';
 import { runDueMail } from '../lib/seo/daily';
 import { refreshSearchHistory } from '../lib/seo/refresh';
 import { dateAt } from '../lib/seo/store';
@@ -43,6 +44,19 @@ export function startBackground(env: Cloudflare.Env) {
       busy = false;
     }
   }
+  let rotating = false;
+  const indexTimer = setInterval(async () => {
+    if (stop || rotating) return;
+    rotating = true;
+    try {
+      await runIndexRotation(env, 'owner');
+    } catch {
+      console.warn('Index rotation deferred');
+    } finally {
+      rotating = false;
+    }
+  }, 60000);
+  indexTimer.unref();
   const timer = setInterval(cycle, 5 * 60000);
   timer.unref();
   const first = setTimeout(cycle, 30000);
@@ -50,6 +64,7 @@ export function startBackground(env: Cloudflare.Env) {
   return () => {
     stop = true;
     clearInterval(timer);
+    clearInterval(indexTimer);
     clearTimeout(first);
   };
 }

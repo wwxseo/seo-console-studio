@@ -23,6 +23,123 @@ export const statusColor = (s: string) =>
         : s.includes('重复')
           ? blue
           : red;
+export const grey = '#94a3b8';
+export function indexVerdict(status: string, verdict?: string): boolean | null {
+  const v = String(verdict || '').toUpperCase();
+  if (v) return v === 'PASS' ? true : ['FAIL', 'NEUTRAL'].includes(v) ? false : null;
+  const s = String(status || '')
+    .trim()
+    .split('\n')[0];
+  if (
+    /^(?:已提交并已索引|已被索引.*|已索引|indexed(?:, not submitted in sitemap)?|submitted and indexed|pass)$/i.test(
+      s,
+    )
+  )
+    return true;
+  if (
+    /^(?:未索引|已(?:抓取|发现).*(?:未索引|未编入索引)|Google 未知此 URL|重复[，,]|网页会自动重定向|备用网页|已排除.*noindex|未找到.*404|fail$|neutral$|not indexed$|URL is unknown to Google|(?:Crawled|Discovered) [-–] currently not indexed|Duplicate[, ]|Page with redirect|Alternate page with proper canonical tag|Excluded by .?noindex|Not found \(404\)|Soft 404|Blocked by robots\.txt|Server error \(5xx\))/i.test(
+      s,
+    )
+  )
+    return false;
+  return null;
+}
+export function normalizeCheck<T extends Obj>(row: T) {
+  const indexed =
+    row.error || row.indexed === null
+      ? null
+      : row.verdict
+        ? indexVerdict(row.status, row.verdict)
+        : row.indexed === true
+          ? true
+          : indexVerdict(row.status);
+  return { ...row, indexed };
+}
+export function ageDays(value: string, today = day(0)) {
+  const d = String(value || '').slice(0, 10);
+  const time = Date.parse(d);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+    Number.isFinite(time) &&
+    new Date(time).toISOString().slice(0, 10) === d &&
+    d <= today
+    ? Math.floor((Date.parse(today) - time) / 86400000)
+    : null;
+}
+export function withHistory<T extends Obj>(prior: Obj | undefined, row: T): T {
+  if (!prior) return row;
+  const before = String(prior.checked || '').slice(0, 10);
+  const date = String(row.checked || '').slice(0, 10);
+  if (
+    ageDays(before) != null &&
+    (ageDays(date) == null ||
+      date < before ||
+      (date === before && String(prior.checked) > String(row.checked)))
+  )
+    return prior as T;
+  if (ageDays(before) == null || ageDays(date) == null) return row;
+  const last = prior.indexed ?? prior.confirmed;
+  const lastDay = prior.indexed == null ? prior.confirmedDay : before;
+  if (last == null || !lastDay) return row;
+  const event = prior.change
+    ? { change: prior.change, changed: prior.changed, fromDate: prior.fromDate }
+    : {};
+  if (row.indexed == null) return { ...row, ...event, confirmed: last, confirmedDay: lastDay };
+  if (last !== row.indexed)
+    return { ...row, change: row.indexed ? 'gain' : 'loss', changed: date, fromDate: lastDay };
+  return {
+    ...row,
+    ...event,
+    ...(row.indexed === false && prior.indexed === false ? { since: prior.since || before } : {}),
+  };
+}
+export function healthFlags(r: Obj, today = day(0)) {
+  if (r.pending) return ['pending'];
+  const flags: string[] = [];
+  const age = ageDays(r.checked, today);
+  if (age == null || age > 7) flags.push('stale');
+  if (r.indexed == null) flags.push('unknown');
+  else {
+    if (r.change && (ageDays(r.changed, today) ?? Infinity) < 30) flags.push(r.change);
+    if (r.indexed === false && (ageDays(r.since, String(r.checked).slice(0, 10)) ?? 0) >= 14)
+      flags.push('persistent');
+  }
+  return flags;
+}
+export function indexGroup(url: string) {
+  let pathname = '';
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    return { language: 'root', category: 'other' };
+  }
+  const parts = pathname.split('/').filter(Boolean);
+  const language = /^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(parts[0] || '') ? parts.shift()!.toLowerCase() : 'root';
+  const category = ['blogs', 'pages', 'collections', 'products'].includes(parts[0]) ? parts[0] : 'other';
+  return { language, category };
+}
+export function indexRate(n: number, total: number) {
+  if (!total) return '—';
+  if (n === 0 || n === total) return n ? '100%' : '0%';
+  const p = (n * 100) / total;
+  return p < 0.005 ? '<0.01%' : p >= 99.995 ? '>99.99%' : p.toFixed(2) + '%';
+}
+export function mergeHistory(existing: Obj[], checks: Obj[], local: Obj[], series: Obj[], today = day(0)) {
+  const byUrl = new Map(existing.map((r) => [r.url, r]));
+  const edits = new Map<string, Obj>();
+  for (const r of checks) {
+    const old = byUrl.get(r.url);
+    const next = withHistory(old, r);
+    if (next === old) continue;
+    byUrl.set(r.url, next);
+    edits.set(r.url, next);
+  }
+  const summary = coverageDay(today, byUrl.values());
+  return {
+    rows: [...edits.values(), ...local.filter((r) => !edits.has(r.url))],
+    series: [...series.filter((s) => s.date !== today).slice(-89), summary],
+  };
+}
+
 export function parseInspection(input: any) {
   if (typeof input?.raw === 'string') input = input.raw;
   let rows: any[] = Array.isArray(input) ? input : input?.results || input?.inspections || input?.urls || [];
@@ -43,8 +160,8 @@ export function parseInspection(input: any) {
       const status = r.coverage_state || r.coverageState || r.error || r.verdict || '无结果';
       return {
         ...r,
-        status: translated[status] || status,
-        indexed: r.verdict === 'PASS',
+        status: Object.hasOwn(translated, status) ? translated[status] : String(status),
+        indexed: r.error ? null : indexVerdict(status, r.verdict),
         url: r.url || r.page_url,
         rich_results: Array.isArray(r.rich_results) ? r.rich_results.join(', ') : r.rich_results || '—',
         checked:
@@ -74,7 +191,8 @@ const palette: Record<string, string> = {
   'rgb(14,165,233)': blue,
 };
 export type CoveragePart = [string, number, string?];
-export const coverageColor = (status: string, indexed: boolean) => {
+export const coverageColor = (status: string, indexed: boolean | null) => {
+  if (indexed == null) return grey;
   if (indexed) return green;
   const color = statusColor(status);
   return color === green ? red : color;
@@ -82,22 +200,26 @@ export const coverageColor = (status: string, indexed: boolean) => {
 export function coverageDay(date: string, rows: Iterable<Obj>) {
   const groups = new Map<string, CoveragePart>();
   let total = 0,
-    indexed = 0;
+    indexed = 0,
+    unknown = 0;
   for (const row of rows) {
+    if (row.pending) continue;
     total++;
+    if (row.indexed == null) unknown++;
     if (row.indexed) indexed++;
     const name = String(row.status || '无结果'),
-      color = coverageColor(name, !!row.indexed);
+      color = coverageColor(name, row.indexed);
     const id = color + ':' + name;
     const part = groups.get(id);
     if (part) part[1]++;
     else groups.set(id, [color, 1, name]);
   }
-  const order = [green, orange, red, amber, blue];
+  const order = [green, orange, red, amber, blue, grey];
   return {
     date,
     total,
     indexed,
+    unknown,
     parts: [...groups.values()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]) || b[1] - a[1]),
   };
 }
@@ -105,20 +227,27 @@ export function coverageParts(item: Obj, mode = 'all', reason = ''): CoveragePar
   const result: CoveragePart[] = [];
   for (const [key, n, name] of item.parts || []) {
     const color = palette[String(key).replace(/\s/g, '')] || key;
-    if (mode !== 'all' && (color === green) !== (mode === 'yes')) continue;
-    if (reason && (name ? reason !== name : statusColor(reason) !== color)) continue;
+    if (mode !== 'all' && mode !== (color === green ? 'yes' : color === grey ? 'unknown' : 'no')) continue;
+    if (reason && reason !== name) continue;
     result.push(name ? [color, n, name] : [color, n]);
   }
   return result;
 }
 export function coverageBars(points: Obj[], mode = 'all', reason = '') {
-  return points.map((point, i) => {
+  let previous: number | null = null;
+  return points.map((point) => {
     const parts = coverageParts(point, mode, reason);
+    // Color-only archives cannot reliably identify an individual exclusion.
+    const missing = !!reason && (point.parts || []).some((p: CoveragePart) => !p[2]);
+    const size = parts.reduce((n, [, v]) => n + v, 0);
+    const delta = previous == null || missing ? 0 : size - previous;
+    previous = missing ? null : size;
     return {
       date: point.date,
       parts,
-      size: parts.reduce((n, [, v]) => n + v, 0),
-      delta: i ? point.indexed - points[i - 1].indexed : 0,
+      size,
+      delta,
+      missing,
     };
   });
 }
@@ -221,11 +350,12 @@ export function inspectionCSV(site: string, source: string) {
       continue;
     const raw = row[status].split(/\r?\n/)[0],
       value = Object.hasOwn(translated, raw) ? translated[raw] : raw;
+    if (/^(?:待检查|pending)$/i.test(value)) continue;
     const canonical = canonicalDetails(row[status]);
     parsed.set(u.href, {
       url: u.href,
       status: value,
-      indexed: statusColor(value) === green || ['已索引', 'indexed', 'pass'].includes(value.toLowerCase()),
+      indexed: indexVerdict(value),
       last_crawl: (row[last] || '').replaceAll('/', '-'),
       checked: (row[checked] || '').replaceAll('/', '-'),
       rich_results: row[rich] || '',

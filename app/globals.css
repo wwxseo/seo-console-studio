@@ -13749,3 +13749,23 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
     grid-column: 1/-1;
   }
 }
+
+/* Index coverage and per-URL alerts */
+.ih-metrics, .ih-flags { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid var(--line); border-radius:7px; }
+.ih-metrics > div {display:grid; gap:5px; padding:14px 16px; min-width:0;}
+.ih-metrics > div + div {border-left:1px solid var(--line)}
+.ih-metrics strong {font-size:clamp(18px,2vw,25px);font-variant-numeric:tabular-nums;}
+.ih-track {height:8px;display:flex;overflow:hidden;background:var(--line);border-radius:5px}
+.ih-status button,.ih-flags button {display:flex; align-items:center; gap:7px; font-size:13px; padding:5px;border-radius:5px}
+.ih-status {gap:16px}
+.ih-flags {grid-template-columns:repeat(6,minmax(0,1fr));padding:4px;gap:4px}
+.ih-flags button {flex-wrap:wrap;justify-content:space-between;padding:9px 10px;text-align:left}
+.ih-flags b {font-size:16px}
+.ih .loss b,.ih-flag.loss {color:var(--red,#dc2626)}
+.ih .gain b,.ih-flag.gain {color:var(--green,#059669)}
+.ih-flags button:hover,.ih-status button:hover {background:var(--hover)}
+.ih-flags button[aria-pressed=true],.ih-status button[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--blue,#2563eb);background:rgba(37,99,235,.06)}
+.ih-link {display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:8px 0}
+.ih-flag {display:block;margin-top:3px}
+@media(max-width:1370px){.ih-flags {grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){.ih-flags {grid-template-columns:repeat(2,minmax(0,1fr))}.ih-metrics {grid-template-columns:1fr}.ih-metrics>div+div {border-left:0;border-top:1px solid var(--line)}.ih-metrics>div {padding:10px}.ih-status {gap:6px}}

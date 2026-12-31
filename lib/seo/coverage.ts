@@ -2,19 +2,20 @@ import { Issue, runTool } from './provider';
 import { read, put, siteArg, once, dateAt, type Item } from './store';
 import { baseline } from './baseline';
 import { preference } from './preferences';
-import { coverageDay, parseInspection, statusColor, green } from './inspection';
+import { mergeHistory, parseInspection, indexVerdict, normalizeCheck } from './inspection';
 type Plan = {
   enabled: boolean;
   limit: number;
   mode: string;
   date: string;
   used: number;
+  manual?: number;
   delay: number;
   error: string;
   source: string;
   last: string;
 };
-type Page = { url: string; indexed: boolean; checked: string; status: string; [k: string]: any };
+type Page = { url: string; indexed: boolean | null; checked: string; status: string; [k: string]: any };
 const initial = (): Plan => ({
   enabled: false,
   limit: 10,
@@ -59,7 +60,7 @@ export function within(site: string, raw: string) {
 }
 function records(site: string, base: Item, local: Item) {
   const data = new Map<string, Page>();
-  for (const r of local.rows || []) if (r.url) data.set(r.url, r);
+  for (const r of local.rows || []) if (r.url) data.set(r.url, normalizeCheck(r));
   for (const [path, reason, rich, last, checked] of base.rows || []) {
     const status = reason.split('\n')[0],
       url = rootUrl(site).replace(/\/$/, '') + path;
@@ -67,7 +68,7 @@ function records(site: string, base: Item, local: Item) {
       data.set(url, {
         url,
         checked,
-        indexed: statusColor(status) === green,
+        indexed: indexVerdict(status),
         status,
         rich_results: rich,
         last_crawl: last,
@@ -79,34 +80,34 @@ export function chooseBatch(rows: Page[], other: string[], plan: Plan, today: st
   const checked = rows.filter((r) => r.checked?.startsWith(today)).length;
   const remaining = Math.max(
     0,
-    Math.min(plan.limit - plan.used, 1800 - Math.max(checked, seedCount + plan.used)),
+    Math.min(plan.limit - plan.used, 1800 - Math.max(checked, seedCount + plan.used + (plan.manual || 0))),
   );
   const order = rows
     .filter((r) => !r.checked?.startsWith(today))
-    .sort((a, b) => {
-      const gap = plan.mode === 'priority' ? Number(a.indexed) - Number(b.indexed) : 0;
-      return gap || String(a.checked || '').localeCompare(b.checked || '') || a.url.localeCompare(b.url);
-    });
-  const pending =
-    plan.mode === 'priority'
-      ? [
-          ...order.filter((r) => !r.indexed).map((r) => r.url),
-          ...other,
-          ...order.filter((r) => r.indexed).map((r) => r.url),
-        ]
-      : [...other, ...order.map((r) => r.url)];
-  return { remaining, checked, next: pending.slice(0, Math.min(remaining, 10)), backlog: pending.length };
+    .sort((a, b) => String(a.checked || '').localeCompare(b.checked || '') || a.url.localeCompare(b.url));
+  const size = Math.min(remaining, 10);
+  const priority = plan.mode === 'priority';
+  // Keep part of each batch for the oldest records so a large backlog cannot starve them.
+  const urgent = priority
+    ? [
+        ...order.filter((r) => r.indexed === false && r.change === 'loss').map((r) => r.url),
+        ...other,
+        ...order.filter((r) => r.indexed !== true).map((r) => r.url),
+      ]
+    : other;
+  const oldest = order.map((r) => r.url);
+  const slots = priority ? size - Math.floor(size / 4) : size;
+  const pending = [...new Set([...urgent.slice(0, slots), ...oldest, ...urgent])];
+  return { remaining, checked, next: pending.slice(0, size), backlog: pending.length };
 }
 export function mergeChecks(site: string, seed: Item, local: Item, batch: Page[]) {
-  const combined = records(site, seed, local),
-    updated = new Set(batch.map((r) => r.url));
-  for (const row of batch) combined.set(row.url, row);
-  const summary = coverageDay(dateAt(), combined.values());
-  const rows = [...batch, ...(local.rows || []).filter((r: Page) => !updated.has(r.url))];
-  return {
-    rows,
-    series: [...(local.series || []).filter((s: Item) => s.date !== summary.date).slice(-89), summary],
-  };
+  return mergeHistory(
+    [...records(site, seed, local).values()],
+    batch,
+    local.rows || [],
+    local.series || [],
+    dateAt(),
+  );
 }
 async function checkedSite(env: Cloudflare.Env, site: string) {
   const data = await runTool(env, 'list_sites', {});
@@ -190,14 +191,14 @@ export async function indexControl(env: Cloudflare.Env, user: string, b: Item) {
   const s = await read<Plan>(env, user, key, initial());
   const plan = s.value,
     today = dateAt();
-  if (plan.date !== today) Object.assign(plan, { date: today, used: 0, error: '', delay: 0 });
+  if (plan.date !== today) Object.assign(plan, { date: today, manual: 0, used: 0, error: '', delay: 0 });
   const info = () => ({ ...plan, updated: s.updated });
   const save = async () => {
     s.updated = await put(env, user, key, plan, s.updated);
   };
   const status = async () => {
     const queue = await read<string[]>(env, user, queueKey, []);
-    return { ...info(), queued: queue.value.length };
+    return { ...info(), queued: queue.value.length, queue: queue.value };
   };
   if (b.action === 'status') return status();
   if (b.action === 'lookup') {
@@ -302,7 +303,16 @@ export async function indexControl(env: Cloudflare.Env, user: string, b: Item) {
     await save();
     return { ...info(), done: true };
   }
-  if (!manual) {
+  if (
+    manual &&
+    (new Set(urls).size !== urls.length ||
+      Math.max(selection.checked, seedCount + plan.used + (plan.manual || 0)) + urls.length > 1800)
+  )
+    throw new Issue(400, '请去除重复网址并确认今日检查额度。');
+  if (manual) {
+    plan.manual = (plan.manual || 0) + urls.length;
+    await save();
+  } else {
     plan.used += urls.length;
     plan.delay = Date.now() + 120000;
     await save();

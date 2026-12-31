@@ -1,4 +1,5 @@
 'use client';
+import { IndexLink } from './index-health';
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, ArrowUpRight } from 'lucide-react';
 import {
@@ -167,6 +168,7 @@ function Detail({ r, ranges, t }: { r: Result; ranges: Period[]; t: Translator }
         <button type="button" className="dec-link" onClick={() => w.detail('row', { page: r.page })}>
           {t('查看页面详情', 'Page details')} <ArrowUpRight size={14} />
         </button>
+        <IndexLink url={r.page} />
         {base && now ? (
           <>
             <p>

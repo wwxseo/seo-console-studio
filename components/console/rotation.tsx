@@ -15,6 +15,7 @@ export function OnSiteTasks({ site }: { site: string }) {
     let done = false,
       active = false,
       lastMail = 0,
+      lastIndex = '',
       job: ReturnType<typeof setTimeout>;
     const cycle = async () => {
       if (done || active || document.visibilityState !== 'visible') return;
@@ -34,7 +35,8 @@ export function OnSiteTasks({ site }: { site: string }) {
       try {
         const r = await request('coverage', { action: 'tick', site });
         if (done) return;
-        if (r.rows?.length) publishCoverage(site, true);
+        if (r.rows?.length || (lastIndex && r.last && r.last !== lastIndex)) publishCoverage(site, true);
+        lastIndex = r.last || '-';
         if (r.enabled && !r.error && r.used < r.limit)
           ms = Math.max(15000, Math.min(60000, (r.delay || 0) - Date.now() + 200));
       } catch (e: any) {
@@ -100,7 +102,7 @@ export function Sitemap({ base, source, configure }: { base: Obj; source: string
         <code>{path(source)}</code>
         {!!base.ignored && (
           <span className="muted">
-            · {tx('已忽略 ')}
+            · {tx('历史导入忽略 ')}
             {base.ignored}
             {tx(' 个次要地图')}
           </span>
@@ -109,11 +111,9 @@ export function Sitemap({ base, source, configure }: { base: Obj; source: string
       {open && (
         <div role="dialog" className="menu p16 stack map-popup">
           <div className="stack tight">
-            <b>{tx('GSC 主站点地图自动选择详情')}</b>
+            <b>{tx('当前地图与导入范围')}</b>
             <small>
-              {tx(
-                '为节省每日检查配额，系统仅自动追踪 Search Console 中最主要的一个站点地图（自动过滤多语言和次要子地图）。',
-              )}
+              {tx('下方列出当前地图和历史导入时排除的地图。覆盖率只统计已导入、同步或单独检查过的网址。')}
             </small>
           </div>
           {[path(source), ...(base.ignoredPaths || [])].map((s: string, i: number) => (
@@ -244,7 +244,7 @@ export function Rotation({
         </div>
         <p className="fine">
           {tx(
-            '启用后，在本站前台打开该站点时逐批检查，切换站点或关闭页面后暂停。每天按北京时间重置。每个 URL 消耗一次共享检查配额。',
+            '启用后由后台任务分批检查，打开页面也会继续轮转。后台任务需保持运行。每日按北京时间重置，每个 URL 消耗一次共享检查配额。',
           )}
         </p>
         {base.automatic && (
@@ -333,7 +333,7 @@ export function Rotation({
           </div>
           <p className="fine">
             {tx(
-              '同步只将发现的网址加入待检查列表，最多保留 10,000 条。选择优先轮转时，先复查未索引网址，再检查新网址。',
+              '同步只将发现的网址加入待检查列表，最多保留 10,000 条。选择优先轮转时，优先检查掉索引、新网址和未索引页面，保留部分名额复查旧记录。',
             )}
           </p>
         </div>

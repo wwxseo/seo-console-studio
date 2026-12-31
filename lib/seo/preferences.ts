@@ -37,7 +37,7 @@ export async function preference(env: Cloudflare.Env, who: string, b: Params) {
       buffer += String.fromCharCode(...bytes.subarray(n, n + 10000));
     v = 'gz:' + btoa(buffer);
   }
-  if (new TextEncoder().encode(v).length > 700000)
+  if (new TextEncoder().encode(v).length > (b.key.startsWith('inspections:') ? 1600000 : 700000))
     throw new Issue(413, '设置容量已满，请先导出并移除较早的记录。');
   const ts = Math.max((row?.updated || 0) + 1, Date.now());
   if (b.updated != null && b.updated !== (row?.updated || 0))

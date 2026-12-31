@@ -1,6 +1,7 @@
 'use client';
 import { Sitemap, Rotation, usePlan, publishCoverage } from './rotation';
-import { request } from './data';
+import { IndexHealth, Advice, IndexFlag, linkPage, useLinkedPage } from './index-health';
+import { grantId, request } from './data';
 import { useText } from './i18n';
 import React, { useState, useMemo, useRef } from 'react';
 import {
@@ -22,7 +23,6 @@ import {
   day,
   dateZH,
   num,
-  pct,
   compact,
   path,
   domain,
@@ -52,12 +52,14 @@ import {
   Export,
 } from './ui';
 import {
-  green,
   red,
-  amber,
-  statusColor,
-  translated,
-  parseInspection,
+  indexVerdict,
+  indexRate,
+  healthFlags,
+  normalizeCheck,
+  mergeHistory,
+  indexGroup,
+  grey,
   coverageDay,
   coverageParts,
   coverageBars,
@@ -74,7 +76,7 @@ function historyRow(site: string, row: string[]) {
     status,
     coverage_state: coverage,
     ...canonicalDetails(coverage),
-    indexed: statusColor(status) === green,
+    indexed: indexVerdict(status),
     rich_results: rich,
     last_crawl: last,
     checked,
@@ -100,7 +102,7 @@ const relative = (d: string, last = false) => {
 };
 const asTag = (r: Obj) => (
   <span className="row status-tag">
-    <Dot color={coverageColor(r.status, !!r.indexed)} />
+    <Dot color={coverageColor(r.status, r.indexed)} />
     <span title={r.coverage_state || r.status}>
       {r.status}
       {r.google_canonical && <small className="block break">Google · {r.google_canonical}</small>}
@@ -133,32 +135,47 @@ function Coverage({
 }) {
   const tx = useText();
   const [hover, setHover] = useState<number | null>(null);
-  const current = useMemo(() => coverageDay(day(0), rows), [rows]);
-  const { total, indexed } = current;
-  const all = series.length ? series : [current];
+  const current = useMemo(
+    () =>
+      coverageDay(
+        rows
+          .map((r) => r.checked?.slice(0, 10))
+          .filter(Boolean)
+          .sort()
+          .at(-1) || '',
+        rows,
+      ),
+    [rows],
+  );
+  const { total, indexed, unknown } = current;
+  const en = useWork().profile.lang === 'en';
+  const all = series.length ? [...series.slice(0, -1), { ...current, date: series.at(-1)!.date }] : [current];
   const active = hover != null && all[hover] ? all[hover] : all.at(-1)!;
   const bars = coverageBars(all, mode, filter);
+  const badRise = mode === 'no' || (filter && rows.some((r) => r.status === filter && r.indexed === false));
+  const neutral = mode === 'all' && !filter;
+  const deltaTitle =
+    (filter || tx(mode === 'all' ? '已检查' : mode === 'yes' ? '已索引' : '未索引')) +
+    (en ? ' · Net change from previous snapshot' : ' · 较上次快照的数量净变化');
   const max = Math.max(1, ...bars.map((x) => x.size));
   const segment = (yes: boolean) => {
     const available = coverageParts(active, yes ? 'yes' : 'no');
-    const sub = current.parts.filter(([s]) => (s === green) === yes).sort((a, b) => b[1] - a[1]);
+    const sub = coverageParts(current, yes ? 'yes' : 'no').sort((a, b) => b[1] - a[1]);
     for (const [color, v, name] of available) {
       if (name && !sub.some((p) => p[2] === name)) sub.push([color, 0, name]);
     }
-    const n = yes ? active.indexed : active.total - active.indexed;
+    const n = yes ? active.indexed : active.total - active.indexed - (active.unknown || 0);
     return (
       <div className="stack tight" key={String(yes)}>
         <div className="between">
           <b>{yes ? tx('已索引') : tx('未索引')}</b>
           <strong className={yes ? '' : 'bad'}>
-            {num(n)} <span className="muted">{pct((100 * n) / (active.total || 1), 0)}</span>
+            {num(n)} <span className="muted">{indexRate(n, active.total - (active.unknown || 0))}</span>
           </strong>
         </div>
         {sub.map(([color, v, reason]) => {
           const name = reason || '无结果';
-          const match = available.filter(([s, , key]) =>
-            key ? key === name : s === color && sub.filter((p) => p[0] === s).length === 1,
-          );
+          const match = available.filter(([, , key]) => key === name);
           const count =
             hover == null
               ? v
@@ -169,7 +186,7 @@ function Coverage({
                   : 0;
           return (
             <button
-              key={name}
+              key={color + name}
               title={[tx(name), tx(reasonText(name))].filter(Boolean).join(' · ')}
               aria-pressed={name === filter}
               className={'row nowrap fine ' + (name === filter ? 'blue' : '')}
@@ -196,7 +213,7 @@ function Coverage({
           <h3>{tx('覆盖率趋势')}</h3>
           <small>
             {tx('开始追踪于 ')}
-            {tx(dateZH(all[0].date))}
+            {all[0].date ? tx(dateZH(all[0].date)) : '—'}
             {tx(' · 保留近 90 天汇总')}
           </small>
         </div>
@@ -223,7 +240,7 @@ function Coverage({
             [
               'no',
               <span>
-                {tx('未索引')} <span className="state-count">{num(total - indexed)}</span>
+                {tx('未索引')} <span className="state-count">{num(total - indexed - unknown)}</span>
               </span>,
             ],
           ]}
@@ -256,9 +273,26 @@ function Coverage({
                       if (e.key === 'Escape') setHover(null);
                     }}
                     style={{ opacity: hover != null && hover !== i ? 0.48 : 1 }}
-                    title={r.date + ' · ' + num(r.size)}
-                    aria-label={r.date + ' · ' + num(r.size)}
+                    title={
+                      r.date +
+                      ' · ' +
+                      (r.missing
+                        ? en
+                          ? 'No reason data'
+                          : '无原因明细'
+                        : num(r.size) + ' · ' + deltaTitle + ' ' + (r.delta > 0 ? '+' : '') + r.delta)
+                    }
+                    aria-label={
+                      r.date +
+                      ' · ' +
+                      (r.missing
+                        ? en
+                          ? 'No reason data'
+                          : '无原因明细'
+                        : num(r.size) + ' · ' + deltaTitle + ' ' + (r.delta > 0 ? '+' : '') + r.delta)
+                    }
                   >
+                    {r.missing && <small>—</small>}
                     <span className="colbar" style={{ height: (100 * r.size) / max + '%' }}>
                       {r.parts.map(([s, v], j) => (
                         <i key={j} style={{ background: s, height: (100 * v) / (r.size || 1) + '%' }} />
@@ -267,11 +301,15 @@ function Coverage({
                   </button>
                 ))}
               </div>
-              <div className="coverage-deltas" title={tx('与上次相比，已索引网址的变化')}>
+              <div className="coverage-deltas" title={deltaTitle}>
                 {bars.map(({ date, delta }) => (
                   <div key={date}>
                     {delta !== 0 && bars.length < 28 && (
-                      <b style={{ background: delta > 0 ? '#10b981' : red }}>
+                      <b
+                        style={{
+                          background: neutral ? '#64748b' : delta > 0 !== !!badRise ? '#10b981' : red,
+                        }}
+                      >
                         {delta > 0 ? '+' : ''}
                         {delta}
                       </b>
@@ -281,16 +319,39 @@ function Coverage({
               </div>
               <div className="coverage-dates">
                 {bars.map(({ date }, i) => (
-                  <div key={date}>{labels.includes(i) && <span>{tx(dateZH(date, false))}</span>}</div>
+                  <div key={date}>
+                    {labels.includes(i) && <span>{date ? tx(dateZH(date, false)) : '—'}</span>}
+                  </div>
                 ))}
               </div>
             </div>
           </div>
         </div>
         <div className="coverage-legend stack">
-          <h3>{active.date === day(0) ? tx('今天') : tx(dateZH(active.date))}</h3>
+          <h3>
+            {!active.date
+              ? en
+                ? 'Unknown date'
+                : '日期未知'
+              : active.date === day(0)
+                ? tx('今天')
+                : tx(dateZH(active.date))}
+          </h3>
           {segment(true)}
           {segment(false)}
+          {!!active.unknown && (
+            <div className="between fine">
+              <span className="row">
+                <Dot color={grey} />
+                {en ? 'Inconclusive' : '结果待确认'}
+              </span>
+              <b>{num(active.unknown)}</b>
+            </div>
+          )}
+          <small>{deltaTitle}</small>
+          {bars.some((b) => b.missing) && (
+            <small>{en ? '— No reason data in this snapshot' : '— 该次快照没有原因明细'}</small>
+          )}
           {filter && reasonText(filter) && <p className="fine reason-help">{tx(reasonText(filter))}</p>}
         </div>
       </div>
@@ -300,6 +361,12 @@ function Coverage({
 const indexColumns = {
   url: 'URL',
   status: '索引状态',
+  language: '语言',
+  category: '页面类型',
+  flagText: '监控提示',
+  changed: '变化检查日期',
+  fromDate: '上次明确结果日期',
+  traffic: '近28天点击',
   rich_results: '富媒体结果',
   last_crawl: '最近抓取',
   checked: '检查时间',
@@ -310,9 +377,14 @@ const indexColumns = {
 export function Indexing() {
   const tx = useText();
   const w = useWork(),
+    en = w.profile.lang === 'en',
+    linked = useLinkedPage(w.site, 'indexing'),
+    [language, setLanguage] = useState(''),
+    [category, setCategory] = useState(''),
+    [flag, setFlag] = useState(''),
     [mode, setMode] = useState('all'),
     [reason, choose] = useState(''),
-    [search, set] = useState(''),
+    [search, set] = useState(linked),
     [pane, open] = useState(''),
     [urls, edit] = useState(''),
     [focus, focusOn] = useState<Obj | null>(null),
@@ -326,7 +398,7 @@ export function Indexing() {
   const items = split(urls);
   const full: Obj[] = useMemo(() => {
     const m = new Map<string, Obj>();
-    for (const row of local.value.rows || []) m.set(row.url, row);
+    for (const row of local.value.rows || []) m.set(row.url, normalizeCheck(row));
     for (const x of base.data?.rows || []) {
       const r = historyRow(w.site, x);
       if (!m.has(r.url)) m.set(r.url, r);
@@ -337,17 +409,68 @@ export function Indexing() {
     new Map<string, Obj>(
       [...(base.data?.coverage || []), ...(local.value.series || [])].map((r: Obj) => [r.date, r]),
     ).values(),
-  ).slice(-90);
-  const last = series.at(-1)?.date,
+  )
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-90);
+  const last =
+      series.at(-1)?.date ||
+      base.data?.date ||
+      full
+        .map((r) => r.checked?.slice(0, 10))
+        .filter(Boolean)
+        .sort()
+        .at(-1),
     checked = full.filter((r) => r.checked?.startsWith(day(0))).length;
-  const indexed = full.filter((r) => r.indexed).length,
-    total = full.length;
-  const rows = full.filter(
-    (r) =>
-      (!reason || reason === r.status) &&
-      (mode === 'all' || (mode === 'yes') === r.indexed) &&
-      r.url.toLowerCase().includes(search.toLowerCase().trim()),
+  const all: Obj[] = useMemo(() => {
+    const known = new Set(full.map((r) => r.url));
+    const pending = (plan.queue || [])
+      .filter((u: string) => !known.has(u))
+      .map((url: string) => ({ url, pending: true, indexed: null, status: en ? 'Pending' : '待检查' }));
+    return [...full, ...pending].map((r) => {
+      const flags = healthFlags(r);
+      return { ...r, ...indexGroup(r.url), flags, flagText: flags.join(' / ') };
+    });
+  }, [full, plan.queue, en]);
+  const total = all.length;
+  const traffic = useRead(
+    'query_gsc',
+    {
+      site_url: w.site,
+      search_type: 'web',
+      dimensions: ['page'],
+      row_limit: 25000,
+      start_date: day(-29),
+      end_date: day(-2),
+    },
+    !grantId() && !w.user.reader && all.some((r) => r.flags.includes('loss')),
   );
+  const clicks = useMemo(
+    () => new Map<string, number>((traffic.data?.rows || []).map((r: Obj) => [r.page, r.clicks])),
+    [traffic.data],
+  );
+  const scope = all.filter(
+    (r) => (!language || r.language === language) && (!category || r.category === category),
+  );
+  const rows = scope
+    .filter(
+      (r) =>
+        (!flag || r.flags.includes(flag)) &&
+        (!reason || reason === r.status) &&
+        (mode === 'all' || (mode === 'yes' ? r.indexed === true : r.indexed === false)) &&
+        (linked && search === linked
+          ? r.url === linked
+          : r.url.toLowerCase().includes(search.toLowerCase().trim())),
+    )
+    .map((r): Obj => (r.flags.includes('loss') ? { ...r, traffic: clicks.get(r.url) } : r));
+  if (flag === 'loss') rows.sort((a, b) => (b.traffic ?? -1) - (a.traffic ?? -1));
+  const reset = () => {
+    setMode('all');
+    choose('');
+    setFlag('');
+    setCategory('');
+    setLanguage('');
+    set('');
+  };
   const inspect = (s = '') => {
     edit(s);
     fail('');
@@ -359,14 +482,7 @@ export function Indexing() {
     choose('');
   };
   const saveResults = async (batch: Obj[]) => {
-    const updated = new Set(batch.map((r) => r.url)),
-      data = [...batch, ...(local.value.rows || []).filter((r: Obj) => !updated.has(r.url))];
-    const all = [...batch, ...full.filter((r) => !updated.has(r.url))];
-    const today = coverageDay(day(0), all);
-    await local.save({
-      rows: data,
-      series: [...(local.value.series || []).filter((v: Obj) => v.date !== today.date).slice(-89), today],
-    });
+    await local.save(mergeHistory(full, batch, local.value.rows || [], local.value.series || []));
   };
   async function submit() {
     if (saving) return;
@@ -399,9 +515,7 @@ export function Indexing() {
       show(list.length ? list : response.raw);
       if (list.length) {
         publishCoverage(w.site, true);
-        set('');
-        setMode('all');
-        choose('');
+        reset();
         w.notify('已检查 ' + list.length + ' 个网址');
       }
     } catch (e) {
@@ -420,7 +534,11 @@ export function Indexing() {
             <h2>{tx('索引情况')}</h2>
             <Sitemap base={base.data || {}} source={sitemap} configure={() => open('auto')} />
           </div>
-          <small>{tx('筛选条件会同时作用于下方趋势图与 URL 明细表。')}</small>
+          <small>
+            {en
+              ? 'Status and reason filters apply to the chart and table.'
+              : '索引状态和原因筛选同时作用于趋势图与 URL 明细表。'}
+          </small>
         </div>
         <div className="row wrap">
           <span className="row fine">
@@ -430,7 +548,12 @@ export function Indexing() {
             {tx(' 个 URL')}
             <span className="last-check">
               {last
-                ? ' · ' + (last === day(0) ? tx('今天已检查') : tx(dateZH(last, false)) + tx(' 快照'))
+                ? ' · ' +
+                  (last === day(0)
+                    ? en
+                      ? 'Snapshot today'
+                      : '今日快照'
+                    : tx(dateZH(last, false)) + tx(' 快照'))
                 : ''}
               {plan.enabled ? tx(' · 每日自动检查') : ''}
             </span>
@@ -450,89 +573,50 @@ export function Indexing() {
       {(state.error || plan.error) && <Problem message={state.error || plan.error} retry={state.retry} />}
       {total > 0 ? (
         <>
-          <section className="panel p20 stack site-coverage">
-            <div className="between">
-              <h3>{tx('站点覆盖率')}</h3>
-              <span className="row fine">
-                <Dot color={amber} />
-                {plan.enabled
-                  ? tx(plan.mode === 'oldest' ? '最早检查优先' : '优先轮转') +
-                    ' · ' +
-                    tx('每日上限') +
-                    ' ' +
-                    num(plan.limit) +
-                    tx(' 个')
-                  : base.data?.automatic
-                    ? tx('快照 · 每日上限 1,800 个')
-                    : tx('手动检查')}
-              </span>
-            </div>
-            <div className="panel grid3 index-metrics">
-              <button onClick={() => toggle('yes')}>
-                <span>{tx('已索引')}</span>
-                <strong>{pct((100 * indexed) / total, 0)}</strong>
-                <span>
-                  {num(indexed)} / {num(total)}
-                  {tx(' 个已检查')}
-                </span>
-              </button>
-              <button onClick={() => toggle('all')}>
-                <span>{tx('已检查')}</span>
-                <strong>{num(total)}</strong>
-                <span>
-                  {tx('共发现 ')}
-                  {num(total)}
-                  {tx(' 个 URL')}
-                </span>
-              </button>
-              <div>
-                <span>{tx('今日已检查')}</span>
-                <strong>{num(checked)}</strong>
-                <span>
-                  {tx('每日上限')} {num(plan.enabled ? plan.limit : 1800)} {tx('次')}
-                </span>
-              </div>
-            </div>
-            <div className="stack tight">
-              <div className="coverage-line" style={{ background: red }}>
-                <div style={{ width: Math.round((100 * indexed) / total) + '%', background: '#10b981' }} />
-              </div>
-              <div className="row gap16 fine">
-                <button className="row" onClick={() => toggle('yes')}>
-                  <Dot color="#10b981" />
-                  {tx('已索引 ')}
-                  <b>{num(indexed)}</b>
-                </button>
-                <button className="row" onClick={() => toggle('no')}>
-                  <Dot color={red} />
-                  {tx('未索引 ')}
-                  <b>{num(total - indexed)}</b>
-                </button>
-              </div>
-            </div>
-          </section>
-          <Coverage
-            rows={full}
-            series={series}
+          <IndexHealth
+            all={all}
+            scope={scope}
+            plan={plan}
+            language={language}
+            category={category}
+            flag={flag}
+            onLanguage={setLanguage}
+            onCategory={setCategory}
+            onFlag={(v) => {
+              setFlag(v);
+              choose('');
+              setMode('all');
+              set('');
+            }}
             mode={mode}
-            setMode={setMode}
-            filter={reason}
-            choose={choose}
+            onMode={(v) => {
+              setFlag('');
+              set('');
+              toggle(v);
+            }}
+            checked={checked}
+            trafficError={traffic.error}
           />
+          {full.length > 0 && (
+            <Coverage
+              rows={full}
+              series={series}
+              mode={mode}
+              setMode={(v) => {
+                setMode(v);
+                setFlag('');
+              }}
+              filter={reason}
+              choose={choose}
+            />
+          )}
           <section className="panel index-table">
             <div className="headrow wrap">
               <Input value={search} onChange={set} placeholder={tx('搜索 URL...')} />
-              {(reason || mode !== 'all') && (
-                <Btn
-                  sm
-                  className="coverage-reset"
-                  onClick={() => {
-                    setMode('all');
-                    choose('');
-                  }}
-                >
-                  {tx('当前筛选：')}
-                  {tx(reason || (mode === 'yes' ? '已索引' : '未索引'))} ×
+              {(reason || mode !== 'all' || flag || category || language || search) && (
+                <Btn sm className="coverage-reset" onClick={reset}>
+                  {en ? 'Reset filters' : '清除筛选'}
+                  {reason ? ' · ' + tx(reason) : ''} ×
                 </Btn>
               )}
               <span className="right fine">
@@ -542,10 +626,30 @@ export function Indexing() {
               </span>
               <Export rows={rows} columns={indexColumns} name="索引情况" small />
             </div>
+            {linked &&
+              search === linked &&
+              !rows.length &&
+              !base.loading &&
+              !local.loading &&
+              !state.loading && (
+                <div className="row wrap p20">
+                  <small>{en ? 'No matching records' : '未找到对应记录'}</small>
+                  <Btn sm onClick={() => inspect(linked)}>
+                    {tx('立即检查')}
+                  </Btn>
+                </div>
+              )}
+            {flag === 'loss' && (
+              <div className="fine p16">
+                {en
+                  ? 'Sorted by recent 28-day Web clicks. Missing rows have no confirmed click count.'
+                  : '按近 28 天网页搜索点击优先排列。未匹配到流量记录时不推定为零。'}
+              </div>
+            )}
             <Table
               sticky
               classname="inspection-results"
-              key={JSON.stringify([w.site, mode, reason, search])}
+              key={JSON.stringify([w.site, mode, reason, search, language, category, flag])}
               cap={50}
               rows={rows}
               click={(r) => focusOn(r)}
@@ -557,6 +661,7 @@ export function Indexing() {
                   render: (r) => (
                     <div className="break sensitive" title={r.url}>
                       {path(r.url)}
+                      <IndexFlag row={r} />
                     </div>
                   ),
                 },
@@ -644,7 +749,11 @@ export function Indexing() {
       <div className="fine between wrap">
         <span>
           {base.data?.date ? tx('已导入 ') + tx(dateZH(base.data.date)) + tx(' 的索引记录。') : ''}
-          {plan.enabled ? tx('请保持本站前台打开，以便继续每日轮转。') : tx('本站每日轮转未开启。')}
+          {plan.enabled
+            ? en
+              ? 'Background rotation enabled.'
+              : '已启用后台轮转。'
+            : tx('本站每日轮转未开启。')}
         </span>
         <div className="row wrap">
           {total > 0 && (
@@ -678,6 +787,16 @@ export function Indexing() {
                 {tx('页面详情')}
               </Btn>
               <Btn
+                sm
+                onClick={() => {
+                  linkPage(w.site, 'content_decay', focus.url);
+                  focusOn(null);
+                  w.nav({ tab: 'content_decay' });
+                }}
+              >
+                {tx('内容衰退')} ↗
+              </Btn>
+              <Btn
                 primary
                 sm
                 onClick={() => {
@@ -691,8 +810,14 @@ export function Indexing() {
           }
         >
           <div className="line-items">
+            <Advice row={focus} />
             {Object.entries(indexColumns).map(([k, v]) => {
-              if (!focus[k]) return null;
+              if (
+                focus[k] == null ||
+                focus[k] === '' ||
+                ['language', 'category', 'flagText', 'changed', 'fromDate', 'traffic'].includes(k)
+              )
+                return null;
               return (
                 <div key={k}>
                   <small>{tx(v)}</small>
@@ -711,7 +836,21 @@ export function Indexing() {
             {Object.entries(focus)
               .filter(
                 ([k, v]) =>
-                  !(k in indexColumns || ['indexed', 'coverage_state'].includes(k)) && v != null && v !== '',
+                  !(
+                    k in indexColumns ||
+                    [
+                      'indexed',
+                      'coverage_state',
+                      'flags',
+                      'change',
+                      'confirmed',
+                      'confirmedDay',
+                      'pending',
+                      'since',
+                    ].includes(k)
+                  ) &&
+                  v != null &&
+                  v !== '',
               )
               .map(([k, v]) => (
                 <div key={k}>

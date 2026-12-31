@@ -47,6 +47,7 @@ import {
 } from './ui';
 import { ImpactChart } from './impact-chart';
 import { largestChanges } from './impact-model';
+import { useLinkedPage } from './index-health';
 import { DecayPanel } from './decay-panel';
 import { Lazy } from './dashboard';
 import { buildMonthRows, collectMonths, heatLevel, monthIdentity, monthPath, monthSpans } from './monthly';
@@ -55,8 +56,9 @@ export { calendarMonths };
 export function Decay() {
   const tx = useText(),
     w = useWork();
+  const linked = useLinkedPage(w.site, 'content_decay');
   const [field, mode] = useState('clicks'),
-    [search, set] = useState(''),
+    [search, set] = useState(linked),
     [n, expand] = useState(50),
     [sort, by] = useState('total'),
     [asc, reverse] = useState(false);
@@ -64,8 +66,9 @@ export function Decay() {
   const months = useMemo(() => calendarMonths(calendar), [calendar]);
   const [ready, progress] = useState(0);
   const stamp = useRef(0);
-  const locale = w.profile.localeDecay ?? false;
-  const sitemap = w.profile.sitemapDecay ?? true;
+  const linkedOnly = !!linked && linked === search;
+  const locale = !linkedOnly && (w.profile.localeDecay ?? false);
+  const sitemap = !linkedOnly && (w.profile.sitemapDecay ?? true);
   const base = useRead('@baseline', { kind: 'history', site: w.site }, !w.user.reader);
   const paths = useMemo(() => {
     const recorded: string[][] = base.data?.rows || [];
@@ -154,13 +157,15 @@ export function Decay() {
   const list = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const filtered = needle
-      ? entries.filter((r) => decodeSafe(r.page).toLowerCase().includes(needle))
+      ? entries.filter((r) =>
+          linkedOnly ? r.page === linked : decodeSafe(r.page).toLowerCase().includes(needle),
+        )
       : [...entries];
     return filtered.sort(
       (a, b) =>
         (asc ? 1 : -1) * (sort === 'page' ? a.page.localeCompare(b.page) : (a[sort] ?? -1) - (b[sort] ?? -1)),
     );
-  }, [entries, search, sort, asc]);
+  }, [entries, search, sort, asc, linkedOnly, linked]);
   const tail = useRef<HTMLDivElement>(null),
     viewport = useRef<HTMLDivElement>(null);
   const pending = state.loading || base.loading;
@@ -209,6 +214,11 @@ export function Decay() {
         />
         <div className="row right">
           <Input value={search} onChange={set} placeholder={tx('搜索页面路径…')} />
+          {linkedOnly && (
+            <Btn sm onClick={() => set('')}>
+              {tx('索引情况')} ×
+            </Btn>
+          )}
           {download}
         </div>
       </div>
@@ -334,6 +344,7 @@ export function Decay() {
           <label className="row" title={tx('使用本属性已导入的站点地图快照')}>
             <input
               type="checkbox"
+              disabled={linkedOnly}
               checked={sitemap}
               onChange={() => w.setProfile({ sitemapDecay: !sitemap })}
             />
@@ -341,7 +352,12 @@ export function Decay() {
           </label>
         )}
         <label className="row">
-          <input type="checkbox" checked={locale} onChange={() => w.setProfile({ localeDecay: !locale })} />
+          <input
+            type="checkbox"
+            disabled={linkedOnly}
+            checked={locale}
+            onChange={() => w.setProfile({ localeDecay: !locale })}
+          />
           {tx('排除语言前缀')}
         </label>
       </div>
