@@ -1,3 +1,6 @@
+import { journal, dueOn, effective } from './journal';
+import { actions, evidence } from './review-model';
+import { addNoteStats } from './local-note-stats';
 import { put } from './store';
 import { lock, unlock } from './seal';
 import { registry } from './source-router';
@@ -9,7 +12,12 @@ import { baseline } from './baseline';
 import { withKeywords } from './tracking';
 import { type Item, read, modify, textArg, localDate, siteArg, dateAt } from './store';
 
-type Changes = { notes: Record<string, Item>; removed: string[]; seen: number[] };
+type Changes = {
+  reviews?: Record<string, Item>;
+  notes: Record<string, Item>;
+  removed: string[];
+  seen: number[];
+};
 const empty = (): Changes => ({ notes: {}, removed: [], seen: [] });
 const changesKey = 'workspace:changes';
 type AccountEdits = Record<string, Changes>;
@@ -40,6 +48,78 @@ export async function restoreKeywords(env: Cloudflare.Env, user: string, site: s
 export async function workspaceEdit(env: Cloudflare.Env, user: string, b: Item) {
   const site = siteArg(b.site);
   const op = b.action;
+  if (op === 'note.journal' || op === 'note.inbox' || op === 'note.fill') return journal(env, user, b);
+  if (op === 'note.review') {
+    if (
+      !b.confirmed ||
+      b.confirmed !== true ||
+      !Number.isSafeInteger(b.id) ||
+      !Number.isSafeInteger(b.updated)
+    )
+      throw new Issue(400, '无效复盘，请刷新重试。');
+    const { notes } = await effective(env, user, site);
+    if (!notes.some((n) => n.id === b.id)) throw new Issue(404, '笔记已移除或不属于当前站点。');
+    const mode = b.mode;
+    if (!['done', 'later', 'watch', 'save', 'task', 'finishTask'].includes(mode) || !actions.includes(b.kind))
+      throw new Issue(400, '请选择复盘操作和变更类型。');
+    const result = await modify<AccountEdits>(
+      env,
+      user,
+      changesKey,
+      {},
+      (all) => {
+        const v = all[site] || empty();
+        v.reviews ??= {};
+        const item: Item = {
+          ...v.reviews[b.id],
+          kind: b.kind,
+          competition: b.competition === true,
+          project: textArg(b.project, 64, true),
+          keyword: textArg(b.keyword, 120, true),
+          conclusion: textArg(b.conclusion, 1500, true),
+          modified: dateAt(),
+        };
+        if (mode === 'task') {
+          const task = textArg(b.task, 300);
+          if (item.task && !item.finished) throw new Issue(409, '请先完成上一项任务。');
+          item.tasks = [
+            ...(item.tasks || []),
+            ...(item.task ? [{ title: item.task, finished: item.finished }] : []),
+          ].slice(-20);
+          item.task = task;
+          item.finished = null;
+        }
+        if (mode === 'finishTask' && item.task) item.finished = dateAt();
+        if (mode === 'done') {
+          item.done = dateAt();
+          item.later = null;
+        }
+        if (mode === 'later' || mode === 'watch') {
+          item.later = dateAt(mode === 'later' ? 7 : 14);
+          item.done = null;
+        }
+        if (b.measure) {
+          if (
+            !evidence[b.kind]?.includes(b.measure) ||
+            ![b.first, b.last].every(
+              (x) => Number.isFinite(x) && x >= 0 && x < 1e12 && (!b.measure.includes('%') || x <= 100),
+            )
+          )
+            throw new Issue(400, '请填写有效的前后测量值。');
+          Object.assign(item, { measure: b.measure, first: b.first, last: b.last });
+        } else {
+          delete item.measure;
+          delete item.first;
+          delete item.last;
+        }
+        v.reviews[b.id] = item;
+        all[site] = v;
+        return all;
+      },
+      b.updated,
+    );
+    return { ok: true, updated: result.updated };
+  }
   if (op === 'list') {
     const { value, updated } = await read<AccountEdits>(env, user, changesKey, {});
     const v = value[site] || empty();
@@ -67,6 +147,9 @@ export async function workspaceEdit(env: Cloudflare.Env, user: string, b: Item) 
       if (op.startsWith('note.')) {
         const id = Number(b.id);
         if (!Number.isSafeInteger(id) || id <= 0) throw new Issue(400, '笔记无效');
+        if ((op === 'note.save' || op === 'note.reset') && v.reviews?.[id]) {
+          v.reviews[id] = { ...v.reviews[id], done: null, later: null };
+        }
         if (op === 'note.reset') {
           delete v.notes[id];
           v.seen = v.seen.filter((n) => n !== id);
@@ -164,14 +247,38 @@ async function metrics(env: Cloudflare.Env, site: string, n: Item) {
     position_change: a.position && b.position ? +(a.position - b.position).toFixed(1) : null,
   };
 }
-async function applyNotes(env: Cloudflare.Env, name: string, args: Item, edits: AccountEdits) {
+async function applyNotes(env: Cloudflare.Env, user: string, name: string, args: Item, edits: AccountEdits) {
   const account = name === 'get_portfolio_notes',
     limit = args.limit ?? 50,
     max = account ? 200 : 500;
-  const params: Item = { ...args, limit: max, ...(account ? { only_due: false } : {}) };
+  const local = !!env.seo?.strict;
+  const params: Item = {
+    ...args,
+    limit: max,
+    ...(local ? { include_metrics: false } : {}),
+    ...(account ? { only_due: false } : {}),
+  };
   // Apply the age limit to the revised date, including older notes moved into this window.
   if (account && args.days) delete params.days;
   const data = await runTool(env, name, params);
+  if (local && account && args.only_due && data.notes?.length === max) {
+    const keys = (await registry(env, user)).value.entries.filter(
+      (e) => !args.site_urls || args.site_urls.includes(e.site),
+    );
+    if (!args.tag) {
+      data.notes = [];
+      for (const e of keys) {
+        const book = await localBook(env, user, e.site);
+        for (const n of book.notes)
+          data.notes.push({
+            ...n,
+            site_url: e.site,
+            remind_due: !!n.remind_on && n.remind_on <= dateAt(),
+            before_after: null,
+          });
+      }
+    }
+  }
   if (!Array.isArray(data.notes)) return data;
   const kept: Item[] = [],
     recalc: Item[] = [];
@@ -186,9 +293,12 @@ async function applyNotes(env: Cloudflare.Env, name: string, args: Item, edits: 
     }
     const r = change ? { ...previous, ...change } : { ...previous };
     const due =
-      !state?.seen.includes(r.id) &&
-      (change ? Boolean(r.remind_on && r.remind_on <= dateAt()) : previous.remind_due);
-    if (account) r.remind_due = !!due;
+      state?.reviews?.[r.id] || local
+        ? dueOn(r, state)
+        : !state?.seen.includes(r.id) &&
+          (change ? Boolean(r.remind_on && r.remind_on <= dateAt()) : previous.remind_due);
+    if (account || local) r.remind_due = !!due;
+    if (state?.reviews?.[r.id]?.later) r.remind_on = state.reviews[r.id].later;
     if (args.only_due && !due) continue;
     if (args.days && r.date < dateAt(1 - args.days)) continue;
     if (
@@ -206,13 +316,16 @@ async function applyNotes(env: Cloudflare.Env, name: string, args: Item, edits: 
   }
   kept.sort((a, b) => b.date.localeCompare(a.date));
   const notes = kept.slice(0, limit);
-  for (const { r, site } of recalc.filter((t) => notes.slice(0, account ? 20 : 50).includes(t.r))) {
-    try {
-      r.before_after = await metrics(env, site, r);
-    } catch {
-      r.before_after = null;
+  if (local && (!account ? args.include_metrics !== false : args.include_metrics))
+    await addNoteStats(env, user, account ? notes.slice(0, 20) : notes);
+  else
+    for (const { r, site } of recalc.filter((t) => notes.slice(0, account ? 20 : 50).includes(t.r))) {
+      try {
+        r.before_after = await metrics(env, site, r);
+      } catch {
+        r.before_after = null;
+      }
     }
-  }
   if (!account)
     return {
       ...data,
@@ -352,8 +465,13 @@ export async function editedRead(env: Cloudflare.Env, user: string, name: string
     : Object.values(edits).filter(
         (_, i) => !args.site_urls || args.site_urls.includes(Object.keys(edits)[i]),
       );
-  if (name.endsWith('_notes') && selected.some((s) => s && (Object.keys(s.notes).length || s.seen.length)))
-    return applyNotes(env, name, args, edits);
+  if (
+    name.endsWith('_notes') &&
+    selected.some(
+      (s) => s && (Object.keys(s.notes).length || s.seen.length || Object.keys(s.reviews || {}).length),
+    )
+  )
+    return applyNotes(env, user, name, args, edits);
   if (name.endsWith('rank_tracking') && selected.some((s) => s?.removed?.length))
     return args.site_url
       ? ranked(env, user, args, edits[args.site_url].removed)

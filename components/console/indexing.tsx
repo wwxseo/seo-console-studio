@@ -795,7 +795,7 @@ export function Indexing() {
                 }}
               >
                 {tx('内容衰退')} ↗
-              </Btn>
+              </Btn><button type="button" className="dec-link" onClick={()=>{focusOn(null);linkPage(w.site,'notes',focus.url);w.nav({tab:'notes'})}}>{tx('变更时间线')}</button>
               <Btn
                 primary
                 sm

@@ -13881,3 +13881,288 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
 .ih-flag {display:block;margin-top:3px}
 @media(max-width:1370px){.ih-flags {grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.ih-flags {grid-template-columns:repeat(2,minmax(0,1fr))}.ih-metrics {grid-template-columns:1fr}.ih-metrics>div+div {border-left:0;border-top:1px solid var(--line)}.ih-metrics>div {padding:10px}.ih-status {gap:6px}}
+
+/* Private review journal */
+.rv-board {
+  container-type: inline-size;
+  min-width: 0;
+  gap: 14px;
+}
+.rv-board :is(input:not([type='checkbox']), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background-color: var(--bg);
+  padding: 7px 10px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+.rv-board :is(select) {
+  appearance: none;
+  padding-right: 29px;
+  background-image: url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 12 12' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23777777' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  text-overflow: ellipsis;
+}
+.rv-bar,
+.rv-url,
+.rv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  max-width: 100%;
+}
+.rv-url input {
+  flex: 1 1 320px;
+}
+.rv-tabs {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 7px;
+  gap: 0;
+  padding: 2px;
+  margin-right: auto;
+}
+.rv-action,
+.rv-tabs button {
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.rv-tabs button {
+  padding: 6px 13px;
+  line-height: 20px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.rv-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: 0 1px 3px #0002;
+  font-weight: 600;
+}
+.rv-action {
+  padding: 0;
+}
+.rv-action:hover {
+  text-decoration: underline;
+}
+.rv-filters {
+  gap: 6px;
+}
+.rv-filters :is(select, input) {
+  height: 34px;
+}
+.rv-row.rv-head,
+.note-entry .note-row.rv-row {
+  display: grid;
+  grid-template-columns: minmax(182px, 1fr) 150px 96px 55px 64px 68px 118px;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.rv-row.rv-head {
+  padding: 10px 16px;
+  background: var(--paper);
+  color: var(--muted);
+}
+.rv-row.rv-head :nth-child(n + 5),
+.note-entry .note-row.rv-row :is(b, .rv-state) {
+  text-align: right;
+  font-size: 14px;
+}
+.rv-state {
+  white-space: normal;
+  line-height: 1.35;
+}
+.rv-row .rv-type,
+.rv-row small {
+  color: var(--muted);
+}
+.rv-detail {
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rv-detail .stack,
+.rv-form.stack {
+  gap: 10px;
+}
+.rv-overview summary {
+  cursor: pointer;
+}
+.rv-stages {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+.rv-stages button {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: inherit;
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  text-align: left;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.rv-stages span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.rv-stages button[aria-pressed='true'],
+.rv-stages button:enabled:hover {
+  border-color: var(--ink);
+}
+.rv-stages button:disabled {
+  color: var(--muted);
+  cursor: default;
+  background: transparent;
+}
+.rv-links {
+  gap: 14px;
+  row-gap: 6px;
+}
+.rv-links button {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 4px;
+}
+.rv-form {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.rv-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+.rv-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.rv-fields label,
+.rv-form .rv-bar label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.rv-form .rv-bar {
+  align-items: flex-end;
+}
+.rv-group,
+.rv-group + .note-entry {
+  border-top: 1px solid var(--line);
+}
+.rv-group > .rv-action {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.rv-group > .rv-action:hover {
+  background: var(--hover);
+}
+.rv-scroll {
+  overflow: auto;
+}
+.rv-scroll table {
+  min-width: 650px;
+  width: 100%;
+  font-size: 14px;
+}
+.rv-scroll :is(td, th) {
+  padding: 10px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.rv-scroll :is(td, th):first-child {
+  text-align: left;
+}
+@container (max-width:900px) {
+  .rv-board .totals {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .rv-row.rv-head {
+    display: none;
+  }
+  .note-entry .note-row.rv-row {
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+  .note-entry .note-row.rv-row > .note-title {
+    grid-column: 1/-1;
+  }
+  .rv-row .rv-type,
+  .rv-row > span:nth-child(3),
+  .rv-row > span:nth-child(4) {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .note-entry .note-row.rv-row > b {
+    text-align: left;
+  }
+  .rv-stages {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width:560px) {
+  .rv-fields {
+    grid-template-columns: 1fr;
+  }
+  .rv-stages,
+  .rv-board .totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rv-board .totals > div {
+    padding: 10px 12px;
+    min-height: 64px;
+  }
+  .rv-filters > * {
+    flex: 1 1 42%;
+    min-width: 0;
+  }
+  .rv-filters label {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .rv-tabs button {
+    padding: 6px 9px;
+  }
+  .rv-row.rv-row > span {
+    overflow-wrap: anywhere;
+  }
+  .note-entry .note-row.rv-row > .note-title .medium {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .note-entry .note-row.rv-row {
+    grid-template-columns: 1fr 1fr minmax(99px, 1fr);
+    padding: 12px 10px;
+  }
+  .rv-board .fine {
+    white-space: normal;
+  }
+}

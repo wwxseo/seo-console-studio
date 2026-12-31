@@ -1694,3 +1694,221 @@ test('Visitor MCP authenticated reports, pagination, period comparison and priva
  assert.equal((await history('get_visitor_sessions',{wa_only:true,segment:'event:提交表单'})).total.sessions,0)
 
 })
+
+test('private journal includes old due notes, freezes mature stages, isolates scopes and preserves review state', async () => {
+  const { dateAt, put } = require('../lib/seo/store.ts');
+  const { saveResult } = require('../lib/seo/warehouse.ts');
+  const { notesFor } = require('../lib/seo/owned-records.ts');
+  const { workspaceEdit } = require('../lib/seo/workspace.ts');
+  const { runReviews } = require('../lib/seo/journal.ts');
+  const env = environment(),
+    id = 'private-test',
+    date = dateAt(-101),
+    site = site_url;
+  const notes = Array.from({ length: 81 }, (_, i) => ({
+    id: i + 1,
+    title: 'test ' + i,
+    scope: 'all',
+    date: i === 80 ? date : dateAt(-i),
+    remind_on: i === 80 ? dateAt(-1) : null,
+    page_urls: [],
+  }));
+  await put(env, id, '@sites:registry:v1', { independent: true, entries: [{ site, origin: 'user' }] }, 0);
+  await put(env, id, '@owned:v1:' + site, { notes, groups: [], words: [], topics: [], imports: {} }, 0);
+  const days = Array.from({ length: 181 }, (_, i) => ({
+    date: dateAt(i - 90, date),
+    clicks: i === 90 ? 999 : i < 90 ? 5 : 10,
+    impressions: 100,
+    position: 3,
+  }));
+  await saveResult(
+    env,
+    id,
+    { site, dataset: 'performance', channel: 'web', start: days[0].date, end: days[180].date },
+    'google',
+    1,
+    days,
+    null,
+    days.length,
+  );
+  const op = (action, b = {}) => workspaceEdit(env, id, { site, action, confirmed: true, ...b });
+  assert.deepEqual((await op('note.inbox')).due, [81]);
+  assert.equal((await notesFor(env, id, [site], { limit: 500 })).notes.at(-1).before_after.after.clicks, 280);
+  await runReviews(env, id);
+  const snapshot = await op('note.journal');
+  const n = snapshot.notes.at(-1);
+  assert.deepEqual(Object.keys(n.stages), ['3', '7', '14', '28', '56', '90']);
+  assert.equal(n.stages[90].before.clicks, 450);
+  assert.equal(n.stages[90].after.clicks, 900);
+  assert.equal(n.baseline.clicks, 140);
+  assert.deepEqual((await op('note.inbox')).due, [81]);
+  env.sql.exec('DELETE FROM search_days');
+  assert.equal((await op('note.journal')).notes.at(-1).stages[90].after.clicks, 900);
+  const review = (mode, updated, delta = {}) =>
+    op('note.review', { mode, updated, id: 81, kind: '内容更新', conclusion: 'Checked', ...delta });
+  const saved = await review('save', snapshot.updated);
+  assert.deepEqual((await op('note.inbox')).due, [81]);
+  await assert.rejects(review('done', snapshot.updated));
+  await assert.rejects(review('done', saved.updated, { id: 300 }));
+  const task = await review('task', saved.updated, { task: 'check pages' });
+  const later = await review('later', task.updated);
+  assert.deepEqual((await op('note.inbox')).due, []);
+  const w = (await op('note.journal')).notes.at(-1);
+  assert.equal(w.review.later, dateAt(7));
+  assert.equal(w.review.task, 'check pages');
+  const finished = await review('finishTask', later.updated);
+  const complete = await review('done', finished.updated);
+  assert.equal((await op('note.journal')).notes.at(-1).review.done, dateAt());
+  await op('note.save', {
+    id: 81,
+    updated: complete.updated,
+    note: {
+      site_url: site,
+      title: 'changed',
+      note_date: date,
+      page_scope: 'specific',
+      page_urls: [site + 'example'],
+      remind_on: dateAt(-1),
+    },
+  });
+  assert.deepEqual((await op('note.inbox')).due, [81]);
+  assert.deepEqual((await op('note.journal')).notes.at(-1).stages, {});
+  assert.equal((await workspaceEdit(env, 'other', { site, action: 'note.inbox' })).external, true);
+  env.sql.close();
+});
+test('review windows require complete observations, protect newborns, mixed signals and interference', () => {
+  const { verdict, strategyRows, coincides, localeOf, kind } = require('../lib/seo/review-model.ts');
+  const { compareNote } = require('../lib/seo/local-note-stats.ts');
+  const { dateAt } = require('../lib/seo/store.ts');
+  const days = Array.from({ length: 57 }, (_, i) => ({
+    date: dateAt(i - 28),
+    clicks: i < 28 ? 8 : 10,
+    impressions: 100,
+    position: 4,
+  }));
+  const a = compareNote(dateAt(), days, 28),
+    b = compareNote(dateAt(), days, 14);
+  assert.equal(compareNote(dateAt(), days.slice(1), 28), null);
+  const n = {
+    title: 'content',
+    scope: 'specific',
+    id: 11,
+    page_urls: ['https://example.test/es/page'],
+    review: { done: 'yes' },
+    stages: { 14: b, 28: a },
+  };
+  const v = (flags = []) => verdict(n, n.stages, flags);
+  assert.equal(v().label, '持续改善');
+  assert.equal(v(['update']).eligible, false);
+  assert.equal(verdict(n, { 3: a }).label, '观察中');
+  assert.equal(verdict(n, { 28: { ...a, after: { ...a.after, ctr: 3 } } }).label, '指标分化');
+  assert.equal(verdict({ ...n, review: { kind: '访客追踪' } }, n.stages).label, '待核验');
+  assert.equal(verdict({ ...n, review: { kind: '发布新页' } }, n.stages).label, '观察中');
+  assert.equal(kind('301 redirects'), '301 合并');
+  assert.equal(coincides(n, { scope: 'all', id: 12 }), true);
+  assert.equal(
+    coincides(n, { scope: 'specific', id: 12, page_urls: ['https://example.test/fr/page'] }),
+    false,
+  );
+  assert.equal(localeOf(n.page_urls[0]), 'es');
+  const row = { ...n, assessment: v(), formal: v(), category: '内容更新' };
+  const result = strategyRows([row, { ...row, formal: v(['update']) }, { ...row, review: {} }])[0];
+  assert.equal(result.n, 1);
+  assert.equal(result.rate, 100);
+  assert.equal(result.median, 25);
+});
+
+test('recover a missing journal window only for the saved URLs and preserve a comparison after archive expiry', async () => {
+  const { dateAt, put } = require('../lib/seo/store.ts');
+  const { saveResult } = require('../lib/seo/warehouse.ts');
+  const { workspaceEdit } = require('../lib/seo/workspace.ts');
+  const env = environment(),
+    id = 'journal-demo',
+    date = dateAt(-32),
+    site = site_url;
+  const url = site + 'a',
+    other = site + 'b';
+  const notes = [{ id: 2, title: 'SEO', scope: 'specific', date, page_urls: [url], remind_on: dateAt(-1) }];
+  await put(env, id, '@sites:registry:v1', { independent: true, entries: [{ site, origin: 'user' }] }, 0);
+  await put(env, id, '@owned:v1:' + site, { notes, groups: [], words: [], topics: [], imports: {} }, 0);
+  const call = (action, b = {}) => workspaceEdit(env, id, { action, confirmed: true, site, id: 2, ...b });
+  const existing = await call('note.journal');
+  assert.equal(existing.notes[0].gaps[28], '后期归档缺失');
+  const state = await call('note.review', {
+    mode: 'save',
+    updated: existing.updated,
+    kind: '内容更新',
+    keyword: 'gear',
+  });
+  const paths = [url, other].map((page) => ({
+    query: 'gear',
+    page,
+    clicks: 5,
+    impressions: 80,
+    position: 5,
+  }));
+  await saveResult(
+    env,
+    id,
+    { site, dataset: 'paths', channel: 'web', start: dateAt(-22), end: dateAt(-12) },
+    'google',
+    1,
+    [],
+    { rows: paths },
+    paths.length,
+  );
+  const rows = Array.from({ length: 57 }, (_, i) => ({
+    date: dateAt(i - 28, date),
+    clicks: i === 28 ? 1000 : 5,
+    impressions: 100,
+    position: 2,
+  }));
+  let calls = 0,
+    clipped = true;
+  env.seo = {
+    strict: true,
+    resolve: async (name, args) => {
+      assert.equal(name, 'query_gsc');
+      assert.equal(args.site_url, site);
+      assert.equal(args.dimension_filter_groups[0].filters[0].operator, 'includingRegex');
+      assert.equal(new RegExp(args.dimension_filter_groups[0].filters[0].expression).test(url), true);
+      assert.equal(new RegExp(args.dimension_filter_groups[0].filters[0].expression).test(other), false);
+      calls++;
+      return { data: { rows, has_more: clipped } };
+    },
+  };
+  await assert.rejects(call('note.fill', { updated: state.updated, confirmed: false }));
+  await assert.rejects(call('note.fill', { updated: state.updated, id: 900 }));
+  assert.equal(calls, 0);
+  await assert.rejects(call('note.fill', { updated: state.updated }));
+  clipped = false;
+  const checked = await call('note.fill', { updated: state.updated });
+  assert.equal(checked.filled, 4);
+  const saved = (await call('note.journal')).notes[0];
+  assert.equal(saved.competitionWindow.pages, 2);
+  assert.equal(saved.before_after.after.clicks, 140);
+  assert.equal(saved.statsIssue, '');
+  assert.deepEqual(saved.gaps, {});
+  assert.equal(calls, 2);
+  env.sql.close();
+});
+test('D+28 strategy is independent of later changes and never counts missing or unreviewed records', () => {
+  const { strategyRows, verdict } = require('../lib/seo/review-model.ts');
+  const stage = {
+    before: { clicks: 60, ctr: 2 },
+    after: { clicks: 72, ctr: 2.4 },
+    click_change_pct: 20,
+    position_change: 0,
+  };
+  const n = { category: '标题与摘要', review: { kind: '标题与摘要', done: 'yes' }, stages: { 28: stage } };
+  const row = { ...n, formal: verdict(n, n.stages), assessment: verdict(n, n.stages, ['subsequent change']) };
+  const out = strategyRows([row, { ...row, review: {} }, { ...row, stages: {} }])[0];
+  assert.equal(out.n, 1);
+  assert.equal(out.up, 1);
+  assert.equal(out.rate, 100);
+  assert.equal(out.median, 20);
+  assert.equal(
+    verdict({ ...n, review: { kind: '转化入口', measure: '有效询盘', first: 3, last: 5 } }).label,
+    '初步改善',
+  );
+});

@@ -3,9 +3,8 @@ import type { Obj } from './data';
 export const phases = ['趋势基线', '更新前', '推送期', '更新后'];
 export const notePhases = ['', '变更前', '', '变更后'];
 
-// Notes have a single change date. The chart includes that day in the
-// right-hand average. The comparison cards use the two complete windows
-// returned by Search Console and omit the day of the change.
+// The journal compares two complete windows without the change date.
+// Legacy timelines keep their original change-day display.
 export function noteSeries(event: Obj) {
   const data: Obj[] = event.rows;
   const pivot = data.findIndex((r) => r.date >= event.start);
@@ -13,7 +12,7 @@ export function noteSeries(event: Obj) {
   const mean = (rows: Obj[]) =>
     rows.reduce((sum, r) => sum + (Number(r.clicks) || 0), 0) / Math.max(1, rows.length);
   const before = mean(data.slice(0, count)),
-    after = mean(data.slice(count));
+    after = mean(event.skipEdit ? data.filter((r) => r.date > event.start) : data.slice(count));
   const points = data.map((row, i) => ({
     date: String(row.date),
     value: Number(row.clicks) || 0,

@@ -1,5 +1,5 @@
 'use client';
-import { IndexLink } from './index-health';
+import {IndexLink, linkPage} from './index-health';
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, ArrowUpRight } from 'lucide-react';
 import {
@@ -184,6 +184,8 @@ function Detail({
           {t('查看页面详情', 'Page details')} <ArrowUpRight size={14} />
         </button>
         <IndexLink url={r.page} />
+        {!w.user.reader&&<div className="rv-bar"><button className="dec-link" type="button" onClick={()=>w.detail('note',{page:r.page,title:'内容更新 · '+new URL(r.page).pathname,description:['内容衰退 · '+r.baseline,r.previous_28d_clicks!=null&&r.clicks_28d!=null?'前 28 天 '+r.previous_28d_clicks+' 点击，近 28 天 '+r.clicks_28d+' 点击':'',base?'基准点击 '+base.clicks+'，展示 '+base.impressions:'',now?'当前点击 '+now.clicks+'，展示 '+now.impressions:''].filter(Boolean).join(' ｜ ')})}>{t('记录优化与基线','Create note with baseline')}</button>
+        <button className="dec-link" type="button" onClick={()=>{linkPage(w.site,'notes',r.page);w.nav({tab:'notes'})}}>{t('变更时间线','Change timeline')}</button></div>}
         {comparison && (
           <p className={isRecent(r) ? 'dec-recent' : ''}>
             {t('前 28 天', 'Previous 28 days')} · {spanLabel(comparison[0])}　{num(r.previous_28d_clicks)}

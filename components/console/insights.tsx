@@ -1,4 +1,5 @@
 'use client';
+import {useLinkedPage} from './index-health';
 import { Diagnosis, useScreen } from './diagnosis';
 import { compareDays, locale } from './diagnose';
 import { createPortal } from 'react-dom';
@@ -607,7 +608,8 @@ export function Cannibal() {
     [minimum, m] = useState(10),
     min = useDelayed(minimum),
     [pages, s] = useState(2),
-    [search, set] = useState(''),
+    initialKeyword=useLinkedPage(w.site,'cannibal'),
+    [search, set] = useState(initialKeyword),
     [opened, change] = useState<Map<string, boolean>>(() => new Map());
   const data = useRead(
     'get_cannibalization',
@@ -819,7 +821,8 @@ export function RankTracking() {
   const tx = useText();
   const w = useWork(),
     [view, mode] = useState('all'),
-    [term, set] = useState(''),
+    initialKeyword=useLinkedPage(w.site,'rank_tracking'),
+    [term, set] = useState(initialKeyword),
     [chosen, choose] = useState<string[]>([]);
   const search = useDelayed(term.trim()),
     args = tracked(w.site, search, view, w.type);

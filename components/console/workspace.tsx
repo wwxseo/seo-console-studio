@@ -1,4 +1,5 @@
 'use client';
+import {NoteInbox,DueCount} from './note-inbox';
 import { createPortal } from 'react-dom';
 import { Command } from 'cmdk';
 import { translate, useText } from './i18n';
@@ -487,7 +488,7 @@ function PrivateConsole() {
     : (compact ? '展开侧边栏' : '折叠侧边栏');
   const selection = !!view.site;
   return (
-    <Work.Provider value={ctx}>
+    <Work.Provider value={ctx}><NoteInbox>
       {!user?.bootstrap?.demo && sites.includes(ctx.site) && <OnSiteTasks site={ctx.site} />}
       <div
         className={'workspace ' + (profile.layout === 'top' ? 'nav-top ' : compact ? 'nav-compact ' : '') + (openMenu ? 'nav-open' : '')}
@@ -534,7 +535,7 @@ function PrivateConsole() {
                     >
                       <Icon />
                       <span className="sidebar-name">{t(name)}</span>
-                      {tab === 'notes' && sites.includes(view.site) && <Due site={view.site} />}
+                      {tab === 'notes' && sites.includes(view.site) && <DueCount/>}
                     </button>
                   );
                 })}
@@ -643,13 +644,8 @@ function PrivateConsole() {
           </div>
         )}
       </div>
-    </Work.Provider>
+    </NoteInbox></Work.Provider>
   );
-}
-function Due({ site }: { site: string }) {
-  const r = useRead('get_portfolio_notes', { only_due: true, limit: 200 });
-  const count = r.data?.notes?.filter((n: Obj) => n.site_url === site && n.remind_due !== false).length;
-  return count ? <span key={count} className="due-count right">{count}</span> : null;
 }
 function Switcher({ ctx: w, open, set }: { ctx: ContextType; open: boolean; set: (x: boolean) => void }) {
   const tx = useText();

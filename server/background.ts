@@ -1,3 +1,4 @@
+import {runReviews} from '../lib/seo/journal';
 import { runIndexRotation } from '../lib/seo/index-rotation';
 import { runDueMail } from '../lib/seo/daily';
 import { refreshSearchHistory } from '../lib/seo/refresh';
@@ -49,6 +50,7 @@ export function startBackground(env: Cloudflare.Env) {
     if (stop || rotating) return;
     rotating = true;
     try {
+      await runReviews(env,'owner').catch(()=>console.warn('Note reviews deferred'))
       await runIndexRotation(env, 'owner');
     } catch {
       console.warn('Index rotation deferred');

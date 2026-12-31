@@ -58,7 +58,7 @@ export function within(site: string, raw: string) {
     return false;
   }
 }
-function records(site: string, base: Item, local: Item) {
+export function records(site: string, base: Item, local: Item) {
   const data = new Map<string, Page>();
   for (const r of local.rows || []) if (r.url) data.set(r.url, normalizeCheck(r));
   for (const [path, reason, rich, last, checked] of base.rows || []) {

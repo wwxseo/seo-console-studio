@@ -1,8 +1,9 @@
 'use client';
+import { ReviewBoard } from './note-reviews';
 import { Restore } from './recover';
 import { useText } from './i18n';
 import { useState } from 'react';
-import { Plus, ChevronRight, ChevronDown, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { noteExpressions, scopePages } from '@/lib/seo/compare';
 import {
   useWork,
@@ -16,44 +17,25 @@ import {
   request,
   pct,
   fixed,
-  byDay,
   countDays,
   mutate,
   errorText,
   loadData,
   type Obj,
 } from './data';
-import { Btn, Input, Modal, Seg, Problem, Wait, TotalStrip, Dot, Arrow } from './ui';
-import { Signed, statusColor } from './changes';
+import { Btn, Input, Modal, Seg, Problem, Wait, Arrow } from './ui';
+
 import { DayField } from './field-picker';
 import { ImpactChart } from './impact-chart';
-import { noteStatus, visibleNotes, noteClicks, noteStats, combineNoteDays } from './note-model';
+import { noteStatus, noteStats, combineNoteDays } from './note-model';
 export { noteStatus } from './note-model';
 export function Notes() {
   const tx = useText();
   const w = useWork(),
-    [term, set] = useState(''),
-    [opened, open] = useState<number | null>(null);
-  const data = useRead('get_notes', { site_url: w.site, limit: 500 });
-  const reminders = useRead('get_portfolio_notes', { only_due: true, limit: 200 });
+    [term, set] = useState('');
   const changes = useRead('@changes', { action: 'list', site: w.site });
   const [restore, setRestore] = useState(false);
   const gone = changes.data?.notes || [];
-  const due = new Set(
-    (reminders.data?.notes || [])
-      .filter((r: Obj) => r.site_url === w.site && r.remind_due !== false)
-      .map((r: Obj) => r.id),
-  );
-  const all: Obj[] = data.data?.notes || [];
-  const rows = visibleNotes(all, term, due as Set<number>);
-  const current = opened ?? all.find((n) => !due.has(n.id))?.id ?? all[0]?.id;
-  function choose(n: Obj) {
-    open(current === n.id ? -1 : n.id);
-    if (due.has(n.id))
-      request('changes', { action: 'note.seen', id: n.id, site: w.site, confirmed: true })
-        .then(() => w.refresh())
-        .catch((e) => w.notify(e.message));
-  }
   return (
     <div className="stack notes-report">
       <div className="toolsbar note-tools end">
@@ -82,59 +64,7 @@ export function Notes() {
           </Btn>
         )}
       </div>
-      <Wait state={data} table>
-        <TotalStrip
-          items={[
-            ['全部笔记', all.length],
-            ['可能受益', all.filter((n) => noteStatus(n) === '可能受益').length, 'good'],
-            ['可能受损', all.filter((n) => noteStatus(n) === '可能受损').length, 'bad'],
-            ['到期待复盘', due.size, due.size ? 'bad' : 'muted'],
-          ]}
-        />
-        <section className="panel updates-panel">
-          <div className="between fine p16">
-            <span>
-              {tx('变更笔记 · 共 ')}
-              {rows.length}
-              {tx(' 条')}
-            </span>
-            <span>{tx('点击任意行展开前后趋势与指标明细')}</span>
-          </div>
-          {!rows.length && <div className="busy">{term ? tx('没有匹配的笔记') : tx('暂无笔记')}</div>}
-          {rows.map((n) => {
-            const status = noteStatus(n);
-            return (
-              <div key={n.id} className="note-entry">
-                <button
-                  aria-expanded={current === n.id}
-                  className="change-row note-row"
-                  onClick={() => choose(n)}
-                >
-                  <span className="row wide note-title">
-                    {current === n.id ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                    <span className="clip sensitive medium" title={n.title}>
-                      {n.title}
-                    </span>
-                    {due.has(n.id) && <span className="pill bad">{tx('到期')}</span>}
-                  </span>
-                  <span className="fine">{tx(dateZH(n.date))}</span>
-                  <b>{noteClicks(n.before_after?.after?.clicks)}</b>
-                  <b className={statusColor(status) || 'muted'}>
-                    <Signed v={n.before_after?.click_change_pct} />
-                  </b>
-                  <span className="impact-badge">
-                    <span className={'pill ' + statusColor(status)}>
-                      {n.before_after && <Dot color="currentColor" />}
-                      {tx(status)}
-                    </span>
-                  </span>
-                </button>
-                {current === n.id && <NoteDetails note={n} />}
-              </div>
-            );
-          })}
-        </section>
-      </Wait>
+      <ReviewBoard key={w.site} term={term} detail={(note) => <NoteDetails note={note} />} />
     </div>
   );
 }
@@ -160,7 +90,15 @@ function NoteDetails({ note: n }: { note: Obj }) {
           ),
         ),
       );
-      return byDay(combineNoteDays(parts), res.before.start, res.after.end);
+      const complete = combineNoteDays(parts).filter(
+        (r) => r.date !== n.date && r.date >= res.before.start && r.date <= res.after.end,
+      );
+      if (
+        complete.length !== countDays(res.before.start, res.after.end) - 1 ||
+        parts.some((r) => r.truncated || r.has_more)
+      )
+        throw Error('实时逐日记录不完整，已保留汇总对比。');
+      return complete;
     },
     !!res,
   );
@@ -206,10 +144,10 @@ function NoteDetails({ note: n }: { note: Obj }) {
         <span className={'pill ' + (urls.length ? 'orange' : 'blue')} title={urls.join('\n')}>
           {urls.length ? tx('指定页面') : tx('所有页面')}
         </span>
-        {n.remind_on && (
+        {!n.review?.done && (n.review?.later || n.remind_on) && (
           <small>
             {tx('提醒：')}
-            {tx(dateZH(n.remind_on, false))}
+            {tx(dateZH(n.review?.later || n.remind_on, false))}
           </small>
         )}
         {n.shared && <span className="pill">{tx('团队可见')}</span>}
@@ -259,13 +197,19 @@ function NoteDetails({ note: n }: { note: Obj }) {
           </div>
           <Wait state={series}>
             <ImpactChart
-              event={{ kind: 'note', start: n.date, rows: series.data || [], status: noteStatus(n) }}
+              event={{
+                kind: 'note',
+                start: n.date,
+                rows: series.data || [],
+                status: n.displayStatus || noteStatus(n),
+                skipEdit: true,
+              }}
             />
           </Wait>
         </>
       ) : (
         <div className="panel note-wait fine">
-          {tx('该笔记日期前后尚无足够的完整对比数据，数据就绪后将自动生成前后趋势与判定。')}
+          {n.statsIssue || tx('尚无完整的前后对比。数据就绪后自动计算。')}
         </div>
       )}
     </div>

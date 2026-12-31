@@ -1026,7 +1026,7 @@
   },
   {
     "name": "get_notes",
-    "description": "读取站点变更笔记。独立模式可用已采集的日数据比较变更前后，排除变更当天。",
+    "description": "Read change notes, newest first. In standalone mode each returned note can include a Web comparison of up to 28 matching days before and after, excluding the change day. Missing archive dates give a null comparison. Reminders are independent from the comparison window. Set include_metrics=false for notes only. Remote sources may have separate limits.",
     "inputSchema": {
       "type": "object",
       "properties": {

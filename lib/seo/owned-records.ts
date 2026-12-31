@@ -140,7 +140,7 @@ export async function notesFor(
   all.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   const notes = all.slice(0, args.limit || 50);
   if (portfolio ? args.include_metrics : args.include_metrics !== false)
-    await addNoteStats(env, id, notes.slice(0, portfolio ? 20 : 50));
+    await addNoteStats(env, id, portfolio ? notes.slice(0,20) : notes);
   if (portfolio)
     return {
       totals: {
