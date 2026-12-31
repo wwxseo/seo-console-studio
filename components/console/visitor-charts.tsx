@@ -21,15 +21,16 @@ type Props = {
   pick: (r: Row) => void;
   active?: string;
   total?: number;
+  scaleToTotal?: boolean;
   ring?: boolean;
   source?: boolean;
 };
-export function Rank({ rows, pick, active, total, ring, source }: Props) {
+export function Rank({ rows, pick, active, total, ring, source, scaleToTotal }: Props) {
   const [hover, set] = useState(''),
     current = rows.find((r) => r.key === (hover || active));
-  const max = Math.max(1, ...rows.map((r) => r.n));
+  const max = scaleToTotal && total ? total : Math.max(1, ...rows.map((r) => r.n));
   let offset = 0;
-  const percent = (r: Row) => (total ? ((100 * r.n) / total).toFixed(1) + '%' : '');
+  const percent = (r: Row) => (total ? ((100 * r.n) / total).toFixed(scaleToTotal ? 2 : 1) + '%' : '');
   const hint = (r: Row) =>
     [
       r.label,
@@ -84,7 +85,7 @@ export function Rank({ rows, pick, active, total, ring, source }: Props) {
           <button
             type="button"
             key={r.key}
-            className="vc-bar"
+            className={scaleToTotal ? 'vc-bar vc-event' : 'vc-bar'}
             title={hint(r)}
             aria-pressed={active === r.key}
             disabled={!r.n}
@@ -102,7 +103,7 @@ export function Rank({ rows, pick, active, total, ring, source }: Props) {
               <i style={{ width: (100 * r.n) / max + '%', background: donut ? color(i) : color(0) }} />
             </i>
             <b>
-              {r.n} <small>{percent(r)}</small>
+              {r.n}{scaleToTotal && ' 会话 ·'} <small>{percent(r)}</small>
             </b>
             {r.contacts != null && (
               <strong>
@@ -115,65 +116,54 @@ export function Rank({ rows, pick, active, total, ring, source }: Props) {
     </div>
   );
 }
-export function Flow({ rows, pick, active }: Props) {
-  const parts = rows.map((r) => r.label.split(' → '));
-  const sum = rows.reduce((a, r) => a + r.n, 0);
-  if (!sum) return <p>暂无跨路径记录</p>;
-  const h = rows.length * 40 + 16,
-    scale = (24 * rows.length) / sum;
-  const sides = [0, 1].map((j) => {
-    let y = 8;
-    return [...new Set(parts.map((p) => p[j]))].map((label) => {
-      const height = rows.reduce((a, r, i) => a + (parts[i][j] === label ? r.n * scale : 0), 0);
-      const node = { label, y, height, pos: y };
-      y += height + 16;
-      return node;
-    });
-  });
+function flowName(path: string) {
+  const parts = path.split('/').filter(Boolean);
+  const lang = /^[a-z]{2}(-[a-z]{2})?$/i.test(parts[0] || '') ? parts.shift()!.toUpperCase() + ' · ' : '';
+  const types: Record<string, string> = { products: '产品', collections: '系列', blogs: '博客', pages: '页面' };
+  const type = Object.hasOwn(types, parts[0]) ? types[parts[0]] : '';
+  const name = parts.length ? parts[parts.length - 1].replace(/-/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()) : '首页';
+  return <span><small>{lang}{type && type + ' · '}</small>{name}</span>;
+}
+export function Flow({ rows, pick, active, unit = '次' }: Props & { unit?: '次' | '会话' }) {
+  if (!rows.some(r => r.n)) return <p>暂无跨路径记录</p>;
   return (
-    <div className="vc-scroll">
-      <svg className="vc-flow" viewBox={'0 0 900 ' + h} style={{ maxHeight: h * 1.25 }}>
-        {sides.map((nodes, j) =>
-          nodes.map(({ label, y, height }) => (
-            <g key={j + label}>
-              <title>{label}</title>
-              <rect x={j ? 608 : 285} y={y} width="7" height={height} fill={color(j)} />
-              <text
-                x={j ? 625 : 275}
-                textAnchor={j ? 'start' : 'end'}
-                y={y + height / 2 + 4}
-                fill="currentColor"
-                fontSize="13"
-              >
-                {label.length > 33 ? '…' + label.slice(-32) : label}
-              </text>
-            </g>
-          )),
-        )}
-        {rows.map((r, i) => {
-          const w = r.n * scale,
-            [a, b] = sides.map((ns, j) => {
-              const node = ns.find((n) => n.label === parts[i][j])!;
-              node.pos += w;
-              return node.pos - w / 2;
-            });
-          return (
-            <path
-              key={r.key}
-              d={'M292 ' + a + ' C450 ' + a + ' 450 ' + b + ' 608 ' + b}
-              stroke={color(i)}
-              fill="none"
-              strokeWidth={w}
-              opacity={active === r.key ? 1 : 0.45}
-              onClick={() => pick(r)}
-            >
-              <title>
-                {r.label} · {r.n}
-              </title>
-            </path>
-          );
-        })}
-      </svg>
+    <div className="vc-paths">
+      <div className="vc-route fine"><span>上一页</span><span>{unit === '次' ? '跳转次数' : '会话数'}</span><span>下一页</span></div>
+      {rows.map(r => {
+        const [from, to = ''] = r.label.split(' → ');
+        const hint = r.label + ' · ' + r.n + ' ' + unit;
+        return (
+          <button type="button" className="vc-route" key={r.key} title={hint} aria-label={hint}
+            aria-pressed={active === r.key} onClick={() => pick(r)}>
+            {flowName(from)}
+            <b><i />{r.n} {unit}<i /></b>
+            {flowName(to)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+function ProductFunnel({ stages, contacts, select }: { stages: number[]; contacts: number; select: (i: number) => void }) {
+  const percent = (n: number, base: number) => base ? (100 * n / base).toFixed(2) + '%' : '—';
+  return (
+    <div className="vc-funnel">
+      <div className="vc-stage fine"><span>产品路径漏斗</span><span>会话数</span><span>占全部</span><span>上一步转化率</span></div>
+      {['进站', '浏览产品页', '浏览产品页后联系'].map((name, i) => {
+        const count = stages[i];
+        const share = percent(count, stages[0]);
+        const rate = i ? percent(count, stages[i - 1]) : '—';
+        const hint = name + ' · ' + count + ' 会话 · 占全部 ' + share + (i ? ' · 上一步转化率 ' + rate : '');
+        return (
+          <button type="button" className="vc-stage" key={name} disabled={!count}
+            onClick={() => select(i)} title={hint} aria-label={hint}>
+            <span>{name}</span>
+            <i aria-hidden="true"><i style={{width: stages[0] ? 100 * count / stages[0] + '%' : '0%'}} /></i>
+            <b>{count}</b><span>{share}</span><span>{rate}</span>
+          </button>
+        );
+      })}
+      <p className="fine">全部 {contacts} 个联系会话中，{stages[2]} 个在产品页或后续页面发生联系，另有 {contacts - stages[2]} 个未经过产品页或仅在浏览产品页前联系。</p>
     </div>
   );
 }
@@ -237,7 +227,7 @@ export function HistoryCharts({
           ? countryName(r.key) || r.key
           : r.key,
     n: r.sessions,
-    contacts: r.contacts,
+    contacts: m === 6 ? undefined : r.contacts,
     info: r.views + ' 次浏览 · 高意向 ' + r.high_intent,
   }));
   const peak = Math.max(1, ...rows.map((r) => r.n || 0));
@@ -420,28 +410,14 @@ export function HistoryCharts({
   return (
     <>
       {m === 3 && !f.country && <World rows={rows} pick={pick} />}
-      {m === 5 && <Flow rows={rows} pick={pick} />}
+      {m === 5 && <Flow unit="会话" rows={rows} pick={pick} />}
       {m === 6 && d.funnel && (
         <>
-          <p className="fine">产品路径漏斗 · 只统计浏览产品时或之后发生联系的会话，比例以全部会话为基数。</p>
-          {['进站', '浏览产品', '浏览产品后联系'].map((v, j) => (
-            <button
-              className="vc-stage"
-              key={j}
-              disabled={!d.funnel[j]}
-              onClick={() => drill({ segment: 'step:' + j })}
-              title={v + ' · 查看会话'}
-            >
-              <i style={{ width: (100 * d.funnel[j]) / d.total.sessions + '%' }} />
-              <b>
-                {v}　{d.funnel[j]} · {((100 * d.funnel[j]) / d.total.sessions).toFixed(1)}%
-              </b>
-            </button>
-          ))}
-          <p className="fine">全部联系事件（不限产品路径）</p>
+          <ProductFunnel stages={d.funnel} contacts={d.total.contacts} select={i => drill({ segment: 'step:' + i })} />
+          <p className="fine">全部联系事件（不限产品路径，按会话统计，占比以全部会话为基数）</p>
         </>
       )}
-      <Rank rows={rows} pick={pick} total={d.total.sessions} ring={m === 2} source={m === 2} />
+      <Rank rows={rows} pick={pick} total={d.total.sessions} scaleToTotal={m === 6} ring={m === 2} source={m === 2} />
     </>
   );
 }
