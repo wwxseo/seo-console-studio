@@ -1,3 +1,4 @@
+import type { EdgeLocation } from './visit-location';
 import { collectVisit, visitorControl } from './visitors';
 import { gaTool, gaRead, gaControl } from './ga';
 import { noteTools, noteChange } from './workspace';
@@ -96,13 +97,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.4.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.4.1' },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.4.0' },
+      serverInfo: { name: 'seo-console-studio', version: '2.4.1' },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -191,10 +192,10 @@ async function eventList() {
     }))
     .slice(0, 30);
 }
-export async function handle(req: Request, env: Cloudflare.Env) {
+export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeLocation) {
   const url = new URL(req.url);
   try {
-    if (url.pathname === '/api/visit') return collectVisit(req, env);
+    if (url.pathname === '/api/visit') return collectVisit(req, env, location);
     if (url.pathname.startsWith('/api/v1/')) {
       const path = url.pathname.slice(8);
       if (req.method === 'GET') {

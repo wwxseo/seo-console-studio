@@ -1529,3 +1529,31 @@ test('采集健康区分旧记录、零时长、时钟异常与页数上限',()=
  const s=analyze([a,b]);
  for(const key of ['legacy','zero','clock','cap'])assert.equal(s.count(key),1);
 });
+
+test('visitor location prefers the edge, preserves compatible fallback and expires stale cities',()=>{
+ const {locate}=require('../lib/seo/visit-location.ts');
+ const browser={ip:'192.0.2.*',country:'DE',city:'Berlin'};
+ const edge={ip:'192.0.2.1',country:'DE'};
+ const mixed=locate(null,browser,edge);
+ assert.deepEqual(mixed.geoSources,{ip:'服务端',country:'服务端',city:'浏览器'});
+ assert.equal(mixed.ip,browser.ip);
+ assert.equal(locate(null,browser).city,'Berlin');
+ const first=locate(null,browser,{...edge,city:'Bonn'});
+ assert.deepEqual(locate(first,{...browser,country:'FR',city:'Paris'}),first);
+ assert.equal(locate(first,browser,{...edge,country:'FR'}).city,'');
+ assert.equal(locate(first,browser,{ip:'198.51.100.1',country:'DE'}).city,'');
+ assert.equal(locate(null,{}, {ip:'2a06:98c0:3600::103',country:'DE'}).country,'');
+ assert.equal(locate(null,{}, {ip:'10.0.0.1'}).ip,'');
+ assert.equal(locate(null,{}, {ip:'2001:db8::1234'}).ip,'2001:db8:0:*');
+});
+
+test('forwarded location requires an explicitly trusted peer and is masked before storage',()=>{
+ const {proxyLocation,locate}=require('../lib/seo/visit-location.ts');
+ const h={'cf-connecting-ip':'192.0.2.1','cf-ipcountry':'DE','cf-ipcity':'M%C3%BCnchen'};
+ assert.deepEqual(proxyLocation('127.0.0.1','',h),{});
+ assert.deepEqual(proxyLocation('127.0.0.2','127.0.0.1',h),{});
+ const r=locate(null,{},proxyLocation('::ffff:127.0.0.1','127.0.0.1',h));
+ assert.equal(r.city,'München');
+ assert.equal(r.ip,'192.0.2.*');
+ assert.equal(locate(null,{ip:'192.0.2.1'}).ip,'');
+});

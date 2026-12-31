@@ -49,6 +49,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
           <p className="fine">12 秒内至少 8 次浏览，或 30 秒内连续打开同一路径至少 6 次。快速刷新也可能触发。国家未知、直接访问或停留短均不会单独触发。只标记，不删除。</p>
         </>}
         {tab===4&&<>
+          {!!n('geoSample')&&<p className="fine">新版定位样本 {n('geoSample')} 条 · IP {pct(n('geoIP'),n('geoSample'))} · 国家 {pct(n('geoCountry'),n('geoSample'))} · 城市 {pct(n('geoCity'),n('geoSample'))} · 服务端提供国家 {n('geoServer')} 条。仅统计字段覆盖率。</p>}
           {metric('unknown','国家未知','定位尚未返回或不可用，仍计入会话')}
           {metric('zero','可见时长为零','可能快速离开或未收到后续上报')}
           {metric('legacy','缺少来源依据','包含旧版记录，直接访问已注明无来源信息的除外')}

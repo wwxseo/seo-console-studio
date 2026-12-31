@@ -1,3 +1,4 @@
+import { proxyLocation } from '../lib/seo/visit-location';
 import { startBackground } from './background';
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -121,7 +122,10 @@ async function boot() {
         req.headers.set('x-workspace-user-email', actor.email);
       }
       req.headers.delete('cookie');
-      return handle(req, env);
+      const location = path === '/api/visit'
+        ? proxyLocation(input.socket.remoteAddress || '', process.env.VISIT_TRUSTED_PROXIES || '', input.headers)
+        : undefined;
+      return handle(req, env, location);
     }
     if (method === 'POST') return fail(405, '不支持此方法。');
     const asset = files.has(path) && extname(path) !== '.html' && types[extname(path)];

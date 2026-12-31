@@ -1,3 +1,4 @@
+import {locate, type EdgeLocation} from './visit-location';
 import { encrypt, decrypt } from './accounts';
 import { read, put, needDB, siteArg, dateAt, localDate, type Item } from './store';
 import { registry } from './source-router';
@@ -22,7 +23,7 @@ const sources = [
   '其他来源',
 ];
 const events = ['WhatsApp', '复制邮箱', '点击邮箱', '开始填表', '提交表单'];
-export function mergeVisit(old: Item | null, b: Item, now: number) {
+export function mergeVisit(old: Item | null, b: Item, now: number, edge:EdgeLocation={}) {
   if (
     !valid(b.sid) ||
     !valid(b.pid) ||
@@ -59,16 +60,10 @@ export function mergeVisit(old: Item | null, b: Item, now: number) {
     source: old?.source || (sources.includes(b.source) ? b.source : '其他来源'),
     device: old?.device || (['手机', '电脑', '平板'].includes(b.device) ? b.device : '未知'),
     repeat: old?.repeat ?? (typeof b.repeat === 'boolean' ? b.repeat : null),
-    country: typeof b.country === 'string' && /^[A-Z]{2}$/.test(b.country) ? b.country : old?.country || '',
-    city: typeof b.city === 'string' && /^[\p{L}\p{M} .'-]{1,50}$/u.test(b.city) ? b.city : old?.city || '',
-    ip:
-      typeof b.ip === 'string' &&
-      /^(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\*|[a-f\d]{1,4}:[a-f\d]{1,4}:[a-f\d]{1,4}:\*)$/i.test(b.ip)
-        ? b.ip
-        : old?.ip || '',
+    ...locate(old,b,edge),
   };
 }
-async function accept(req: Request, env: Cloudflare.Env) {
+async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
   const origin = req.headers.get('origin');
   if (
     req.method !== 'POST' ||
@@ -102,7 +97,7 @@ async function accept(req: Request, env: Cloudflare.Env) {
   for (let i = 0; i < 3; i++) {
     const row = await read(env, user, key, '');
     const old = row.value ? await decrypt(env, user, key, row.value) : null;
-    const visit = mergeVisit(old, b, Date.now());
+    const visit = mergeVisit(old, b, Date.now(), edge);
     if (!visit) return;
     if (
       !old &&
@@ -122,9 +117,9 @@ async function accept(req: Request, env: Cloudflare.Env) {
     }
   }
 }
-export async function collectVisit(req: Request, env: Cloudflare.Env) {
+export async function collectVisit(req: Request, env: Cloudflare.Env,edge:EdgeLocation={}) {
   try {
-    await accept(req, env);
+    await accept(req, env, edge);
   } catch {
     /* Never reflect visitor data or installation status. */
   }

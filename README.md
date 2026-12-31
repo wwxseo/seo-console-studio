@@ -394,6 +394,12 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
+### 实时访客定位（v2.4.1）
+
+默认沿用浏览器定位。若已限制源站访问，且反向代理会清除外部传入的定位头，再用可信数据重写 CF-Connecting-IP、CF-IPCountry 和 CF-IPCity（可用百分号编码，缺失字段须删除），可将 VISIT_TRUSTED_PROXIES 设为直连代理的 IP 地址列表，以英文逗号分隔。无法保证这些条件时请留空。不要填访客地址。
+
+服务端优先，浏览器可补充缺失字段。保存前将 IPv4 和 IPv6 分别截为 /24 和 /48 前缀。同一前缀可能对应不同访客。采集健康中的覆盖率表示新版会话中字段非空的比例，不能证明地理位置准确。历史会话不批量回填。
+
 ### 实时访客明细（v2.4.0）
 
 展开「访客分析」查看所选日期及基础筛选中的访问深度、入口页续览率、相邻不同路径的流向、疑似机器人和采集健康。点击项目筛选明细和 CSV，顶部总览保留全日口径。重复打开计入浏览深度，跨路径另计。联系事件按会话去重，不能等同于询盘。

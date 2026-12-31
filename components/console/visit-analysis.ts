@@ -1,5 +1,5 @@
 type Page = {path:string; at:number; seconds:number; events:string[]};
-type Session = {sid:string; last:number; country?:string; device:string; ip?:string; via?:string; pages:Page[]};
+type Session = {sid:string; last:number; country?:string; city?:string; geoSources?:{country?:string}; device:string; ip?:string; via?:string; pages:Page[]};
 export const depthNames = ['1 页','2 页','3–5 页','6 页以上'];
 export function depth(n:number){return n<=2?n-1:n<=5?2:3}
 export function suspect(pages:Page[]){
@@ -25,6 +25,13 @@ export function analyze(rows:Session[]){
     const {sid,pages}=r,first=pages[0],path=first.path,key='entry:'+path;
     add('depth:'+depth(pages.length),sid);
     if(!r.country)add('unknown',sid);
+    if(r.geoSources){
+      add('geoSample',sid);
+      if(r.ip)add('geoIP',sid);
+      if(r.country)add('geoCountry',sid);
+      if(r.city)add('geoCity',sid);
+      if(r.geoSources.country==='服务端')add('geoServer',sid);
+    }
     if(!r.via)add('legacy',sid);
     if(pages.every(p=>!p.seconds))add('zero',sid);
     if(suspect(pages))add('bot',sid);
