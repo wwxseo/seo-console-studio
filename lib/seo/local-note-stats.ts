@@ -122,6 +122,20 @@ function control(note: Item, pool: Map<string, Item[]>, blocked: Map<string, str
     }
   }
 }
+// Return only per-page differences for the journal. Cached review checkpoints
+// stay unchanged, and an incomplete page is never counted as zero traffic.
+export function pageChanges(note: Item, urls: string[], rows: Map<string, Item[]>) {
+  const output: Item = {};
+  for (const [h, m] of Object.entries(note.stages || {}) as [string, Item][]) {
+    const deltas = urls.map((url) => {
+      const x = compareNote(note.date, rows.get(url) || [], +h);
+      return x && x.before.clicks > 0 ? x.after.clicks - x.before.clicks : null;
+    });
+    output[h] = { start: m.before.start, end: m.after.end, before: m.before.clicks,
+      after: m.after.clicks, deltas };
+  }
+  return output;
+}
 // Each complete time slice is decoded once. Keep only target URLs and a bounded
 // sample for optional reference pages. An absent observation is never zero.
 export async function addNoteStats(env: Cloudflare.Env, id: string, notes: Item[], review = false) {
@@ -202,6 +216,7 @@ export async function addNoteStats(env: Cloudflare.Env, id: string, notes: Item[
         list = urls.flatMap((u) => rows.get(u) || []);
       observe(note, list, through, review, failed);
       if (review) {
+        if (urls.length > 1) note.pageChanges = pageChanges(note, urls, rows);
         control(
           note,
           pool,

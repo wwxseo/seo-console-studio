@@ -1,10 +1,9 @@
 import type { Obj } from './data';
+import { clickResult } from '../../lib/seo/review-model';
 export function noteStatus(n: Obj) {
-  const data = n.before_after;
-  if (!data?.after || !data.before) return '数据积累中';
-  if (Math.max(data.after.clicks, data.before.clicks) < 30) return '样本偏小';
-  if (data.click_change_pct == null) return '无明显变化';
-  return data.click_change_pct >= 10 ? '可能受益' : data.click_change_pct <= -10 ? '可能受损' : '无明显变化';
+  const m = n.before_after;
+  if (!m?.after || !m.before) return '数据积累中';
+  return clickResult(m)?.label ?? '无可比基线';
 }
 export function visibleNotes(all: Obj[], term: string, due: Set<number>) {
   const needle = term.trim().toLowerCase();

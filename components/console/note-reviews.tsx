@@ -69,48 +69,43 @@ function enrich(notes: Obj[], updates: Obj[], today: string) {
     const stages = n.stages || {},
       keys = Object.keys(stages).map(Number),
       d = Math.max(0, ...keys);
-    const span = Math.min(d || 28, 90),
-      a = day(-span, n.date),
-      b = [today, day(span, n.date)].sort()[0];
-    const peers = notes.filter((other) => other.date >= a && other.date <= b && coincides(n, other));
-    const risks = (low: string, high: string) => {
+    const span = Math.min(d || 28, 90);
+    const peers = notes.filter((other) => other.date >= day(-span, n.date) &&
+      other.date <= today && other.date <= day(span, n.date) && coincides(n, other));
+    const category = n.review?.kind || kind(n.title);
+    const windows: Obj = {};
+    for (const h of keys.length ? keys : [0]) {
+      const m = stages[h] || n.before_after;
+      const low = m?.before?.start || day(-(h || 28), n.date);
+      const high = [today, m?.after?.end || day(h || 28, n.date)].sort()[0];
       const overlap = peers.filter((x) => x.date >= low && x.date <= high);
       const global = overlap.filter((x) => x.scope === 'all').length;
       const flags: string[] = [];
       if (global) flags.push(global + ' 次全站改动');
       if (overlap.length > global) flags.push(overlap.length - global + ' 次相关页面改动');
-      for (const u of updates) if (u.start <= high && (u.end || today) >= low) flags.push(u.name);
-      if (n.index?.lossDay && n.index.lossDay <= high) flags.push('观察期内有掉索引记录');
+      for (const u of updates) {
+        const end = u.end || today;
+        if (u.start <= high && end >= low)
+          flags.push(u.name + ' (' + [low, u.start].sort()[1] + ' – ' + [high, end].sort()[0] + ')');
+      }
+      const loss = n.index?.lossDay?.slice(0, 10);
+      if (loss && loss >= low && loss <= high) flags.push('观察期内有掉索引记录');
       if (n.review?.competition) flags.push('已确认存在关键词竞争');
-      else if (n.competitionWindow?.end <= high)
-        flags.push(
-          '目标词有 ' +
-            n.competitionWindow.pages +
-            ' 个竞争页（' +
-            n.competitionWindow.start +
-            ' 至 ' +
-            n.competitionWindow.end +
-            '）',
-        );
-      return flags;
-    };
-    const flags = risks(a, b);
-    const category = n.review?.kind || kind(n.title);
-    const assessment = verdict(n, stages, flags);
-    const formal = verdict(
-      n,
-      Object.fromEntries(Object.entries(stages).filter(([k]) => +k <= 28)),
-      risks(day(-28, n.date), day(28, n.date)),
-    );
+      else if (n.competitionWindow?.start >= low && n.competitionWindow?.end <= high)
+        flags.push('目标词有 ' + n.competitionWindow.pages + ' 个竞争页（' +
+          n.competitionWindow.start + ' 至 ' + n.competitionWindow.end + '）');
+      const assessment = verdict(n, h ? { [h]: m } : {}, flags);
+      windows[h] = { assessment, flags, peers: overlap };
+    }
+    const { assessment, flags } = windows[d];
     const languages = n.scope === 'all' ? ['全站'] : [...new Set<string>((n.page_urls || []).map(localeOf))];
     const origin = n.title.match(/^\[([^\]]+)\]/)?.[1] || n.author || '未标注';
     return {
       ...n,
       category,
       assessment,
-      formal,
+      windows,
       flags,
-      peers,
       origin,
       languageStats: n.languages,
       languages,
@@ -171,12 +166,7 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
   const [url, setUrl] = useState(linked || '');
   const chartUrl = useDelayed(url.trim(), 550);
   const due = inbox.due;
-  const matches = (n: Obj, l: string) =>
-    l === '可能受益'
-      ? /改善/.test(n.assessment.label)
-      : l === '可能受损'
-        ? /持续下降|需要关注/.test(n.assessment.label)
-        : false;
+  const matches = (n: Obj, l: string) => n.assessment.direction === l;
   const matching = (n: Obj) => !url || n.scope === 'all' || n.page_urls?.includes(url.trim());
   const q = term.trim().toLowerCase();
   const rows = all.filter(
@@ -225,14 +215,15 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
   const pick = (name: string, k: string, items: string[]) => (
     <Filter name={name} items={items} value={filter[k] || ''} set={(v) => set(k, v)} />
   );
-  const count = (l: string) => all.filter((n) => n.assessment.label === l).length;
+  const count = (l: string) => all.filter((n) => matches(n, l)).length;
   const entry = (n: Obj) => {
     const a = n.assessment,
       r = n.review || {},
       v = n.before_after,
       active = open === n.id,
       alert = due.has(n.id);
-    const style = /改善/.test(a.label) ? 'good' : /关注|下降|缺失/.test(a.label) ? 'bad' : 'muted';
+    const style = a.label === '有所下降' ? 'orange' :
+      /增长/.test(a.label) ? 'good' : /下降|缺失/.test(a.label) ? 'bad' : 'muted';
     return (
       <div key={n.id} className="note-entry">
         <button
@@ -262,8 +253,9 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
           <span>{n.d ? 'D+' + n.d : v?.after?.end ? tx('观察中') : '—'}</span>
           <b title={v?.after?.clicks?.toString()}>{noteClicks(v?.after?.clicks)}</b>
           <ClickChange comparison={v} series={n.clickTrend} />
-          <span className={'rv-state ' + style} title={tx(a.reason)}>
-            {tx(a.label)} <small>· {tx(a.trust)}</small>
+          <span className={'rv-state ' + style} title={[tx(a.reason), ...a.tips.map(tx)].join(' · ')}>
+            {tx(a.label)}
+            {a.hint && <small>{tx(a.hint)}</small>}
           </span>
         </button>
         {active && (
@@ -294,26 +286,19 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
           items={(
             [
               ['全部笔记', all.length],
-              ['到期待复盘', due.size, 'bad'],
-              ['可能受益', all.filter((n) => matches(n, '可能受益')).length, 'good'],
-              ['可能受损', all.filter((n) => matches(n, '可能受损')).length, 'bad'],
+              ['到期待复盘', due.size, 'orange'],
+              ['点击增长', count('点击增长'), 'good'],
+              ['点击下降', count('点击下降'), 'bad'],
+              ['点击持平', count('点击持平'), 'muted'],
               ['观察中', count('观察中'), 'muted'],
-              ['数据缺失', count('数据缺失'), 'muted'],
             ] as [string, number, string?][]
           ).map(([l, c, k]) => [
             <button
               key={l}
               className="rv-action"
               onClick={() => {
-                setFilter(
-                  l === '全部笔记'
-                    ? {}
-                    : l === '到期待复盘'
-                      ? { todo: l }
-                      : l.startsWith('可能')
-                        ? { direction: l }
-                        : { status: l },
-                );
+                setFilter(l === '全部笔记' ? {} : l === '到期待复盘' ? { todo: l } : { direction: l });
+                select(undefined);
                 show('笔记列表');
               }}
             >
@@ -433,10 +418,10 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
             <section className="panel updates-panel">
               <div className="between fine p16">
                 <span>变更笔记 · 共 {rows.length} 条</span>
-                <span>{tx('展开查看趋势和复盘记录')}</span>
+                <span>{tx('按次数统计涨跌，变化不足 10% 标为基本稳定。无可比数据归入观察中。')}</span>
               </div>
               <div className="rv-row rv-head">
-                {['变更内容', '类型与范围', '修改日期', '节点', '后期点击', '变化', '效果 · 可信度'].map(
+                {['变更内容', '类型与范围', '修改日期', '节点', '后期点击', '变化', '点击表现'].map(
                   (x) => (
                     <span key={x}>{tx(x)}</span>
                   ),
@@ -470,47 +455,56 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
 }
 function Strategy({ rows }: { rows: Obj[] }) {
   const tx = useText();
-  const list = strategyRows(rows);
+  const [windowDays, choose] = useState(0);
+  const list = strategyRows(rows, windowDays);
+  const signed = (value: number | null) =>
+    value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(1);
   return (
     <section className="panel p16 stack">
-      <h3>{tx('优化策略效果')}</h3>
+      <div className="rv-bar">
+        <h3>{tx('优化策略效果')}</h3>
+        <select aria-label={tx('对比节点')} value={windowDays} onChange={(e) => choose(Number(e.target.value))}>
+          <option value={0}>{tx('最新可用节点')}</option>
+          {horizons.map((d) => <option key={d} value={d}>D+{d}</option>)}
+        </select>
+      </div>
       <p className="fine">
-        {tx(
-          '按变更类型汇总已完成复盘的 D+28。排除数据不足、指标分化、未核验及受干扰的记录。标题按相近排名下的 CTR 评估，其余可比项目按点击。比例为历史相关性，不能证明因果。',
-        )}
+        {tx('按可比笔记统计点击涨跌。平均增减为每条笔记的后期点击减去前期点击，再取平均。同期干扰单列，不能据此认定改动带来了增长。')}
+        {' '}{tx('跨策略比较建议选同一节点。')}
       </p>
       <div className="rv-scroll">
         <table>
           <thead>
             <tr>
-              {['策略', '全部', '已复盘', '可比样本', '改善', '下降', '改善比例', '点击变化中位数'].map(
-                (h) => (
-                  <th key={h}>{tx(h)}</th>
-                ),
-              )}
+              {['策略', '可比 / 全部', '增长', '下降', '持平', '增长占比', '平均增减', '变化中位数',
+                '增长页 / 可比页', '有干扰', '已复盘'].map((h) => <th key={h}>{tx(h)}</th>)}
             </tr>
           </thead>
           <tbody>
             {list.map((x) => (
               <tr key={x.type}>
                 <td>{tx(x.type)}</td>
-                <td>{x.total}</td>
-                <td>{x.reviewed}</td>
-                <td>{x.n}</td>
-                <td>{x.up}</td>
-                <td>{x.down}</td>
+                <td>{x.n} / {x.total}</td>
+                <td className={x.up ? 'good' : ''}>{x.n ? x.up : '—'}</td>
+                <td className={x.down ? 'bad' : ''}>{x.n ? x.down : '—'}</td>
+                <td>{x.n ? x.flat : '—'}</td>
                 <td>{x.rate == null ? '—' : x.rate.toFixed(1) + '%'}</td>
+                <td>{signed(x.average)}</td>
                 <td>{percent(x.median)}</td>
+                <td>{x.pages ? x.pageUp + ' / ' + x.pages : '—'}</td>
+                <td>{x.n ? x.flagged : '—'}</td>
+                <td>{x.n ? x.reviewed : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       {!list.some((x) => x.n) && (
-        <p className="fine">
-          {tx('当前没有符合条件的 D+28 样本。新页及人工核验项目单列，不计入点击改善比例。')}
-        </p>
+        <p className="fine">{tx('当前节点没有可比笔记，可切换节点或重置筛选。')}</p>
       )}
+      <p className="fine">
+        {tx('页数仅统计指定网址且有独立对比数据的页面。同一策略下，每个网址只计最近一次可比记录。全站数据不折算为页数。')}
+      </p>
     </section>
   );
 }
@@ -627,6 +621,8 @@ function ReviewDetail({ note: n, detail, version, fallback, focusUrl, jump }: De
   const w = useWork(),
     [chosen, set] = useState(n.d || 0),
     [url, pick] = useState(focusUrl || n.page_urls?.[0] || '');
+  const current = n.windows[chosen] || n.windows[n.d];
+  const a = current.assessment;
   const m = n.stages[chosen] || n.before_after;
   const [loading, busy] = useState(false),
     [problem, fail] = useState('');
@@ -690,18 +686,27 @@ function ReviewDetail({ note: n, detail, version, fallback, focusUrl, jump }: De
     <div className="rv-detail">
       <div className="p16 stack rv-overview">
         <b>
-          {tx(n.assessment.label)} · {tx('可信度')} {tx(n.assessment.trust)}
+          {tx(a.label)}
+          {a.trust !== '—' && <> · {tx('数据参考性')} {tx(a.trust)}</>}
         </b>
-        <span>{tx(n.assessment.reason)}</span>
+        <span>{tx(a.reason)}</span>
+        {a.check && (
+          <div>
+            {tx(a.check)}
+            {n.review?.measure && n.review.first != null && n.review.last != null &&
+              <> · {tx(n.review.measure)} {n.review.first} → {n.review.last}</>}
+          </div>
+        )}
+        {a.tips.map((tip: string) => <span key={tip}>{tx(tip)}</span>)}
         <span className="fine">
-          {n.assessment.reason === goals[n.category] ? '' : tx(goals[n.category])}{' '}
-          判断依据为最新可用节点，点击或 CTR 变化只作观察。
+          {tx(goals[n.category])}{' '}
+          {tx('参考性只看观察时长和点击量，不能证明因果关系。')}
         </span>
-        {!!n.flags.length && (
+        {!!current.flags.length && (
           <details>
-            <summary>潜在干扰 · {n.flags.length} 项</summary>
-            <p>{n.flags.join(' · ')}</p>
-            {n.peers.map((x: Obj) => (
+            <summary>{tx('潜在干扰')} · {current.flags.length}</summary>
+            <p>{current.flags.join(' · ')}</p>
+            {current.peers.map((x: Obj) => (
               <p key={x.id} className="sensitive">
                 {x.date}　{x.title}
               </p>
@@ -772,7 +777,7 @@ function ReviewDetail({ note: n, detail, version, fallback, focusUrl, jump }: De
           </p>
         )}
       </div>
-      {detail({ ...n, before_after: m, displayStatus: n.assessment.label })}
+      {detail({ ...n, before_after: m, displayStatus: a.label })}
       <div className="p16 stack">
         {idx && (
           <div className="fine">

@@ -14179,6 +14179,15 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
   white-space: normal;
   line-height: 1.35;
 }
+.rv-state small {
+  display: block;
+  font-size: 13px;
+}
+.rv-board .updates-panel > .between.fine {
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.rv-board .rv-scroll :is(th, td) { white-space: nowrap; }
 .rv-row .rv-type,
 .rv-row small {
   color: var(--muted);

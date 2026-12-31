@@ -1805,12 +1805,13 @@ test('review windows require complete observations, protect newborns, mixed sign
     stages: { 14: b, 28: a },
   };
   const v = (flags = []) => verdict(n, n.stages, flags);
-  assert.equal(v().label, '持续改善');
-  assert.equal(v(['update']).eligible, false);
-  assert.equal(verdict(n, { 3: a }).label, '观察中');
-  assert.equal(verdict(n, { 28: { ...a, after: { ...a.after, ctr: 3 } } }).label, '指标分化');
-  assert.equal(verdict({ ...n, review: { kind: '访客追踪' } }, n.stages).label, '待核验');
-  assert.equal(verdict({ ...n, review: { kind: '发布新页' } }, n.stages).label, '观察中');
+  assert.equal(v().label, '有所增长');
+  assert.equal(v(['update']).trust, '高');
+  assert.equal(v(['update']).hint, '有同期干扰');
+  assert.equal(verdict(n, { 3: a }).hint, '观察期短');
+  assert.ok(verdict(n, { 28: { ...a, after: { ...a.after, ctr: 3 } } }).tips.length);
+  assert.equal(verdict({ ...n, review: { kind: '访客追踪' } }, n.stages).check, '待核验');
+  assert.equal(verdict({ ...n, review: { kind: '发布新页' } }, n.stages).direction, '点击增长');
   assert.equal(kind('301 redirects'), '301 合并');
   assert.equal(coincides(n, { scope: 'all', id: 12 }), true);
   assert.equal(
@@ -1818,9 +1819,9 @@ test('review windows require complete observations, protect newborns, mixed sign
     false,
   );
   assert.equal(localeOf(n.page_urls[0]), 'es');
-  const row = { ...n, assessment: v(), formal: v(), category: '内容更新' };
-  const result = strategyRows([row, { ...row, formal: v(['update']) }, { ...row, review: {} }])[0];
-  assert.equal(result.n, 1);
+  const row = { ...n, d: 28, category: '内容更新' };
+  const result = strategyRows([row, { ...row, flags: ['update'] }, { ...row, review: {} }])[0];
+  assert.deepEqual([result.n, result.reviewed, result.flagged], [3, 2, 1]);
   assert.equal(result.rate, 100);
   assert.equal(result.median, 25);
 });
@@ -1899,7 +1900,7 @@ test('recover a missing journal window only for the saved URLs and preserve a co
   assert.equal(calls, 2);
   env.sql.close();
 });
-test('D+28 strategy is independent of later changes and never counts missing or unreviewed records', () => {
+test('D+28 strategy uses selected data and includes unreviewed notes but skips missing windows', () => {
   const { strategyRows, verdict } = require('../lib/seo/review-model.ts');
   const stage = {
     before: { clicks: 60, ctr: 2 },
@@ -1908,15 +1909,14 @@ test('D+28 strategy is independent of later changes and never counts missing or 
     position_change: 0,
   };
   const n = { category: '标题与摘要', review: { kind: '标题与摘要', done: 'yes' }, stages: { 28: stage } };
-  const row = { ...n, formal: verdict(n, n.stages), assessment: verdict(n, n.stages, ['subsequent change']) };
-  const out = strategyRows([row, { ...row, review: {} }, { ...row, stages: {} }])[0];
-  assert.equal(out.n, 1);
-  assert.equal(out.up, 1);
+  const row = { ...n, d: 56, flags: ['subsequent change'], windows: { 28: { flags: [] } } };
+  const out = strategyRows([row, { ...row, review: {} }, { ...row, stages: {} }], 28)[0];
+  assert.deepEqual([out.n, out.up, out.reviewed, out.flagged], [2, 2, 1, 0]);
   assert.equal(out.rate, 100);
   assert.equal(out.median, 20);
   assert.equal(
-    verdict({ ...n, review: { kind: '转化入口', measure: '有效询盘', first: 3, last: 5 } }).label,
-    '初步改善',
+    verdict({ ...n, review: { kind: '转化入口', measure: '有效询盘', first: 3, last: 5 } }).check,
+    '实测改善',
   );
 });
 
@@ -1960,4 +1960,60 @@ test('note trend handles missing baselines, snapshot mismatches, flat and declin
   assert.equal(flat.direction, 'same');
   assert.equal(flat.firstY, flat.lastY);
   assert.doesNotMatch(flat.points, /NaN|Infinity/);
+});
+
+test('click direction, displayed grade and evidence are independent at all boundaries', () => {
+  const { clickResult, verdict } = require('../lib/seo/review-model.ts');
+  const change = (b, a) => ({
+    before: { clicks: b }, after: { clicks: a },
+    click_change_pct: b ? ((a - b) * 100) / b : null,
+  });
+  const n = { category: '内容更新', scope: 'specific' };
+  for (const [a, label, direction] of [
+    [131, '明显增长','点击增长'], [130, '明显增长','点击增长'], [129, '有所增长','点击增长'],
+    [110, '有所增长','点击增长'], [109, '基本稳定','点击增长'], [100, '基本稳定','点击持平'],
+    [99, '基本稳定','点击下降'], [90, '有所下降','点击下降'], [71, '有所下降','点击下降'],
+    [70, '明显下降','点击下降'], [0, '明显下降','点击下降'],
+  ]) {
+    const v = verdict(n, { 14: change(100, a) }, ['update']);
+    assert.deepEqual([v.direction, v.label, v.trust], [direction, label, '中']);
+  }
+  const small = verdict(n, { 14: change(8, 14) }, ['other edit']);
+  assert.deepEqual([small.label, small.trust, small.hint], ['明显增长', '低', '样本偏小']);
+  assert.equal(verdict(n, { 28: change(200, 201) }, ['edit']).trust, '高');
+  assert.equal(verdict(n, { 7: change(20, 30) }).trust, '中');
+  assert.equal(verdict(n, { 3: change(100, 150) }).trust, '低');
+  for (const m of [change(0, 3), undefined, change(9, NaN), { ...change(70, 13), click_change_pct: null }])
+    assert.equal(clickResult(m), null);
+  assert.equal(verdict(n, { 7: change(0, 9) }).direction, '观察中');
+  const page = { ...n, category: '发布新页' };
+  assert.equal(verdict(page, { 7: change(0, 2) }).label, '已有点击');
+  assert.equal(verdict({ ...page, firstImpression: '2026-04-01' }).label, '已有展示');
+  assert.equal(verdict({ ...n, statsIssue: 'missing' }).label, '数据缺失');
+  const c = verdict({ ...n, category:'转化入口' }, { 14: change(90, 120) });
+  assert.deepEqual([c.label, c.check], ['明显增长', '需核对转化']);
+});
+
+test('strategy separates note counts from complete unique URL samples and ignores stale breakdowns', () => {
+  const { strategyRows } = require('../lib/seo/review-model.ts');
+  const { compareNote, pageChanges } = require('../lib/seo/local-note-stats.ts');
+  const { dateAt } = require('../lib/seo/store.ts');
+  const day = '2026-06-15';
+  const daily = (b, a) => [-3,-2,-1,1,2,3].map((d) =>
+    ({ date: dateAt(d, day), clicks: d < 0 ? b : a, impressions: 100 }));
+  const urls = ['https://example.test/a', 'https://example.test/b', 'https://example.test/c'];
+  const data = new Map([[urls[0], daily(3, 5)], [urls[1], daily(5, 3)], [urls[2], daily(1, 4).slice(1)]]);
+  const stage = compareNote(day, [...data.values()].flat(), 3);
+  const x = { id: 1, category:'内链优化', date:day, scope:'specific', page_urls:urls,
+    d:3, stages:{ 3:stage }, flags:['update'] };
+  x.pageChanges = pageChanges(x, urls, data);
+  assert.deepEqual(x.pageChanges[3].deltas, [6, -6, null]);
+  let row = strategyRows([x])[0];
+  assert.deepEqual([row.n,row.pages,row.pageUp,row.flagged,row.average], [1,2,1,1,10]);
+  const repeated = { ...x, id: 2, date: dateAt(2, day), page_urls: [urls[0]], stages: {3: compareNote(day, data.get(urls[1]), 3)} };
+  row = strategyRows([repeated, x, {...x, scope:'all', id:3}])[0];
+  assert.deepEqual([row.n,row.up,row.down,row.pageUp,row.pages], [3,2,1,0,2]);
+  assert.equal(strategyRows([x], 14)[0].rate, null);
+  x.pageChanges[3].after++;
+  assert.equal(strategyRows([x])[0].pages, 0);
 });

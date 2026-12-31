@@ -42,7 +42,9 @@ export function ImpactChart({ event }: { event: Obj }) {
     .x((_: any, i: number) => x(i))
     .y(y);
   const stroke =
-    event.status === '可能受益' ? '#16a34a' : event.status === '可能受损' ? '#dc2626' : '#2563eb';
+    event.kind === 'note'
+      ? /增长/.test(event.status) ? '#16a34a' : /下降/.test(event.status) ? '#dc2626' : '#64748b'
+      : event.status === '可能受益' ? '#16a34a' : event.status === '可能受损' ? '#dc2626' : '#2563eb';
   const graph = [points.map((p) => p.before), points.map((p) => p.expected), historic, recent];
   const at = hover != null ? points[hover] : null;
   const mean = at?.before ?? at?.expected;

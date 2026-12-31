@@ -73,137 +73,104 @@ export const evidence: Record<string, string[]> = {
   转化入口: ['关键事件', '转化率 (%)', '有效询盘', 'WhatsApp 点击'],
   访客追踪: ['采集覆盖率 (%)', '重复事件率 (%)', '漏记事件数'],
 };
+// The counts answer "which way?", while the five labels describe magnitude.
+// Flags qualify attribution only. Never let them change measured click counts.
+export function clickResult(m?: Row) {
+  const before = m?.before?.clicks, after = m?.after?.clicks, pct = m?.click_change_pct;
+  if (!Number.isFinite(before) || before <= 0 || !Number.isFinite(after) || after < 0 ||
+      !Number.isFinite(pct)) return null;
+  const delta = after - before;
+  const direction = delta > 0 ? '点击增长' : delta < 0 ? '点击下降' : '点击持平';
+  const label = pct >= 30 ? '明显增长' : pct >= 10 ? '有所增长' :
+    pct <= -30 ? '明显下降' : pct <= -10 ? '有所下降' : '基本稳定';
+  return { direction, label, delta, pct };
+}
+
 export function verdict(note: Row, history: Row = {}, risks: string[] = []) {
-  const r = note.review || {},
-    type = r.kind || kind(note.title || '');
-  const stages = horizons.filter((d) => history[d]?.after);
-  const d = stages.at(-1) || 0;
+  const r = note.review || {}, type = r.kind || note.category || kind(note.title || '');
+  const d = horizons.filter((h) => history[h]?.after).at(-1) || 0;
   const m = history[d] || note.before_after;
-  const status = (label: string, reason: string, trust = '低', eligible = false, signal = 0) => ({
-    label,
-    reason,
-    trust,
-    eligible,
-    signal,
-  });
+  const result = clickResult(m);
+  const a = m?.after, b = m?.before;
+  const tips: string[] = [];
+  let check = '';
   if (technical.includes(type)) {
     const k = r.measure;
-    if (!evidence[type]?.includes(k) || r.first == null || r.last == null)
-      return status('待核验', goals[type]);
-    const better = (r.last - r.first) * (['性能优化'].includes(type) || /错误|重复|漏记/.test(k) ? -1 : 1);
-    return status(
-      better > 0 ? '初步改善' : better < 0 ? '需要关注' : '无明显变化',
-      k + ' · ' + r.first + ' → ' + r.last + '（人工记录）',
-      '中',
-    );
-  }
-  if (type === '发布新页') {
-    if (note.scope !== 'specific') return status('待核验', '请指定新发布的网址，避免混入全站数据。');
-    return status(
-      note.firstClick
-        ? '已有点击'
-        : note.firstImpression
-          ? '已有展示'
-          : note.statsIssue
-            ? '数据缺失'
-            : '观察中',
-      note.firstClick || note.firstImpression ? goals[type] : note.statsIssue || goals[type],
-    );
+    if (evidence[type]?.includes(k) && Number.isFinite(r.first) && Number.isFinite(r.last)) {
+      const diff = (r.last - r.first) * (type === '性能优化' || /错误|重复|漏记/.test(k) ? -1 : 1);
+      check = diff > 0 ? '实测改善' : diff < 0 ? '实测下降' : '实测持平';
+    } else check = type === '转化入口' ? '需核对转化' : '待核验';
   }
   if (type === '301 合并' && (note.scope !== 'specific' || new Set(note.page_urls).size < 2))
-    return status('待核验', '需要同时指定迁移前后的网址。');
-  if (!stages.length && note.gaps?.[3] && !note.gaps?.[3].startsWith('等待'))
-    return status('数据缺失', note.gaps[3]);
-  if (!m?.before || !m?.after)
-    return status(note.statsIssue ? '数据缺失' : '观察中', note.statsIssue || '等待变更后的完整数据');
-  if (note.statsIssue && !stages.length) return status('数据缺失', note.statsIssue);
-  const a = m.after,
-    b = m.before,
-    p = m.click_change_pct;
-  if (d < 7) return status('观察中', '不足 7 个完整观察日，暂不判断。');
-  if (Math.max(a.clicks, b.clicks) < 30 || b.clicks < 10 || p == null)
-    return status('样本不足', '基线低于 10 次或两期均不足 30 次点击。');
-  if (risks.length) return status('存在干扰', risks.join(' · '));
-  if (
-    type === '标题与摘要' &&
-    (m.position_change == null || Math.abs(m.position_change) > 1 || !b.ctr || a.ctr == null)
-  )
-    return status('待核验', '排名不可比或缺少 CTR 基线。');
-  const change = (z: Row) =>
-    type === '标题与摘要'
-      ? z.before.ctr && z.after.ctr != null
-        ? 100 * (z.after.ctr / z.before.ctr - 1)
-        : null
-      : z.click_change_pct;
-  const score = change(m);
-  if (score == null) return status('样本不足', '缺少基线');
-  if (
-    (p >= 10 &&
-      ((a.ctr != null && b.ctr && a.ctr < b.ctr * 0.9) ||
-        m.position_change >= 1 ||
-        m.impression_change_pct <= -10)) ||
-    (p <= -10 &&
-      ((a.ctr != null && b.ctr && a.ctr > b.ctr * 1.1) ||
-        m.position_change <= -1 ||
-        m.impression_change_pct >= 10)) ||
-    (type === '标题与摘要' && score * p < 0 && Math.abs(score) >= 10)
-  )
-    return status('指标分化', '点击、展示、CTR 或排名方向不一致。', '中');
-  const older = history[stages.at(-2) || 0];
-  const sustained =
-    d >= 28 &&
-    older &&
-    older.before.clicks >= 10 &&
-    Math.max(older.before.clicks, older.after.clicks) >= 30 &&
-    Math.sign(change(older) ?? 0) === Math.sign(score) &&
-    Math.abs(change(older) ?? 0) >= 10;
-  const signal = score >= 10 ? 1 : score <= -10 ? -1 : 0;
-  const label =
-    signal > 0
-      ? sustained
-        ? '持续改善'
-        : '初步改善'
-      : signal < 0
-        ? sustained
-          ? '持续下降'
-          : '需要关注'
-        : '无明显变化';
-  const trust = d >= 28 && Math.min(a.clicks, b.clicks) >= 100 && sustained ? '高' : d >= 14 ? '中' : '低';
-  return status(
-    label,
-    'D+' +
-      d +
-      ' · ' +
-      (type === '标题与摘要' ? 'CTR' : '点击') +
-      ' 变化 ' +
-      score.toFixed(1) +
-      '%' +
-      (sustained ? '，连续两个节点同向' : '，按 ±10% 观察'),
-    trust,
-    d >= 28,
-    signal,
-  );
+    tips.push('请同时指定新旧网址');
+  if (type === '标题与摘要' && (m?.position_change == null || Math.abs(m.position_change) > 1 || !b?.ctr || a?.ctr == null))
+    tips.push('排名不可比或缺少 CTR 基线。');
+  if (result && Math.abs(result.pct) >= 10) {
+    const sign = Math.sign(result.pct);
+    if ((b.ctr && a.ctr != null && sign * (a.ctr / b.ctr - 1) < -0.1) ||
+        sign * m.position_change >= 1 || sign * m.impression_change_pct <= -10)
+      tips.push('点击、展示、CTR 或排名方向不一致。');
+  }
+  if (!result) {
+    const fresh = type === '发布新页' && note.scope === 'specific';
+    const label = fresh && (note.firstClick || a?.clicks > 0) ? '已有点击' :
+      fresh && (note.firstImpression || a?.impressions > 0) ? '已有展示' :
+      b?.clicks === 0 ? '无可比基线' :
+      note.statsIssue || (!d && note.gaps?.[3] && !note.gaps[3].startsWith('等待')) ? '数据缺失' : '观察中';
+    return { direction: '观察中', label, trust: '—', hint: check || '',
+      reason: fresh ? '新页按首次展示和点击跟踪。' : b?.clicks === 0 ? '前期点击为零，不计算涨跌幅。' :
+        note.statsIssue || note.gaps?.[3] || '等待完整的前后数据', tips, check };
+  }
+  const small = b.clicks < 10 || Math.max(a.clicks, b.clicks) < 30;
+  const trust = d >= 28 && Math.min(a.clicks, b.clicks) >= 100 ? '高' :
+    d >= 7 && !small ? '中' : '低';
+  const reason = small ? '基线低于 10 次或两期均不足 30 次点击。' :
+    d < 7 ? '不足 7 个完整观察日。' :
+    trust === '高' ? '至少观察 28 天，两期各有至少 100 次点击。' :
+    '至少观察 7 天，前期至少 10 次点击，且至少一期达到 30 次。';
+  const hint = check || (small ? '样本偏小' : d < 7 ? '观察期短' :
+    risks.length ? '有同期干扰' : tips.length ? '需核对指标' : trust === '高' ? '参考性高' : '参考性中等');
+  return { ...result, trust, hint, reason, tips, check };
 }
-export function strategyRows(rows: Row[]) {
-  return actions
-    .map((type) => {
-      const pool = rows.filter((n) => n.category === type);
-      const comparable = pool.filter(
-        (n) => n.review?.done && n.stages?.[28]?.click_change_pct != null && n.formal?.eligible,
-      );
-      const values = comparable.map((n) => n.stages[28].click_change_pct).sort((a, b) => a - b);
-      const k = values.length,
-        i = Math.floor(k / 2);
-      return {
-        type,
-        down: comparable.filter((n) => n.formal.signal < 0).length,
-        up: comparable.filter((n) => n.formal.signal > 0).length,
-        total: pool.length,
-        reviewed: pool.filter((n) => n.review?.done).length,
-        n: k,
-        median: k ? (values[i] + values[k - 1 - i]) / 2 : null,
-        rate: k ? (100 * comparable.filter((n) => n.formal.signal > 0).length) / k : null,
-      };
-    })
-    .filter((r) => r.total);
+
+// A page may appear in several notes. Keep its newest comparable observation
+// within one strategy, never multiply an aggregate by the number of URLs.
+export function strategyRows(rows: Row[], horizon = 0) {
+  return actions.map((type) => {
+    const pool = rows.filter((n) => n.category === type);
+    const samples: NonNullable<ReturnType<typeof clickResult>>[] = [];
+    const urls = new Map<string, { date: string; id: number; delta: number }>();
+    let flagged = 0, reviewed = 0;
+    for (const n of pool) {
+      const d = horizon || n.d || 0;
+      const m = d ? n.stages?.[d] : n.before_after;
+      const sample = clickResult(m);
+      if (sample) {
+        samples.push(sample);
+        if (n.review?.done) reviewed++;
+        if ((n.windows?.[d]?.flags || n.flags)?.length) flagged++;
+      }
+      if (!m || n.scope !== 'specific') continue;
+      const pages = [...new Set<string>(n.page_urls || [])];
+      const info = n.pageChanges?.[d];
+      const matching = info && info.start === m.before?.start && info.end === m.after?.end &&
+        info.before === m.before?.clicks && info.after === m.after?.clicks;
+      pages.forEach((url, i) => {
+        const delta = pages.length === 1 ? sample?.delta : matching ? info.deltas[i] : null;
+        if (!Number.isFinite(delta)) return;
+        const prev = urls.get(url);
+        if (!prev || prev.date < n.date || (prev.date === n.date && prev.id < n.id))
+          urls.set(url, { date: n.date, id: n.id, delta });
+      });
+    }
+    const values = samples.map((s) => s.pct).sort((a, b) => a - b);
+    const n = values.length, mid = Math.floor(n / 2);
+    const up = samples.filter((s) => s.delta > 0).length;
+    const down = samples.filter((s) => s.delta < 0).length;
+    return { type, total: pool.length, reviewed, n, up, down, flat: n - up - down, flagged,
+      pages: urls.size, pageUp: [...urls.values()].filter((p) => p.delta > 0).length,
+      rate: n ? (100 * up) / n : null,
+      average: n ? samples.reduce((sum, s) => sum + s.delta, 0) / n : null,
+      median: n ? (values[mid] + values[n - 1 - mid]) / 2 : null };
+  }).filter((r) => r.total);
 }
