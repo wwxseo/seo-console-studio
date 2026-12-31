@@ -173,7 +173,9 @@ function Report({ site }: { site: string }) {
                   >
                     <option value="">全部{label}</option>
                     {[...new Set(rows.map((r) => r[k]))].map((v) => (
-                      <option key={v}>{v}</option>
+                      <option key={v} value={v}>
+                        {v}（{rows.filter((r) => r[k] === v).length}）
+                      </option>
                     ))}
                   </select>
                 ))}

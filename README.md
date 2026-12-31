@@ -394,11 +394,11 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
-### 实时访客（v2.2.0 候选）
+### 实时访客（v2.2.0）
 
 先登记 HTTPS 根地址，在「实时访客 → 采集设置」启用接收。将 examples/studio-visitors.liquid 中的示例域名和 INSTALL_ID 替换为自部署地址和安装 ID，按已有跟踪脚本调整存储键与事件名。在主题副本的 body 结束前加入 `{% render 'studio-visitors' %}`。仅允许分析时发送，演示服务器禁用此入口。
 
-示例适配已有采集器。sessionStorage 的 wa_notify_v1 需包含 sessionId、pages（id、path、enteredAt、activeMs）和 actions（at、type、path），时间均为毫秒，ID 用随机 UUID。缺少页面记录不会上报。可选 geo_shared_v1 为 {at,geo:{countryCode,city,ip}}，localStorage 的 lead_session_v1.firstTouch 提供 source、medium，lead_visitor_v1.visitCount 提供访问次数。页面和会话 ID 不应包含个人资料。仅使用公开路径，排除账户、结账、查询参数和表单值。客户端将 IP 截断后再发送，另行检查反向代理访问日志及数据保留设置。
+示例适配已有采集器。由核心提供 `window.VisitCore.snapshot()`，按当前页面返回 {sid,pid,path,at,seconds,actions,device,geo}。sid、pid 为随机 UUID，at 为进入页面的毫秒时间戳，seconds 是页面累计可见秒数，actions 是事件名数组（whatsapp_click、email_click），device 为 Mobile、Desktop 或 Tablet，geo 可包含 countryCode、city、ip。未获得分析同意时返回 null。核心更新联系记录、切换可见性或离开页面时，在原通知入队之后用 `queueMicrotask(window.studioVisitUpdate)` 通知独立发送器（先判断回调存在）。不要传递通知地址、表单内容或完整通知。缺少页面记录不会上报。localStorage 的 lead_session_v1.firstTouch 提供 source、medium，lead_visitor_v1.visitCount 提供访问次数。页面和会话 ID 不应包含个人资料。仅使用公开路径，排除账户、结账、查询参数和表单值。客户端将 IP 截断后再发送，另行检查反向代理访问日志及数据保留设置。
 
 前台可见时约每分钟上报，工作台每 30 秒刷新，最近两分钟收到数据的会话计入在线。浏览两个不同产品、可见满三分钟或触发联系事件即标高意向，仅作筛选参考。每站每日约 5000 个会话，每会话最多 100 个页面，单页最长 30 分钟。按上海日期分桶，历史数据随库保存，当前无自动清理。屏蔽脚本、多标签、跨日和缺失同意均可能影响计数。
 

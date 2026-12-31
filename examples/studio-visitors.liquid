@@ -15,13 +15,7 @@
     window.Shopify?.customerPrivacy?.analyticsProcessingAllowed?.() === true;
   const read = (storage, key) => JSON.parse(storage.getItem(key) || '{}') || {};
   const events = new Set();
-  let page,
-    elapsed = 0,
-    visible = 0,
-    last = '',
-    index = 0,
-    session,
-    visitor;
+  let last="",index=0;
   function source(t) {
     const s = String(t?.source || '').toLowerCase();
     if (!s) return '其他来源';
@@ -49,37 +43,17 @@
     try {
       if (!allowed() || document.prerendering) {
         events.clear();
-        page = null;
-        visible = elapsed = 0;
+
         index = window.dataLayer?.length || 0;
         return;
       }
       const cleanPath = decodeURIComponent(location.pathname);
       if (cleanPath.length>240 || cleanPath.includes('..') || !/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?)?(?:(?:products|collections|blogs|pages|policies)\/[\p{L}\p{N}_./-]+|cart|search)?$/iu.test(cleanPath))return;
-      const now = Date.now(),
-        state = read(sessionStorage, 'wa_notify_v1');
-      const current = state.pages?.at(-1);
-      if (
-        !current ||
-        current.path !== location.pathname ||
-        now - current.enteredAt > 1800000 ||
-        !state.sessionId
-      )
-        return;
-      if (!page) {
-        page = current;
-        visible = document.hidden ? 0 : now;
-        session = read(localStorage, 'lead_session_v1');
-        visitor = read(localStorage, 'lead_visitor_v1');
-      }
-      if (page.id !== current.id) return;
-      if (visible) elapsed += Math.max(0, now - visible);
-      visible = document.hidden ? 0 : now;
-      for (const a of state.actions || [])
-        if (a.at >= page.enteredAt && a.path === page.path) {
-          if (a.type === 'whatsapp_click') events.add('WhatsApp');
-          if (a.type === 'email_click') events.add('点击邮箱');
-        }
+      const p=window.VisitCore?.snapshot?.()
+      if(!p||p.path!==location.pathname||Date.now()-p.at>1800000)return
+      if(p.actions.includes('whatsapp_click'))events.add('WhatsApp')
+      if(p.actions.includes('email_click'))events.add('点击邮箱')
+      const session=read(localStorage,'lead_session_v1'), visitor=read(localStorage,'lead_visitor_v1')
       const layer = window.dataLayer || [];
       for (const entry of layer.slice(index)) {
         if (entry?.event === 'email_copy') events.add('复制邮箱');
@@ -91,31 +65,9 @@
           events.add('提交表单');
       }
       index = layer.length;
-      const cache = read(sessionStorage, 'geo_shared_v1'),
-        geo = now - cache.at < 43200000 ? cache.geo || {} : {};
-      const ip =
-        String(geo.ip || '').match(
-          /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.)\d{1,3}$/,
-        )?.[1] || String(geo.ip || '').match(/^((?:[a-f\d]{1,4}:){3})/i)?.[1];
-      const body = JSON.stringify({
-        install,
-        sid: state.sessionId,
-        pid: page.id,
-        path: cleanPath,
-        at: page.enteredAt,
-        seconds: Math.round(Math.max(elapsed, current.activeMs || 0) / 1000),
-        country: geo.countryCode,
-        city: geo.city,
-        ip: ip ? ip + '*' : '',
-        device: /iPad|Tablet|Android(?!.*Mobile)/i.test(navigator.userAgent)
-          ? '平板'
-          : /Mobile|Android/i.test(navigator.userAgent)
-            ? '手机'
-            : '电脑',
-        repeat: visitor.visitCount ? visitor.visitCount > 1 : null,
-        source: source(session.firstTouch || session.currentTouch),
-        events: [...events],
-      });
+      const geo=p.geo||{}
+      const ip=String(geo.ip||'').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.)\d{1,3}$/)?.[1]||String(geo.ip||'').match(/^((?:[a-f\d]{1,4}:){3})/i)?.[1]
+      const body=JSON.stringify({install,sid:p.sid,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],repeat:visitor.visitCount?visitor.visitCount>1:null,source:source(session.firstTouch||session.currentTouch),events:[...events]})
       if (body === last || body.length > 1500) return;
       last = body;
       fetch(endpoint, {
@@ -129,9 +81,9 @@
     } catch {}
   }
   function start() {
-    document.addEventListener('visibilitychange', send);
+    window.studioVisitUpdate=send;
     document.addEventListener('visitorConsentCollected', send);
-    window.addEventListener('pagehide', send);
+
     document.addEventListener(
       'focusin',
       (e) => {
@@ -139,24 +91,6 @@
           if (allowed() && e.target.closest('form[action*="/contact"]'))
             events.add('开始填表');
         } catch {}
-      },
-      { passive: true },
-    );
-    document.addEventListener(
-      'click',
-      (e) => {
-        if (e.target.closest?.('a,button'))
-          setTimeout(() => {
-            try {
-              if (
-                allowed() &&
-                /whatsapp|wa\.me|mailto:|email/i.test(
-                  e.target.closest('a,button')?.getAttribute('href') || '',
-                )
-              )
-                send();
-            } catch {}
-          }, 100);
       },
       { passive: true },
     );
