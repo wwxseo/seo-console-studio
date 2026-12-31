@@ -15,6 +15,8 @@
   "比较": "Compare",
   "更多日期": "More dates",
   "24 小时": "24 hours",
+  "前后两期点击": "Clicks before and after",
+  "按日滚动，跳过变更日": "Daily rolling total, excluding the change date",
   "2027年1月1日 · v2.24.0": "Jan 1, 2027 · v2.24.0",
   "Cloudflare 采集与通知流程新增可点击的光束图，按平台显示采集进度，区分备份和告警的实际状态。": "The Cloudflare overview now has an interactive flow diagram showing collection progress by platform, backup checks and alert delivery status.",
   "2027年1月1日 · v2.22.0": "Jan 1, 2027 · v2.22.0",

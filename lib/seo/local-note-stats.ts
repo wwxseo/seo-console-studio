@@ -34,6 +34,25 @@ export function compareNote(date: string, rows: Item[], n: number) {
     position_change: a.position == null || b.position == null ? null : +(a.position - b.position).toFixed(1),
   };
 }
+// Only the journal response needs a sparkline. Do not enlarge saved review snapshots.
+function rollingClicks(m: Item, rows: Item[]) {
+  const { before, after } = m;
+  const daily = new Map<string, number>();
+  for (const r of rows) {
+    if (!Number.isFinite(r.clicks) || !Number.isFinite(r.impressions)) continue;
+    if ((r.date >= before.start && r.date <= before.end) || (r.date >= after.start && r.date <= after.end))
+      daily.set(r.date, (daily.get(r.date) ?? 0) + r.clicks);
+  }
+  // Slide one observation at a time, skipping the edit date just like compareNote.
+  const days = [...daily.keys()].sort();
+  const width = dayCount(before.start, before.end) + 1;
+  if (days.length !== 2 * width) return;
+  const values = [before.clicks];
+  for (let i = 0; i < width; i++) {
+    values.push(values[i] - daily.get(days[i])! + daily.get(days[i + width])!);
+  }
+  return { start: before.start, end: after.end, values };
+}
 export function observe(note: Item, rows: Item[], through: string, review = false, failed = false) {
   const d = note.date;
   const age = dayCount(d, through);
@@ -59,6 +78,8 @@ export function observe(note: Item, rows: Item[], through: string, review = fals
     else if (!period(shift(d, -h), shift(d, -1), rows)) note.gaps[h] = '基线不完整';
     else note.gaps[h] = '后期记录不完整';
   }
+  const latest = note.stages[Math.max(0, ...Object.keys(note.stages).map(Number))] ?? note.before_after;
+  note.clickTrend = latest ? rollingClicks(latest, rows) : undefined;
   note.statsIssue = note.before_after
     ? ''
     : failed

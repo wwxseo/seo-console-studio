@@ -1919,3 +1919,45 @@ test('D+28 strategy is independent of later changes and never counts missing or 
     '初步改善',
   );
 });
+
+test('note click trend uses the displayed stage, aggregates pages, skips edit day and includes zeros', () => {
+  const { observe } = require('../lib/seo/local-note-stats.ts');
+  const { noteTrend } = require('../components/console/note-model.ts');
+  const { dateAt } = require('../lib/seo/store.ts');
+  const note = { date: dateAt(-6) };
+  const rows = [99, 5, 0, 8, 99999, 1, 7, 12, 101].flatMap((clicks, i) =>
+    [0, 1].map((p) => ({
+      date: dateAt(i - 4, note.date),
+      clicks: p ? Math.floor(clicks / 2) : Math.ceil(clicks / 2),
+      impressions: 200,
+    })),
+  ).reverse();
+  observe(note, rows, dateAt(4, note.date), true);
+  assert.equal(note.before_after.before.clicks, 112);
+  assert.deepEqual(note.clickTrend.values, [13, 9, 16, 20]);
+  const plot = noteTrend(note.stages[3], note.clickTrend);
+  assert.ok(plot.firstY > plot.lastY && plot.rolling);
+  assert.equal(plot.direction, 'up');
+  assert.equal(noteTrend(note.before_after, note.clickTrend).rolling, false);
+  assert.equal(note.stages[3].clickTrend, undefined);
+  const gap = { date: note.date };
+  observe(gap, rows.filter((r) => r.date !== dateAt(2, note.date)), dateAt(4, note.date), true);
+  assert.equal(gap.clickTrend, undefined);
+});
+test('note trend handles missing baselines, snapshot mismatches, flat and declining totals', () => {
+  const { noteTrend } = require('../components/console/note-model.ts');
+  const m = { before: { clicks: 8, start: 'A' }, after: { clicks: 0, end: 'B' }, click_change_pct: -100 };
+  assert.equal(noteTrend(), null);
+  assert.equal(noteTrend({ ...m, before: { clicks: 0 } }), null);
+  assert.equal(noteTrend({ ...m, click_change_pct: null }), null);
+  for (const values of [[8, NaN, 0], [42, 1, 0], [8, 5, 3], [8, null, 0]]) {
+    const plot = noteTrend(m, { start: 'A', end: 'B', values });
+    assert.equal(plot.direction, 'down');
+    assert.ok(plot.firstY < plot.lastY && !plot.rolling);
+    assert.equal(plot.points.split(' ').length, 2);
+  }
+  const flat = noteTrend({ ...m, after: { clicks: 8 }, click_change_pct: 0 });
+  assert.equal(flat.direction, 'same');
+  assert.equal(flat.firstY, flat.lastY);
+  assert.doesNotMatch(flat.points, /NaN|Infinity/);
+});
