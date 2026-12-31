@@ -39,3 +39,6 @@ backups/
 
 *grant*.json
 client_secret*.json
+
+city.bin
+dbip-city-*.gz

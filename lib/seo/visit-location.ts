@@ -1,5 +1,5 @@
 type Row = Record<string, any>;
-export type EdgeLocation = { ip?: string; country?: string; city?: string };
+export type EdgeLocation = { ip?: string; country?: string; city?: string; localCity?: boolean };
 const origin = (server: boolean, value: string) => (!value ? '' : server ? '服务端' : '浏览器');
 
 function country(v: unknown) {
@@ -86,18 +86,26 @@ export function locate(old: Row | null, body: Row, edge: EdgeLocation = {}) {
   const keep = !changed && old?.country === code;
   const serverCity =
     (serverIP && country(edge.country) && city(edge.city)) ||
-    (keep && prior?.city === '服务端' && city(old?.city)) ||
+    (keep && (prior?.city === '服务端' || prior?.city === '服务端城市库') && city(old?.city)) ||
     '';
   const clientCity = sameClient && bc === code && bc ? city(body.city) : '';
+  const alternate =
+    clientCity || (keep && (old?.browserCity || (prior?.city === '浏览器' && old?.city))) || '';
   const town = serverCity || clientCity || (keep && old?.city) || '';
   return {
     ip,
     country: code,
     city: town,
+    browserCity:
+      serverCity && alternate && alternate.toLowerCase() !== town.toLowerCase() ? alternate : undefined,
     geoSources: {
       ip: origin(!!serverIP || prior?.ip === '服务端', serverIP || clientIP) || old?.geoSources?.ip || '',
       country: origin(!!ec, ec || bc) || (!changed && old?.geoSources?.country) || '',
-      city: origin(!!serverCity, serverCity || clientCity) || (keep && old?.geoSources?.city) || '',
+      city: serverCity
+        ? edge.localCity || (!edge.city && prior?.city === '服务端城市库')
+          ? '服务端城市库'
+          : '服务端'
+        : origin(false, clientCity) || (keep && old?.geoSources?.city) || '',
     },
   };
 }

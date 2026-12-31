@@ -1,3 +1,4 @@
+import {enrich} from './city-db';
 import {locate, type EdgeLocation} from './visit-location';
 import { encrypt, decrypt } from './accounts';
 import { read, put, needDB, siteArg, dateAt, localDate, type Item } from './store';
@@ -109,6 +110,10 @@ async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
         .first())
     )
       return;
+    if(i===0 && edge.ip && edge.country && !edge.city && !['服务端','服务端城市库'].includes(visit.geoSources.city)){
+      edge=await enrich(edge,env.cityRange);
+    }
+    if(edge.localCity)Object.assign(visit,locate(old,b,edge));
     try {
       await put(env, user, key, await encrypt(env, user, key, visit), row.updated);
       return;

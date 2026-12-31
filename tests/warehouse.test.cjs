@@ -1557,3 +1557,28 @@ test('forwarded location requires an explicitly trusted peer and is masked befor
  assert.equal(r.ip,'192.0.2.*');
  assert.equal(locate(null,{ip:'192.0.2.1'}).ip,'');
 });
+
+test('city range index handles IPv4, IPv6, gaps and cached reads',async()=>{
+ const {cityReader,enrich}=require('../lib/seo/city-db.ts');
+ const {gzipSync}=require('node:zlib');
+ const data=gzipSync(JSON.stringify([['4c0000200','4c00002ff','DE','Bonn'],['620010db8000000000000000000000000','620010db8000000000000000000000001','DE','Bonn']]));
+ const header=Buffer.from(JSON.stringify(['DBIP1',[['4c0000200',524288,data.length]]]).padEnd(524288));
+ let count=0;
+ const read=async(o,n)=>{count++;return o?data:header};
+ const lookup=cityReader();
+ assert.equal((await lookup(read,'192.0.2.255')).city,'Bonn');
+ assert.equal((await lookup(read,'2001:db8::1')).city,'Bonn');
+ assert.equal(await lookup(read,'192.0.3.0'),undefined);
+ assert.equal(count,2);
+ const edge={ip:'192.0.2.100',country:'DE'};
+ assert.equal(await enrich(edge,async()=>{throw Error()}),edge);
+ assert.equal((await enrich({...edge,country:'FR'},read)).city,undefined);
+ assert.equal((await enrich({...edge,city:'Hamburg'},read)).city,'Hamburg');
+ const local=await enrich(edge,read);
+ const {locate}=require('../lib/seo/visit-location.ts');
+ const result=locate(null,{country:'DE',city:'Berlin'},local);
+ assert.equal(result.city,'Bonn');
+ assert.equal(result.browserCity,'Berlin');
+ assert.equal(result.geoSources.city,'服务端城市库');
+ assert.equal(locate(result,{},edge).geoSources.city,'服务端城市库');
+});

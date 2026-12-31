@@ -394,6 +394,14 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
 
+### 可选的本地城市库（v2.4.2）
+
+先按下节配置可信代理。下载 [DB-IP City Lite CSV.gz](https://db-ip.com/db/download/ip-to-city-lite)，核对解压后的 SHA1 和官方值。使用 Python 3.11 或更新版本在部署目录外生成索引，例如运行 `python3 scripts/build-city.py /path/city.csv.gz /path/city.bin`。转换保留 IP 范围、国家和城市，按块压缩。原始数据由 [DB-IP](https://db-ip.com/) 提供，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可，仓库不附带数据。
+
+将 VISIT_CITY_DB 设为服务进程可读的索引绝对路径并重启。使用 Docker 时将文件只读挂载到容器内，再填写容器内路径。仅使用已验证来源的索引。更新时构建新文件并切换路径、重启进程以刷新缓存。留空停用。
+
+每次仅使用已验证代理地址查库，不发送给外部 API。查询最多等待 650 毫秒，失败时保留原有定位流程。城市估计可能因 VPN、运营商出口和数据库差异而不同。
+
 ### 实时访客定位（v2.4.1）
 
 默认沿用浏览器定位。若已限制源站访问，且反向代理会清除外部传入的定位头，再用可信数据重写 CF-Connecting-IP、CF-IPCountry 和 CF-IPCity（可用百分号编码，缺失字段须删除），可将 VISIT_TRUSTED_PROXIES 设为直连代理的 IP 地址列表，以英文逗号分隔。无法保证这些条件时请留空。不要填访客地址。

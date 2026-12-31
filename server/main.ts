@@ -1,3 +1,4 @@
+import {open} from 'node:fs/promises';
 import { proxyLocation } from '../lib/seo/visit-location';
 import { startBackground } from './background';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -21,6 +22,15 @@ async function boot() {
     SITE_OWNER_EMAIL: config.admin,
     SITE_VAULT_KEY: config.vault,
     SITE_BOOTSTRAP: JSON.stringify({ demo }),
+  };
+  const file=process.env.VISIT_CITY_DB;
+  if(file&&!demo)env.cityRange=async(offset,length)=>{
+    const fd=await open(file,'r');
+    try{
+      const bytes=new Uint8Array(length);
+      if((await fd.read(bytes,0,length,offset)).bytesRead!==length)throw Error('short city read');
+      return bytes.buffer;
+    }finally{await fd.close()}
   };
   const networkClient = network(demo);
   if (demo) await seed(env);

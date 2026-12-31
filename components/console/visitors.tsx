@@ -151,6 +151,7 @@ function Report({ site }: { site: string }) {
         <div className="fine">
           {date ? '按上海日期归档' : '近 2 分钟有上报视为在线 · 每 30 秒刷新'} ·
           按会话计数，页面可见时间仅供参考。联系事件不代表有效询盘。
+          城市为估算值。<a href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>
         </div>
         {manage && data && (
           <div className="row wrap">

@@ -108,6 +108,7 @@ export function Journey({
         <h3>{[r.countryLabel, r.city].filter(Boolean).join(' · ')}</h3>
         <div className="fine">{r.ip || '—'}</div>
         {r.geoSources && <div className="fine">IP · {r.geoSources.ip || '未知'}　国家 · {r.geoSources.country || '未知'}　城市 · {r.geoSources.city || '未知'}</div>}
+        {r.browserCity && <div className="fine">浏览器定位为 {r.browserCity}，与服务端不同，仅供参考。</div>}
         <div className="journey-line">
           <DeviceIcon device={r.device} />
           {r.device} · {r.repeat == null ? '访次未知' : r.repeat ? '回访' : '新访'}

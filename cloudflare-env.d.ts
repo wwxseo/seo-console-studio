@@ -1,5 +1,6 @@
 declare namespace Cloudflare {
   interface Env {
+    cityRange?:(offset:number,length:number)=>Promise<ArrayBuffer>;
     DB?: D1Database;
     BUCKET?: R2Bucket;
     SITE_OWNER_EMAIL?: string;
