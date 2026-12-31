@@ -1,4 +1,5 @@
 'use client';
+import {RankLine, RankMap, InspectButton, useRankDesk} from './rank-desk';
 import {useLinkedPage} from './index-health';
 import { Diagnosis, useScreen } from './diagnosis';
 import { compareDays, locale } from './diagnose';
@@ -818,61 +819,20 @@ export function tracked(site: string, query = '', view = 'all', type = 'web') {
   };
 }
 export function RankTracking() {
+  const w=useWork();
+  return <RankPanel key={w.site+'|'+w.type}/>;
+}
+function RankPanel(){
   const tx = useText();
   const w = useWork(),
     [view, mode] = useState('all'),
     initialKeyword=useLinkedPage(w.site,'rank_tracking'),
     [term, set] = useState(initialKeyword),
     [chosen, choose] = useState<string[]>([]);
-  const search = useDelayed(term.trim()),
-    args = tracked(w.site, search, view, w.type);
-  const data = useRead('get_rank_tracking', args);
+  const desk=useRankDesk(term,view,mode);
+  const {data,all,rows,search,names,t}=desk;
   const changes = useRead('@changes', { site: w.site, action: 'list' });
   const [manage, openManage] = useState<'rank' | 'remove' | ''>('');
-  const known = useRead(
-    '@baseline',
-    { site: w.site, kind: 'tracking' },
-    !!data.data && data.data.matched > data.data.keywords?.length,
-  );
-  const missing = useAsync(
-    'extend' + JSON.stringify([args, known.data?.date, known.data?.updated, data.data?.matched]),
-    async () => {
-      const source: string[] = known.data?.tracked || [],
-        map = new Map<string, Obj>(data.data.keywords.map((r: Obj) => [r.keyword, r]));
-      const left = new Set(
-        source.filter((v) => !map.has(v) && v.toLowerCase().includes(search.toLowerCase())),
-      );
-      for (let i = 0; i < 9 && left.size && map.size < data.data.matched; i++) {
-        const possible = new Map<string, number>();
-        for (const name of left) {
-          for (const t of new Set(
-            name
-              .toLowerCase()
-              .replace(/[^\p{L}\p{N} ]/gu, '')
-              .split(/\s+/)
-              .flatMap((x) => [x, ...x])
-              .filter(Boolean),
-          )) {
-            if (source.reduce((n, x) => n + Number(x.toLowerCase().includes(t)), 0) <= 98)
-              possible.set(t, (possible.get(t) || 0) + 1);
-          }
-        }
-        const q = Array.from(possible.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || [...left][0];
-        const r = await loadData('get_rank_tracking', tracked(w.site, q, view, w.type));
-        for (const row of r.keywords) {
-          if (!row.keyword.toLowerCase().includes(search.toLowerCase())) continue;
-          left.delete(row.keyword);
-          map.set(row.keyword, row);
-        }
-        if (r.matched <= r.keywords.length)
-          for (const name of left) if (name.toLowerCase().includes(q)) left.delete(name);
-      }
-      return Array.from(map.values());
-    },
-    !!known.data?.tracked && !!data.data,
-  );
-  const all: Obj[] = missing.data || data.data?.keywords || [],
-    rows = all.filter((r) => r.keyword.toLowerCase().includes(term.toLowerCase().trim()));
   const max = Math.max(1, ...rows.map((r) => r.clicks)),
     selection = rows.filter((r) => chosen.includes(r.keyword)),
     input = useRef<HTMLInputElement>(null);
@@ -899,15 +859,15 @@ export function RankTracking() {
   const exportAction = (
     <Export
       name="排名追踪"
-      loading={
-        data.loading || search !== term.trim() || (!selection.length && (known.loading || missing.loading))
-      }
-      partial={!selection.length && all.length < data.data?.matched}
-      rows={selection.length ? selection : rows}
+      loading={data.loading}
+      partial={!!data.data?.truncated}
+      rows={desk.csvRows(selection.length ? selection : rows)}
     />
   );
   return (
     <div className="stack tracking-view">
+      {desk.controls}
+      {desk.detail}
       {manage && (
         <Restore
           items={manage === 'remove' ? selection.map((x) => x.keyword) : changes.data?.removed || []}
@@ -951,11 +911,12 @@ export function RankTracking() {
             ['declined', '排名下降'],
           ]}
           value={view}
-          onChange={mode}
+          onChange={desk.setView}
         />
         <Input value={term} onChange={set} placeholder={tx('筛选已追踪的词')} />
         <div className="right">{exportAction}</div>
       </div>
+      {desk.alerts}
       {selection.length > 0 && (
         <div className="row wrap">
           <span>
@@ -987,16 +948,16 @@ export function RankTracking() {
       )}
       <section className="panel">
         <Wait state={data} table>
-          <Table
+          {desk.layout==='map'&&desk.win?<RankMap key={JSON.stringify(desk.win)} rows={rows} win={desk.win} open={desk.open}/>:<Table
             sticky
-            key={w.site + w.type + view + search}
+            key={JSON.stringify([w.site,w.type,view,search,desk.win,rows.length])}
             cap={50}
             classname="insight rank"
             rows={rows}
             defaultSort="position"
             desc={false}
             selected={(r) => chosen.includes(r.keyword)}
-            click={(r) => w.detail('query', r.keyword)}
+            click={(r) => desk.open(r.keyword)}
             cols={[
               {
                 key: '',
@@ -1025,18 +986,18 @@ export function RankTracking() {
                 key: 'keyword',
                 render: (r) => <LabelBar k="keyword" r={r} max={max} metric="clicks" wrap />,
               },
-              { key: 'position', render: (r) => fixed(r.position) },
+              { key: 'position', label:t('平均排名','Avg. position'), render: (r) => fixed(r.position) },
               {
                 key: 'position_change',
                 label: '变化',
-                render: (r) => <Arrow opposite precision={1} n={r.position_change} />,
+                render: (r) => <span className={r.comparable?'':'rd-subtle'} title={r.prev_position==null?'':t('上期 ','Previous ')+fixed(r.prev_position)}><Arrow opposite precision={1} n={r.position_change} /></span>,
               },
               {
                 key: '',
                 label: '排名走势',
                 align: 'center',
                 render: (r) => (
-                  <RowSpark values={r.trend || []} color="#f59e0b" title={tx('排名走势')} rank />
+                  <RankLine row={r} win={desk.win}/>
                 ),
               },
               { key: 'clicks' },
@@ -1047,7 +1008,7 @@ export function RankTracking() {
               },
               {
                 key: 'page',
-                label: '排名页面',
+                label:t('主要页面','Leading URL'),
                 render: (r) => (
                   <div className="row">
                     <button
@@ -1062,11 +1023,9 @@ export function RankTracking() {
                     >
                       {path(r.page)}
                     </button>
-                    {r.prev_page && r.page && r.prev_page !== r.page && (
-                      <span className="pill orange" title={tx('上期 ') + r.prev_page}>
-                        {tx('换页')}
-                      </span>
-                    )}
+                    {r.page && names[r.pageState] && <span className={'pill '+(r.pageState==='off'||r.pageState==='changed'?'orange':'good')} title={r.target||r.prev_page}>{names[r.pageState]}</span>}
+                    {r.flags.includes('competition')&&<span className="rd-multi" title={names.competition}>{t('多页','URLs')}</span>}
+                    <InspectButton keyword={r.keyword} open={desk.open} has={!!r.target}/>
                   </div>
                 ),
               },
@@ -1075,34 +1034,27 @@ export function RankTracking() {
                 align: 'center',
                 label: '状态',
                 render: (r) => (
-                  <span className={'pill ' + (trackStatus[r.status]?.[1] || '')}>
-                    {tx(trackStatus[r.status]?.[0] || r.status)}
-                  </span>
+                  <div className="rd-status" title={t('近期展示 ','Recent impressions ')+num(r.recent_impressions)+' · '+(r.observed_days??'—')+t(' 天',' days')+' · '+r.flags.map((f:string)=>names[f]).join(' / ')}>
+                    <span className={'pill ' + (!r.impressions?'':r.flags.includes('exited')||r.flags.includes('drop')?'bad':r.flags.includes('weak')?'orange':trackStatus[r.status]?.[1]||'')}>
+                      {!r.impressions?names.empty:r.flags.includes('weak')?names[r.level]:names[r.flags.find((f:string)=>['entered','exited','drop','rising','near','quiet','mismatch','gain'].includes(f))]||tx(trackStatus[r.status]?.[0]||r.status)}
+                    </span>
+                    {!!r.impressions&&!r.flags.includes('weak')&&<small>{names[r.level]}</small>}
+                  </div>
                 ),
               },
             ]}
-            empty={search ? tx('没有匹配的关键词') : tx('暂无追踪关键词')}
-          />
+            empty={search || all.length ? tx('没有匹配的关键词') : tx('暂无追踪关键词')}
+          />}
         </Wait>
       </section>
-      {known.error && <Problem message={known.error} retry={known.retry} />}
-      {missing.error && <Problem message={missing.error} retry={missing.retry} />}
       {data.data && (
         <div className="between wrap fine rank-caption">
           <span>
             {tx('共追踪 ')}
             {num(data.data.tracked_keywords)}
-            {tx(' 个关键词 · 已显示 ')}
-            {rows.length} / {num(data.data.matched)}
-            {search === term.trim() && data.data.matched > rows.length
-              ? tx(' · 输入关键词可在全部记录中检索')
-              : ''}
+            {t(' 个关键词 · 筛选匹配 ',' keywords · matched ')}
+            {rows.length} / {num(data.data.tracked_keywords)}
           </span>
-          {known.data?.tracked && data.data.matched > rows.length && search === term.trim() && (
-            <Btn sm disabled={missing.loading} title={missing.error || ''} onClick={missing.retry}>
-              {missing.loading ? tx('正在补齐…') : tx('读取其余追踪词')}
-            </Btn>
-          )}
           {!!changes.data?.removed?.length && (
             <Btn sm onClick={() => openManage('rank')}>
               {tx('已移除的关键词')} ({changes.data.removed.length})

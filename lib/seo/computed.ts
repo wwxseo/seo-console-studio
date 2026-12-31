@@ -2,6 +2,8 @@ import { type Item, dateAt } from './store';
 import { Issue } from './provider';
 import {
   type Runner,
+  period,
+  prior,
   pageFilter,
   type Range,
   metrics,
@@ -13,30 +15,68 @@ import {
 } from './source-query';
 import { summarize, span } from './warehouse';
 import { rules, testRule } from './owned-records';
+import { rankStart, type RankPoint } from './rank-model';
 import { distribution } from './workspace';
 
 const lower = (s: string) => s.toLowerCase().trim();
 const escape = (s: string) => s.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
-export async function rankReport(q: Runner, a: Range, b: Range, words: string[], args: Item) {
-  const daily = new Map<string, Map<string, number>>();
-  const fetchList = async (range: Range, dim: string[]) => {
-    if (!words.length) return [];
-    if (!q.live) return q.optional(dim, range);
+export async function rankWindows(q: Runner, args: Item, cutoff: string) {
+  // Probe the whole property with dataState=final, never an individual (possibly sparse) term.
+  const latest = q.live
+    ? (await q.read(['date'], period(14, cutoff)))
+        .map((x) => x.date)
+        .filter((d) => d <= cutoff)
+        .sort()
+        .at(-1)
+    : cutoff;
+  if (!latest) throw new Issue(409, '最近两周没有站点已结算日记录，暂时无法确定排名区间。');
+  const end = args.end_date || latest;
+  if (end > latest) throw new Issue(400, '所选区间尚未结算，最新可用日期为 ' + latest + '。');
+  const current = args.months ? { start: rankStart(end, args.months), end } : period(args.days || 28, end);
+  const lowerBound = dateAt(-485);
+  if (q.live && current.start < lowerBound) throw new Issue(400, '所选区间超过可用历史范围，请缩短日期。');
+  const prev = prior(current);
+  return {
+    latest,
+    current,
+    previous: span(current.start, end) > 240 || (q.live && prev.start < lowerBound) ? null : prev,
+  };
+}
+export async function rankReport(
+  q: Runner,
+  a: Range,
+  b: Range | null,
+  words: string[],
+  args: Item,
+  topics: Item[] = [],
+) {
+  const detailed = !!args.insights;
+  const filters: Item[] = [];
+  if (args.country)
+    filters.push({ dimension: 'country', operator: 'equals', expression: args.country.toLowerCase() });
+  if (args.device) filters.push({ dimension: 'device', operator: 'equals', expression: args.device });
+  const daily = new Map<string, Map<string, Item>>();
+  const fetchList = async (range: Range | null, dim: string[]): Promise<Item[]> => {
+    if (!words.length || !range) return [];
+    if (!q.live) return q.optional(dim, range, 50000, filters);
+    const maxTerms = dim.includes('date') ? Math.floor(24000 / span(range.start, range.end)) : 1000;
     const groups: string[][] = [];
     let part: string[] = [];
     for (const w of words) {
-      if (part.length && part.join('|').length + escape(w).length > 3500) {
+      if (part.length && (part.length >= maxTerms || part.join('|').length + escape(w).length > 3500)) {
         groups.push(part);
         part = [];
       }
       part.push(escape(w));
     }
     if (part.length) groups.push(part);
-    if (groups.length > 7) throw new Issue(413, '追踪词过多，请分批采集关键词后使用历史计算。');
+    if (groups.length > (detailed ? 32 : 7))
+      throw new Issue(413, '追踪词过多，请分批采集关键词后使用历史计算。');
     const out: Item[] = [];
     for (const g of groups) {
       out.push(
-        ...(await q.read(dim, range, 25000, [
+        ...(await q.read(dim, range, detailed ? 50000 : 25000, [
+          ...filters,
           { dimension: 'query', operator: 'includingRegex', expression: '(?i)^(' + g.join('|') + ')$' },
         ])),
       );
@@ -63,8 +103,33 @@ export async function rankReport(q: Runner, a: Range, b: Range, words: string[],
   for (const r of dates) {
     const id = lower(r.query);
     if (!daily.has(id)) daily.set(id, new Map());
-    daily.get(id)?.set(r.date, r.position);
+    if (r.impressions > 0) daily.get(id)?.set(r.date, r);
   }
+  const unavailable = (dims: string, win: Range) =>
+    q.info.unavailable.includes(dims + ' ' + win.start + ' – ' + win.end);
+  if (detailed && b && unavailable('query', b)) b = null;
+  const daysKnown = !unavailable('query+date', a);
+  const recentStart = dateAt(-27, a.end);
+  const topicTests = detailed
+    ? topics.map((g) => ({
+        name: g.name,
+        include: rules(g.rules).map(testRule),
+        skip: rules(g.exclude).map(testRule),
+      }))
+    : [];
+  function pagesByTerm(rows: Item[]) {
+    const out = new Map<string, Item[]>();
+    for (const row of combine(
+      rows.map((x) => ({ ...x, query: lower(x.query), page: x.page.split('#')[0] })),
+      ['query', 'page'],
+    ).sort(byClicks)) {
+      if (!out.has(row.query)) out.set(row.query, []);
+      out.get(row.query)!.push(row);
+    }
+    return out;
+  }
+  const pages = detailed ? pagesByTerm(landing) : new Map<string, Item[]>();
+  const prevPages = detailed ? pagesByTerm(oldPages) : new Map<string, Item[]>();
   const best = (list: Item[]) => {
     const out = new Map<string, string>();
     for (const x of list.sort(byClicks)) {
@@ -73,8 +138,8 @@ export async function rankReport(q: Runner, a: Range, b: Range, words: string[],
     }
     return out;
   };
-  const nowPages = best(landing),
-    thenPages = best(oldPages);
+  const nowPages = best(detailed ? [] : landing),
+    thenPages = best(detailed ? [] : oldPages);
   const length = span(a.start, a.end),
     step = Math.max(1, Math.ceil(length / 90));
   const sample = Array.from({ length: Math.ceil(length / step) }, (_, i) => dateAt(i * step, a.start));
@@ -84,19 +149,39 @@ export async function rankReport(q: Runner, a: Range, b: Range, words: string[],
         r = active.get(k) || emptyPoint,
         prev = old.get(k) || emptyPoint,
         perDay = daily.get(k);
+      const series: RankPoint[] = detailed
+        ? Array.from(perDay?.values() || [])
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map((p) => [p.date, p.position ?? null, p.clicks, p.impressions])
+        : [];
+      const recent = series.filter((d) => d[0] >= recentStart);
+      const urls = pages.get(k) || [];
+      const extra = detailed
+        ? {
+            daily: series,
+            recent_impressions: length <= 28 ? r.impressions : recent.reduce((n, d) => n + d[3], 0),
+            observed_days: daysKnown ? recent.length : null,
+            pages: urls.slice(0, 5),
+            page_impressions: urls.reduce((n, p) => n + p.impressions, 0),
+            groups: topicTests
+              .filter((t) => t.include.some((f) => f(keyword)) && !t.skip.some((f) => f(keyword)))
+              .map((t) => t.name),
+          }
+        : {};
       return {
         keyword,
-        ...metrics(r, prev),
+        ...extra,
+        ...metrics(r, b ? prev : undefined),
         status: r.impressions
-          ? prev.impressions
+          ? !b || prev.impressions
             ? 'ranking'
             : 'new'
           : prev.impressions
             ? 'lost'
             : 'no_data',
-        page: nowPages.get(k) || null,
-        prev_page: thenPages.get(k) || null,
-        trend: sample.map((t) => perDay?.get(t) ?? null),
+        page: (detailed ? urls[0]?.page : nowPages.get(k)) || null,
+        prev_page: (b && (detailed ? prevPages.get(k)?.[0]?.page : thenPages.get(k))) || null,
+        trend: sample.map((t) => perDay?.get(t)?.position ?? null),
       };
     })
     .sort((a: Item, b: Item) => (a.position ?? 1e4) - (b.position ?? 1e4) || b.impressions - a.impressions);
@@ -114,7 +199,8 @@ export async function rankReport(q: Runner, a: Range, b: Range, words: string[],
     trend_step_days: step,
     tracked_keywords: list.length,
     distribution: distribution(list),
-    prev_distribution: distribution(list, 'prev_position'),
+    prev_distribution: b ? distribution(list, 'prev_position') : null,
+    ...(detailed ? { topic_names: topicTests.map((t) => t.name), daily_available: daysKnown } : {}),
     no_impressions: list.filter((r: Item) => !r.impressions).length,
     matched: selected.length,
     keywords: selected.slice(0, limit),

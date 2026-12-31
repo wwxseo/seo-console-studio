@@ -799,7 +799,7 @@
   },
   {
     "name": "get_rank_tracking",
-    "description": "查看已加入追踪列表的关键词、历史排名和变化状态。",
+    "description": "insights=true 开启已结算日期、日序列、样本、页面与分组，支持 1–486 天和最多 1,000 词，其他模式保留 7–480 天与 100 词上限。查看已加入追踪列表的关键词、历史排名和变化状态。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -808,9 +808,30 @@
         },
         "days": {
           "type": "integer",
-          "minimum": 7,
-          "maximum": 480,
+          "minimum": 1,
+          "maximum": 486,
           "default": 90
+        },
+        "insights": {
+          "type": "boolean",
+          "default": false
+        },
+        "end_date": {
+          "type": "string",
+          "description": "YYYY-MM-DD"
+        },
+        "months": {
+          "type": "integer",
+          "enum": [6, 12]
+        },
+        "country": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "device": {
+          "type": "string",
+          "enum": ["DESKTOP", "MOBILE", "TABLET"]
         },
         "view": {
           "type": "string",
@@ -828,7 +849,7 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 100,
+          "maximum": 1000,
           "default": 20
         },
         "search_type": {

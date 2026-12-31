@@ -367,7 +367,7 @@ export async function ranked(
   full = false,
 ) {
   const site = args.site_url;
-  const base = { ...args, limit: 100, view: 'all', search: '' };
+  const base = { ...args, limit: args.insights ? 1000 : 100, view: 'all', search: '' };
   const answer = await runTool(env, 'get_rank_tracking', base);
   if (!Array.isArray(answer.keywords)) return answer;
   const map = new Map<string, Item>(answer.keywords.map((n: Item) => [normalize(n.keyword), n]));
@@ -410,7 +410,7 @@ export async function ranked(
     tracked_keywords: all.length + remaining,
     matched: rows.length + (!args.search && (!args.view || args.view === 'all') ? remaining : 0),
     distribution: distribution(all),
-    prev_distribution: distribution(all, 'prev_position'),
+    prev_distribution: args.insights && !answer.previous_window ? null : distribution(all, 'prev_position'),
     no_impressions: all.filter((r) => !r.impressions).length,
     keywords: rows.slice(0, limit),
     truncated: incomplete || rows.length > limit,

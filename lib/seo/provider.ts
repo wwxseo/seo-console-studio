@@ -120,6 +120,12 @@ export function check(name: string, args: Item) {
       ].includes(name))
   )
     fail('当前搜索类型不提供查询词或排名数据。');
+  if (name === 'get_rank_tracking') {
+    if (!args.insights && (args.days < 7 || args.days > 480 || args.limit > 100 || args.months ||
+        args.country || args.device || args.end_date)) fail('扩展日期、筛选和整表读取需要 insights 模式。');
+    if (args.country && !/^[a-z]{3}$/i.test(args.country)) fail('请使用三字母国家代码。');
+    if (args.months && args.days) fail('月份和天数不能同时指定。');
+  }
   if (name === 'create_note') {
     if (!args.title.trim() || args.title.length > 200 || (args.description?.length || 0) > 2000)
       fail('标题须为 1–200 字，描述最多 2,000 字。');

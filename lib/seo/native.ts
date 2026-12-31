@@ -7,7 +7,7 @@ import { localBook, writeRecord, notesFor } from './owned-records';
 import { distribution } from './workspace';
 import { span, summarize } from './warehouse';
 import { queryRunner, latestDay, period, prior, archiveQuery, pctDelta, simpleReport } from './source-query';
-import { rankReport, keywordReport, clusterReport } from './computed';
+import { rankWindows, rankReport, keywordReport, clusterReport } from './computed';
 import { pageReports, countries, decayReport, migrationReport } from './page-reports';
 import { metricForGroup } from './segments';
 export { localInventory } from './owned-records';
@@ -311,9 +311,15 @@ export async function resolveNative(
       data = await migrationReport(q, queryRunner(env, id, old, channel, credential), end, args);
       break;
     }
-    case 'get_rank_tracking':
-      data = await rankReport(q, a, b, (await localBook(env, id, site)).words, args);
+    case 'get_rank_tracking': {
+      const book = await localBook(env, id, site);
+      if (args.insights) {
+        const win = await rankWindows(q, args, asOf || (auth ? dateAt(-1) : end));
+        data = await rankReport(q, win.current, win.previous, book.words, args, book.topics);
+        data.latest_final = win.latest;
+      } else data = await rankReport(q, a, b, book.words, args);
       break;
+    }
     case 'get_topic_clusters':
       data = await clusterReport(q, a, b, (await localBook(env, id, site)).topics, args);
       break;
