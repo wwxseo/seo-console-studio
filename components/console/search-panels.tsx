@@ -1,4 +1,5 @@
 'use client';
+import { canCompare } from './gsc-ranges';
 import { pairQueries } from './gsc-view';
 import React, { useMemo, useState } from 'react';
 import { Stacks } from './column-chart';
@@ -97,7 +98,7 @@ async function observations(w: ContextType, through?: string) {
       return loadData('query_gsc', params);
     },
     rawArgs(w, ['query', 'date']),
-    w.compare !== 'off' && w.days <= 242 ? (end) => previous(w, end) : undefined,
+    canCompare(w) ? (end) => previous(w, end) : undefined,
     through,
   );
 
@@ -180,7 +181,7 @@ export function SearchBreakdown({ time }: { time: State }) {
   const d: Summary | undefined = state.data;
   return (
     <>
-      {w.compare !== 'off' && w.days <= 242 && (
+      {canCompare(w) && (
         <div className="grid2 report-pair movement-pair">
           {[true, false].map((gain) => (
             <div key={String(gain)} className="panel movement">

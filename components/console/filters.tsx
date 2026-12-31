@@ -1,11 +1,17 @@
 'use client';
-import { liveRanges, type LiveRange } from './gsc-period';
+import { liveRanges } from './gsc-period';
+import {
+  comparePresets, calendarBounds, customPair, dayLabel as rangeName, quickDays, rangeChange, resetSearch,
+  selectedRange, type RangeChoice,
+} from './gsc-ranges';
 import { pairQueries } from './gsc-view';
 import { useText } from './i18n';
 import { RangeCalendar } from './calendar';
 import React, { useState } from 'react';
 import {
+  ArrowLeftRight,
   Calendar,
+  RotateCcw,
   Funnel,
   ChevronDown,
   ChevronRight,
@@ -41,11 +47,9 @@ import {
   type Obj,
   type View,
 } from './data';
-import { IconBtn, Btn, Select, Problem, Bar, Busy, Arrow, Wait } from './ui';
+import { Seg, IconBtn, Btn, Select, Problem, Bar, Busy, Arrow, Wait } from './ui';
 import { useOutside } from './ui';
 const ranges = [7, 14, 28, 90, 180, 365, 480];
-const rangeName = (d: number) =>
-  (({ 90: '3 个月', 180: '6 个月', 365: '12 个月', 480: '16 个月' }) as Obj)[d] || d + ' 天';
 const cmp: Obj = { off: '关闭', previous: '上一周期', year: '同比', custom: '自定义' };
 const titles: Obj = { previous: '对比上期', year: '同比', custom: '自定义' };
 const types = { ...searchTypes, genai: '生成式 AI' };
@@ -82,6 +86,9 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
   const w = useWork();
   const [pop, set] = useState('');
   const ref = useOutside(!!pop, () => set(''));
+  const quick = !!w.gscClock && !basic;
+  const reset = w.live || w.start || w.days !== 28 || w.compare !== 'previous' || w.type !== 'web' ||
+    w.finalOnly || w.filters.length > 0;
   const duplicates = new Map<string, number>();
   const chipKey = (f: Filter) => {
     const id = JSON.stringify([f.dimension, f.operator, f.expression]);
@@ -95,36 +102,38 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
   };
   return (
     <div className="filter-space">
-      <div ref={ref} className="panel filter-bar">
-        <div className="relative date-anchor">
-          <button
-            type="button"
-            aria-expanded={pop === 'date'}
-            className={'bare ' + (pop === 'date' ? 'open' : '')}
-            onClick={() => set(pop === 'date' ? '' : 'date')}
-          >
-            <Calendar />
-            {w.live && w.gscClock ? tx(liveRanges[w.live]) : w.start ? (
-              <>
-                <span className="interval-long">{tx(monthName(w.start)) + ' – ' + tx(monthName(w.end))}</span>
-                <span className="interval-short">
-                  {[w.start, w.end].map((s) => s.slice(5, 10).replace('-', '/')).join('–')}
-                </span>
-              </>
-            ) : (
-              tx(rangeName(w.days))
-            )}
-            {w.compare !== 'off' && <span className="compare-label">{tx(w.live === 'today' ? '昨日同期' : titles[w.compare])}</span>}
-            {w.type !== 'web' && !basic && (
-              <span className="compare-label">{tx(types[w.type as keyof typeof types])}</span>
-            )}
-            <ChevronDown />
-          </button>
-          {pop === 'date' && <DateOptions apply={choose} basic={basic} />}
-        </div>
+      <div ref={ref} className={'panel filter-bar' + (quick ? ' gsc-bar' : '')}>
+        {quick ? <SearchControls pop={pop} toggle={name => set(name === pop ? '' : name)} apply={choose} /> : (
+          <div className="relative date-anchor">
+            <button
+              type="button"
+              aria-expanded={pop === 'date'}
+              className={'bare ' + (pop === 'date' ? 'open' : '')}
+              onClick={() => set(pop === 'date' ? '' : 'date')}
+            >
+              <Calendar />
+              {w.start ? (
+                <>
+                  <span className="interval-long">{tx(monthName(w.start)) + ' – ' + tx(monthName(w.end))}</span>
+                  <span className="interval-short">
+                    {[w.start, w.end].map((s) => s.slice(5, 10).replace('-', '/')).join('–')}
+                  </span>
+                </>
+              ) : (
+                tx(rangeName(w.days))
+              )}
+              {w.compare !== 'off' && <span className="compare-label">{tx(w.live === 'today' ? '昨日同期' : titles[w.compare])}</span>}
+              {w.type !== 'web' && !basic && (
+                <span className="compare-label">{tx(types[w.type as keyof typeof types])}</span>
+              )}
+              <ChevronDown />
+            </button>
+            {pop === 'date' && <DateOptions apply={choose} basic={basic} />}
+          </div>
+        )}
         {!basic && (
           <>
-            <span className="divider" />
+            {!quick && <span className="divider" />}
             <div className="relative filter-anchor">
               <button
                 type="button"
@@ -140,6 +149,10 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
                 <FilterPanel close={() => set('')} apply={(f) => choose({ filters: f })} />
               )}
             </div>
+            {quick && reset && <button type="button" className="bare gsc-reset"
+              title={tx('重置日期、比较、搜索类型和筛选条件')} onClick={() => choose(resetSearch())}>
+              <RotateCcw size={14} />{tx('重置')}
+            </button>}
             {!!w.filters.length && (
               <div className="filter-chips" onClickCapture={e => {
                 if (!(e.target instanceof Element) || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
@@ -187,20 +200,161 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
     </div>
   );
 }
+type SearchMenuProps = {
+  pop: string;
+  toggle: (name: string) => void;
+  apply: (value: Partial<View>) => void;
+};
+
+function SearchControls({ pop, toggle, apply }: SearchMenuProps) {
+  const w = useWork(), tx = useText(), active = selectedRange(w);
+  const quick = active === '24h' || (typeof active === 'number' && quickDays.includes(active));
+  const extra = quick ? tx('更多日期') : typeof active === 'string' ? tx(liveRanges[active]) :
+    typeof active === 'number' ? tx(rangeName(active)) :
+    [w.start, w.end].map(t => t.slice(5).replace('-', '/')).join(' – ');
+  const label = w.compare === 'off' ? '比较' : w.compare === 'week' ? '上周同期' :
+    w.compare === 'custom' ? '自定义对比' : w.live === 'today' ? '昨日同期' : titles[w.compare];
+  const control = (key: string, icon: React.ReactNode, name: string, selected = false) => (
+    <button type="button" className={'bare' + (pop === key ? ' open' : '') + (selected ? ' chosen' : '')}
+      aria-expanded={pop === key} onClick={() => toggle(key)}>
+      {icon}{name}<ChevronDown size={13} />
+    </button>
+  );
+  return <>
+    <Seg className="gsc-fast" aria="日期范围" value={quick ? String(active) : ''}
+      options={[['24h', '24 小时'], ...quickDays.map(d => [String(d), rangeName(d)] as [string, string])]}
+      onChange={id => apply(rangeChange(id === '24h' ? '24h' : Number(id), w.compare))} />
+    <div className="relative date-anchor gsc-more">
+      {control('date', <Calendar />, extra, !quick)}
+      {pop === 'date' && <SearchDates apply={apply} />}
+    </div>
+    <div className="relative date-anchor">
+      {control('compare', <ArrowLeftRight />, tx(label), w.compare !== 'off')}
+      {pop === 'compare' && <SearchComparison apply={apply} />}
+    </div>
+    <span className="divider" />
+    <div className="relative type-anchor">
+      {control('type', <Globe />, tx(types[w.type as keyof typeof types]), w.type !== 'web')}
+      {pop === 'type' && <div className="menu gsc-types">
+        <div className="fine">{tx('搜索类型')}</div>
+        <SearchTypes apply={apply} />
+      </div>}
+    </div>
+  </>;
+}
+
+type ApplyProps = Pick<SearchMenuProps, 'apply'>;
+function SearchTypes({ apply }: ApplyProps) {
+  const w = useWork(), tx = useText();
+  return <>{listOf(types).map(([v, t]) => (
+    <button key={v} type="button" className={'menuitem ' + (v === w.type ? 'active' : '')}
+      aria-pressed={v === w.type}
+      onClick={() => apply({ type: v, filters: queryless(v)
+        ? w.filters.filter(f => !['query', brandDim].includes(f.dimension)) : w.filters })}>
+      {tx(t)}
+    </button>
+  ))}</>;
+}
+
+function calendarChoices(e: string): [string, string, string][] {
+  const m = new Date(e).getUTCMonth() % 3;
+  return [
+    ['本月', months(0, e), e],
+    ['上月', months(-1, e), day(-1, months(0, e))],
+    ['上季度', months(-m - 3, e), day(-1, months(-m, e))],
+    ['今年至今', e.slice(0, 4) + '-01-01', e],
+  ];
+}
+
+function SearchDates({ apply }: ApplyProps) {
+  const w = useWork(), tx = useText(), [calendar, show] = useState(false);
+  const end = w.gsc?.end || day(-2), active = selectedRange(w);
+  const dates = calendarBounds(w, end);
+  if (calendar) return <RangeCalendar title={tx('自定义范围')}
+    initialStart={dates.start} initialEnd={dates.end}
+    onBack={() => show(false)} onApply={(start, end) => apply(rangeChange({ start, end }, w.compare))} />;
+  function option(choice: RangeChoice, title: string) {
+    const selected = typeof choice === 'object' ? w.start === choice.start && w.end === choice.end : active === choice;
+    return <button key={title} type="button" className={'menuitem ' + (selected ? 'active' : '')}
+      aria-pressed={selected} onClick={() => apply(rangeChange(choice, w.compare))}>{tx(title)}</button>;
+  }
+  return <div className="menu dates gsc-dates">
+    <section>
+      {option('today', '今天')}{option('yesterday', '昨天')}
+      <hr />
+      {[14, 180, 365, 480].map(d => option(d, rangeName(d)))}
+      <hr />
+      <button type="button" className="menuitem" onClick={() => show(true)}>
+        <Calendar />{tx('自定义范围')}<ChevronRight className="right" />
+      </button>
+    </section>
+    <section>
+      {calendarChoices(end).map(([name, start, end]) => option({ start, end }, name))}
+      {!w.live && <>
+        <hr />
+        <div className="fine">{tx('数据状态')}</div>
+        {(['all', 'final'] as const).map(v => {
+          const active = (v === 'final') === !!w.finalOnly;
+          return <button key={v} type="button" className={'menuitem ' + (active ? 'active' : '')}
+            aria-pressed={active} onClick={() => apply({ finalOnly: v === 'final' ? '1' : undefined })}>
+            {tx(v === 'all' ? '包含最新数据' : '仅完整数据')}
+          </button>;
+        })}
+      </>}
+    </section>
+  </div>;
+}
+
+function SearchComparison({ apply }: ApplyProps) {
+  const w = useWork(), tx = useText(), active = selectedRange(w);
+  const [step, setStep] = useState(0);
+  const [period, setPeriod] = useState(() => calendarBounds(w, day(-2)));
+  const span = countDays(period.start, period.end);
+  if (step === 1) return <RangeCalendar key="current" title={tx('选择本期')} applyLabel={tx('下一步')} initialStart={period.start}
+    initialEnd={period.end} onBack={() => setStep(0)}
+    onApply={(start, end) => { setPeriod({ start, end }); setStep(2); }} />;
+  if (step === 2) return <RangeCalendar key="previous" title={tx('选择对比期')}
+    initialStart={w.prevStart || day(-span, period.start)} initialEnd={w.prevEnd || day(-1, period.start)}
+    onBack={() => setStep(1)}
+    onApply={(a, b) => apply(customPair(period.start, period.end, a, b))} />;
+  function cell(choice: RangeChoice, name: string, id: string, text: string) {
+    const selected = choice === active && w.compare === id;
+    return <button type="button" className={'menuitem ' + (selected ? 'active' : '')}
+      aria-pressed={selected} aria-label={tx(name) + ' · ' + tx(text)}
+      onClick={() => apply(rangeChange(choice, id))}>{tx(text)}</button>;
+  }
+  const choices: RangeChoice[] = [...comparePresets];
+  if (!choices.includes(active) && (typeof active === 'string' || w.days <= 242)) choices.unshift(active);
+  return <div className="menu gsc-compare">
+    <button type="button" className={'menuitem ' + (w.compare === 'off' ? 'active' : '')}
+      onClick={() => apply({ compare: 'off', prevStart: '', prevEnd: '' })}>
+      {tx('不比较')}{w.compare === 'off' && <Check className="right" />}
+    </button>
+    <hr />
+    {choices.map(choice => {
+      const name = typeof choice === 'number' ? rangeName(choice) :
+        typeof choice === 'string' ? liveRanges[choice] : '当前范围';
+      return <div className="compare-row" key={name}>
+        <span>{tx(name)}</span>
+        {cell(choice, name, 'previous', choice === 'today' ? '昨日同期' : '上一周期')}
+        {choice === '24h' ? cell(choice, name, 'week', '上周同期') :
+          (typeof choice === 'number' ? choice : typeof choice === 'object' ? w.days : Infinity) <= 90 &&
+            cell(choice, name, 'year', '去年同期')}
+      </div>;
+    })}
+    <hr />
+    <button type="button" className={'menuitem ' + (w.compare === 'custom' ? 'active' : '')}
+      onClick={() => setStep(1)}><Calendar />{tx('自定义对比')}<ChevronRight className="right" /></button>
+  </div>;
+}
+
 function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basic: boolean }) {
   const tx = useText();
   const w = useWork(),
     [custom, setCustom] = useState(''),
     a = w.start || day(1 - w.days, w.gsc?.end || day(-2)),
     b = w.end || w.gsc?.end || day(-2);
-  const e = w.gsc?.end || day(-2),
-    m = new Date(e).getUTCMonth() % 3;
-  const choices: [string, string, string][] = [
-    ['本月', months(0, e), e],
-    ['上月', months(-1, e), day(-1, months(0, e))],
-    ['上季度', months(-m - 3, e), day(-1, months(-m, e))],
-    ['今年至今', e.slice(0, 4) + '-01-01', e],
-  ];
+  const choices = calendarChoices(w.gsc?.end || day(-2));
   const applyRange = (a: string, b: string) => apply({ start: a, end: b, days: countDays(a, b) });
   if (custom) {
     const compare = custom === 'compare';
@@ -217,18 +371,8 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
     );
   }
   return (
-    <div className={'menu dates' + (w.gscClock ? ' gsc-dates' : '')}>
+    <div className="menu dates">
       <section>
-        {w.gscClock && <>
-          {(Object.keys(liveRanges) as LiveRange[]).map(live => (
-            <button key={live} className={'menuitem ' + (live === w.live ? 'active' : '')}
-              onClick={() => apply({ live, start: '', end: '', prevStart: '', prevEnd: '',
-                compare: w.compare === 'off' ? 'off' : 'previous', update: undefined, noteCompare: undefined })}>
-              {tx(liveRanges[live])}
-            </button>
-          ))}
-          <hr />
-        </>}
         {ranges.map((d) => (
           <button
             key={d}
@@ -251,17 +395,7 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
         </button>
       </section>
       <section>
-        {w.gscClock && !w.live && <>
-          <div className="fine">{tx('数据状态')}</div>
-          {(['all', 'final'] as const).map(v => (
-            <button key={v} className={'menuitem ' + ((v === 'final') === !!w.finalOnly ? 'active' : '')}
-              onClick={() => apply({ finalOnly: v === 'final' ? '1' : undefined })}>
-              {tx(v === 'all' ? '包含最新数据' : '仅完整数据')}
-            </button>
-          ))}
-          <hr />
-        </>}
-        {listOf(cmp).filter(([v]) => !w.live || v === 'off' || v === 'previous').map(([v, t]) => (
+        {listOf(cmp).map(([v, t]) => (
           <button
             className={'menuitem ' + (w.compare === v ? 'active' : '')}
             key={v}
@@ -277,22 +411,7 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
         {!basic && (
           <div className="pushdown">
             <div className="fine">{tx('搜索类型')}</div>
-            {listOf(types).map(([v, t]) => (
-              <button
-                key={v}
-                className={'menuitem ' + (v === w.type ? 'active' : '')}
-                onClick={() =>
-                  apply({
-                    type: v,
-                    filters: queryless(v)
-                      ? w.filters.filter((f) => !['query', brandDim].includes(f.dimension))
-                      : w.filters,
-                  })
-                }
-              >
-                {tx(t)}
-              </button>
-            ))}
+            <SearchTypes apply={apply} />
           </div>
         )}
       </section>

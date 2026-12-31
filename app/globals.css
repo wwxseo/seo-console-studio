@@ -14398,3 +14398,43 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
  .rd-alerts {flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;padding-bottom:4px}
  .rd-status {flex-direction:row}
 }
+/* Search performance uses the same segmented control and panels as the reports. */
+.filter-space .gsc-bar { position: relative; gap: 4px; }
+.gsc-bar .gsc-fast { font-size: 12px; line-height: 18px; margin-right: 2px; }
+.gsc-bar .gsc-fast > button { padding: 5px 10px; }
+.gsc-bar .bare { white-space: nowrap; }
+.gsc-bar .bare.chosen { background: var(--seg); }
+.gsc-bar .bare.gsc-reset { margin-left: auto; font-weight: 500; color: var(--muted); }
+.gsc-bar .divider { margin: 0 4px; }
+.gsc-bar .filter-chips { width: 100%; padding-top: 4px; }
+.gsc-bar .filter-anchor { position: static; }
+.gsc-bar .filter-pop { left: auto; right: 0; max-width: 100%; }
+.gsc-bar .gsc-types { left: auto; right: 0; }
+.gsc-types .fine,.gsc-dates .fine { padding: 6px 10px; }
+.gsc-bar .gsc-dates { width: 344px; }
+.gsc-bar .gsc-compare { width: 340px; }
+.gsc-compare .compare-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr; align-items: center; gap: 3px; margin: 3px 0; }
+.gsc-compare .compare-row span { padding-left: 10px; color: var(--muted); font-size: 12px; }
+.gsc-compare .compare-row button { justify-content: center; padding: 6px 3px; font-size: 12px; }
+.gsc-compare .compare-row .active { box-shadow: inset 0 0 0 1px var(--line); }
+@media (min-width: 1001px) {
+  .gsc-bar .date-anchor > .menu { left: auto; right: 0; }
+  .gsc-bar .gsc-more > .menu { left: 0; right: auto; }
+}
+@media (max-width: 1000px) {
+  .gsc-bar > .relative { position: static; }
+  .gsc-bar .menu { max-width: 100%; }
+  .gsc-bar .date-anchor > .menu { left: 0; }
+  .gsc-bar .filter-pop { left: 0; right: auto; }
+}
+@media (max-width: 767px) {
+  .filter-space .gsc-bar { padding: 6px; gap: 3px; }
+  .gsc-bar .gsc-fast { width: 100%; margin: 0 0 2px; }
+  .gsc-bar .gsc-fast > button { flex: 1; padding: 5px 2px; }
+  .gsc-bar .divider { display: none; }
+  .filter-space .gsc-bar > .relative > .bare,.filter-space .gsc-bar .gsc-reset { gap: 3px; padding: 0 5px; }
+  .gsc-bar > .relative > .bare > svg:first-child { display: none; }
+  .gsc-bar .date-anchor > .menu { max-height: 65dvh; }
+  .gsc-bar .gsc-compare,.gsc-bar .gsc-dates { width: 100%; }
+  .gsc-bar .gsc-dates .menuitem { padding-inline: 5px; font-size: 12px; }
+}

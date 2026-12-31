@@ -117,8 +117,9 @@ export function MonthCalendar({ start, end = start, minimum, maximum, onPick, to
   );
 }
 
-export function RangeCalendar({ title, initialStart, initialEnd, onBack, onApply }: {
+export function RangeCalendar({ title, applyLabel, initialStart, initialEnd, onBack, onApply }: {
   title: string;
+  applyLabel?: string;
   initialStart: string;
   initialEnd: string;
   onBack: () => void;
@@ -163,7 +164,7 @@ export function RangeCalendar({ title, initialStart, initialEnd, onBack, onApply
             : days + (en ? (days === 1 ? ' day' : ' days') : ' 天')}
         </span>
         <button type="button" className="btn primary" disabled={!days} onClick={() => onApply(start, end)}>
-          {tx('应用')}
+          {applyLabel || tx('应用')}
         </button>
       </div>
     </div>

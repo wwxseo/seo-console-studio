@@ -143,6 +143,9 @@ export function readView(search = location.search): View {
   const d = (k: string) => (/^\d{4}-\d\d-\d\d$/.test(p.get(k) || '') ? p.get(k)! : '');
   const live = !p.get('tab') && !p.get('report') && !d('start') ? p.get('live') : '';
   const hourly = live === 'today' || live === 'yesterday' || live === '24h' ? live : undefined;
+  let compare = p.get('compare') || 'previous';
+  if (compare === 'week' && hourly !== '24h') compare = 'previous';
+  if (hourly && compare !== 'off' && compare !== 'week') compare = 'previous';
   const update = d('update');
   const known = update ? snapshot.find((item) => item.start === update) : null;
   const window = known && !d('start') ? rolloutWindow(known, day(-2)) : null;
@@ -155,7 +158,7 @@ export function readView(search = location.search): View {
     days: Math.min(486, Math.max(1, Number(p.get('days')) || 28)),
     type: Object.hasOwn(searchTypes, p.get('type') || '') ? p.get('type')! : 'web',
     ...(hourly ? { live: hourly } : !p.get('tab') && p.get('finalOnly') === '1' ? { finalOnly: '1' as const } : {}),
-    compare: hourly && p.get('compare') !== 'off' ? 'previous' : p.get('compare') || 'previous',
+    compare,
     start: d('start'),
     end: d('end'),
     prevStart: d('prevStart'),
@@ -639,11 +642,20 @@ export function rawArgs(
     ...extra,
   };
 }
+// Keep the end date aligned through leap years and use equal numbers of days.
+export function annualWindow(end: string, days: number) {
+  const year = Number(end.slice(0, 4)) - 1;
+  const date = year + end.slice(4);
+  const end_date = day(0, date) === date ? date : year + '-02-28';
+  return { start_date: day(1 - days, end_date), end_date };
+}
+
 export function previous(w: View, end?: string) {
   let from = w.start || day(1 - w.days, end || w.end || day(-2)),
     to = w.end || end || day(-2);
   if (w.compare === 'custom' && w.prevStart && w.prevEnd)
     return { start_date: w.prevStart, end_date: w.prevEnd };
+  if (w.compare === 'year' && w.gsc) return annualWindow(to, countDays(from, to));
   if (w.compare === 'year') return { start_date: day(-365, from), end_date: day(-365, to) };
   return { start_date: day(-w.days, from), end_date: day(-1, from) };
 }

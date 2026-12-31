@@ -281,6 +281,7 @@ function PrivateConsole() {
       delete next.gsc;
       if (next.tab || ('start' in changes && !changes.live) || changes.noteCompare || changes.update) delete next.live;
       if (next.tab || next.live) delete next.finalOnly;
+      if (next.live !== '24h' && next.compare === 'week') next.compare = 'previous';
       if (
         next.update &&
         !changes.update &&

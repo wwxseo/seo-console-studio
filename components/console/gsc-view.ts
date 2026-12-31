@@ -5,9 +5,11 @@ import {
   rawArgs, useAsync, type Obj, type View,
 } from './data';
 import {
-  calendarRows, gap, hourQuery, hourRows, hourWindow, ptDate, previousHours,
+  calendarRows, gap, weekBefore, hourQuery, hourRows, hourWindow, ptDate, previousHours,
   type HourWindow,
 } from './gsc-period';
+
+import { canCompare } from './gsc-ranges';
 
 export type GscPeriod = {
   end: string;
@@ -64,28 +66,42 @@ export function useGscClock(w: View, enabled: boolean, revision: number) {
 // No intermediate local-window fields are sent to Google or persisted in the shared cache.
 async function hourlyPair(w: View, dim: string, limit: number) {
   const window = w.gsc!.hours!, compare = w.compare !== 'off';
-  const query = hourQuery(window, dim, compare);
-  const params = rawArgs(w, [], query);
   const owner = activeAccount(), grant = grantId();
-  const rows: Obj[] = [];
-  let more = false, incomplete = window.incomplete;
-  for (let i = 0; i < 3; i++) {
-    if (activeAccount() !== owner || grantId() !== grant) throw Error('已切换账号');
-    const batch = await loadData('query_gsc', { ...params, start_row: rows.length });
-    rows.push(...(batch.rows || []));
-    const first = Date.parse(batch.metadata?.firstIncompleteHour || batch.metadata?.first_incomplete_hour || '');
-    if (Number.isFinite(first)) incomplete = first;
-    more = !!batch.has_more;
-    if (!more || !batch.rows?.length) break;
+  // Query a distant comparison independently so the intervening six days
+  // cannot consume the pagination budget for queries and pages.
+  if (w.live === '24h' && w.compare === 'week') {
+    const prior = weekBefore(window.now);
+    const [a, b] = await Promise.all([
+      fetchHours(window, false),
+      ptDate(prior[0]) < day(-9, w.gsc!.end) ? null : fetchHours({ ...window, now: prior }, false),
+    ]);
+    return { a: a.a, b: b?.a || null };
   }
-  const make = (slots: number[]): Obj => {
-    const grouped = hourRows(rows, slots, dim, incomplete, aggregate);
-    return {
-      rows: grouped.slice(0, limit), has_more: more || grouped.length > limit,
-      start_date: ptDate(slots[0]), end_date: ptDate(slots.at(-1)!),
+  return fetchHours(window, compare);
+
+  async function fetchHours(window: HourWindow, compare: boolean) {
+    const query = hourQuery(window, dim, compare);
+    const params = rawArgs(w, [], query);
+    const rows: Obj[] = [];
+    let more = false, incomplete = window.incomplete;
+    for (let i = 0; i < 3; i++) {
+      if (activeAccount() !== owner || grantId() !== grant) throw Error('已切换账号');
+      const batch = await loadData('query_gsc', { ...params, start_row: rows.length });
+      rows.push(...(batch.rows || []));
+      const first = Date.parse(batch.metadata?.firstIncompleteHour || batch.metadata?.first_incomplete_hour || '');
+      if (Number.isFinite(first)) incomplete = first;
+      more = !!batch.has_more;
+      if (!more || !batch.rows?.length) break;
+    }
+    const make = (slots: number[]): Obj => {
+      const grouped = hourRows(rows, slots, dim, incomplete, aggregate);
+      return {
+        rows: grouped.slice(0, limit), has_more: more || grouped.length > limit,
+        start_date: ptDate(slots[0]), end_date: ptDate(slots.at(-1)!),
+      };
     };
-  };
-  return { a: make(window.now), b: compare && window.before.length ? make(window.before) : null };
+    return { a: make(window.now), b: compare && window.before.length ? make(window.before) : null };
+  }
 }
 
 export async function pairQueries(w: View, dim: string[], limit = 1000): Promise<{a: Obj; b: Obj | null}> {
@@ -95,7 +111,7 @@ export async function pairQueries(w: View, dim: string[], limit = 1000): Promise
     return hourlyPair(w, dim[0], limit);
   }
   const raw = rawArgs(w, dim, { row_limit: limit });
-  const compare = w.compare !== 'off' && w.days <= 242;
+  const compare = canCompare(w);
   // Archive-only accounts may have a different last available day.
   if (!w.end && !w.gsc) {
     const a = await loadData('query_gsc', raw);

@@ -53,6 +53,10 @@ export function hourWindow(mode: LiveRange, result: Row, clock = Date.now()): Ho
   }
   return { now, before, latest, incomplete: Number.isFinite(boundary) ? boundary : null };
 }
+// A rolling interval has 24 absolute buckets, even across a DST transition.
+export function weekBefore(slots: number[]) {
+  return slots.map(stamp => stamp - 7 * 24 * HOUR);
+}
 export function hourQuery(window: HourWindow, dim: string, compare: boolean) {
   const first = compare ? window.before[0] ?? window.now[0] : window.now[0];
   return {

@@ -1,4 +1,5 @@
 'use client';
+import { canCompare } from './gsc-ranges';
 import { pairQueries, seriesData } from './gsc-view';
 import { gap, localHour } from './gsc-period';
 export { pairQueries } from './gsc-view';
@@ -157,6 +158,7 @@ function Freshness({ data }: { data?: Obj }) {
         {hours && <>{range && ' · '}{tx('每 15 分钟刷新')}</>}
         {w.gscClock?.data?.fallback && <> · {tx('仅完整数据')}</>}
         {data?.partial && <span className="preliminary"> · {tx('短虚线为未定稿数据')}</span>}
+        {w.compare === 'week' && data && !data.hasCompare && <span> · {tx('上周同期超出小时数据范围')}</span>}
         {data?.missing && !data?.empty && <> · {tx('未返回的时段留空')}</>}
       </small>
     </div>
@@ -386,7 +388,7 @@ function GscDashboard({ m }: { m: ReturnType<typeof useMetrics> }) {
           </div>
         </Lazy>
         {!noQuery && !w.live && (
-          <Lazy height={w.compare !== 'off' && w.days <= 242 ? 1010 : 396}>
+          <Lazy height={canCompare(w) ? 1010 : 396}>
             <SearchBreakdown time={time} />
           </Lazy>
         )}
