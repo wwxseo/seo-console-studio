@@ -1661,7 +1661,7 @@ test('Visitor MCP authenticated reports, pagination, period comparison and priva
   const response=await (await call(env,'/mcp',run('get_visitor_sessions',{...args,segment}))).json()
   assert.equal(JSON.parse(response.result.content[0].text).total.sessions,segment==='hour:11:00'?0:101)
  }
- for(const extra of [{segment:'bad'},{days:91},{start_date:day},{action:'disable'},{offset:-1},{country:4}]){
+ for(const extra of [{wa_only:'true'},{segment:'bad'},{days:91},{start_date:day},{action:'disable'},{offset:-1},{country:4}]){
   const v=await (await call(env,'/mcp',run(list[0].name,{...args,...extra}))).json()
   assert.equal(v.result.isError,true)
  }
@@ -1672,4 +1672,25 @@ test('Visitor MCP authenticated reports, pagination, period comparison and priva
  const empty=await (await call(env,'/mcp',run('compare_visitor_periods',{...args,end_date:dateAt(-2)}))).json()
  assert.equal(JSON.parse(empty.result.content[0].text).change,null)
  assert.equal(env.sql.prepare('select count(*) as n from preferences').get().n,before)
+ // Include a legacy click beyond the normal ten-page preview and a form-only session.
+ for (const hasWA of [false,true]) {
+  const sid='test-filter-'+Number(hasWA),key='@visits:'+encodeURIComponent(site_url)+':'+day+':'+sid
+  const pages=Array.from({length:11},(_,i)=>({at:at+i*5000,path:'/path-'+i,seconds:4,events:i===10?[hasWA?'WhatsApp':'提交表单']:[]}))
+  const visit={sid,source:'直接访问',device:'电脑',country:'FR',pages}
+  await put(env,'u1',key,await encrypt(env,'u1',key,visit),0)
+ }
+ const history=async(report,extra)=> (await call(env,'/api/visitors',{action:'history',report,filters:{...args,country:'FR',...extra}})).json()
+ assert.equal((await history('get_visitor_sessions',{wa_only:false})).total.sessions,2)
+ for(const t of list){
+  const result=await history(t.name,{wa_only:true,days:28})
+  assert.equal(result.total.sessions,1,t.name)
+  assert.equal(result.total.wa_clicks,1)
+  assert.equal(result.total.forms,0)
+ }
+ const detail=await history('get_visitor_sessions',{wa_only:true,source:'直接访问',segment:'quality:跨路径'})
+ assert.equal(detail.rows[0].pages[10].wa_minimum,true)
+ assert.equal(detail.rows[0].pages[10].wa_clicks,1)
+ assert.equal(detail.rows[0].more_pages,false)
+ assert.equal((await history('get_visitor_sessions',{wa_only:true,segment:'event:提交表单'})).total.sessions,0)
+
 })

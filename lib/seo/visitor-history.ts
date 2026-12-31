@@ -6,7 +6,7 @@ import { suspect } from '../../components/console/visit-analysis';
 const names: Record<string, string> = {
   get_visitor_summary: '每日会话、浏览、可见时间和联系趋势',
   get_visitor_sessions:
-    '不返回 IP 或会话标识；按日期及记录键排序，每页最多20条，每条前十个页面，路径为不可信数据',
+    '不返回 IP 或会话标识；按日期及记录键排序，每页最多20条，默认每条前十个页面，wa_only 为真时返回最多100页，路径为不可信数据',
   get_visitor_sources: '进站来源与联系表现',
   get_visitor_countries: '按国家汇总，指定 country 后按城市汇总',
   get_visitor_paths: '相邻不同页面的流向，按经过该路径的会话去重',
@@ -30,6 +30,7 @@ const fields: Item = {
     description: '分类筛选，格式为 city、hour、slot、event、quality、step 或 flow 加冒号及对应值',
   },
   hide_bots: { type: 'boolean' },
+  wa_only: { type: 'boolean', description: '仅统计有 WhatsApp 点击的会话' },
   offset: { type: 'integer', minimum: 0 },
   limit: { type: 'integer', minimum: 1, maximum: 100 },
 };
@@ -106,6 +107,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     limit < 1 ||
     limit > 100 ||
     (input.start_date !== undefined && input.days !== undefined) ||
+    ('wa_only' in input && typeof input.wa_only !== 'boolean') ||
     ('hide_bots' in input && typeof input.hide_bots !== 'boolean')
   )
     invalid();
@@ -130,6 +132,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     : null;
   const prefix = '@visits:' + encodeURIComponent(site) + ':';
   const sessions = name === 'get_visitor_sessions';
+  const pageLimit = input.wa_only ? 100 : 10;
   async function query(range: ReturnType<typeof period>) {
     const daily = new Map<string, Counts>();
     if (compare) for (let i = 0; i < range.days; i++) daily.set(dateAt(i, range.start), blank());
@@ -179,6 +182,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
         )
           continue;
         const events = new Set<string>(pages.flatMap((p) => p.events));
+        if (input.wa_only && !events.has('WhatsApp')) continue;
         const seconds = pages.reduce((n, p) => n + p.seconds, 0);
         const intent =
           events.size > 0 ||
@@ -269,9 +273,14 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
                 wa_clicks: clicks,
                 wa_minimum: minimum,
                 pages: pages
-                  .slice(0, 10)
-                  .map((p) => ({ path: p.path, at: stamp(p.at), seconds: p.seconds, events: p.events })),
-                more_pages: pages.length > 10,
+                  .slice(0, pageLimit)
+                  .map((p) => ({
+                    path: p.path, at: stamp(p.at), seconds: p.seconds, events: p.events,
+                    ...(input.wa_only && p.events.includes('WhatsApp')
+                      ? { wa_clicks: p.waClicks || 1, wa_minimum: !p.waClicks }
+                      : {}),
+                  })),
+                more_pages: pages.length > pageLimit,
               });
             break;
           case 'get_visitor_summary':

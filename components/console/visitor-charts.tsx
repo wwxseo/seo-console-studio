@@ -385,6 +385,7 @@ export function HistoryCharts({
     return (
       <>
         {d.rows.map((r: Obj, i: number) => (
+          f.wa_only ? <WhatsAppPath key={i} visit={r} overview /> :
           <details key={i} className="vc-session">
             <summary>
               {r.entered} · {r.source} · {r.device} · {r.views} 次浏览 · {r.seconds} 秒　
@@ -422,5 +423,29 @@ export function HistoryCharts({
         source={m === 2}
       />
     </>
+  );
+}
+
+export function WhatsAppPath({ visit: r, overview = false }: { visit: Obj; overview?: boolean }) {
+  const positions = r.pages.flatMap((p: Obj, n: number) => p.wa_clicks ? [n + 1] : []);
+  return (
+    <details className={overview ? 'vc-session vh-wa-path' : 'vh-wa-path'}>
+      <summary>
+        {overview && <>{r.entered} · {countryName(r.country) || r.country} {r.city} · {r.source} · {r.device} ·
+          {' '}{r.views} 次浏览 · {r.seconds} 秒 · WhatsApp {r.wa_minimum ? '≥' : ''}{r.wa_clicks} 次 · </>}
+        {positions.length ? '第 ' + positions.join('、') + ' 页点击' : '点击页未记录'} · 查看路径
+      </summary>
+      <ol>
+        {r.pages.map((p: Obj, n: number) => (
+          <li key={n}>
+            <span className="fine">{p.at} · 可见 {p.seconds} 秒</span>
+            <div>{p.path}</div>
+            {p.events.map((event: string) => event === 'WhatsApp'
+              ? <mark key={event}>WhatsApp {p.wa_minimum ? '≥' : ''}{p.wa_clicks} 次</mark>
+              : <span key={event}> {event} </span>)}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }

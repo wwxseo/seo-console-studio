@@ -152,7 +152,7 @@ v2.7.0 沿用现有 MCP 登录和账号范围。只读查询不需要修改采�
 | 工具 | 用途 |
 | --- | --- |
 | get_visitor_summary | 每日趋势 |
-| get_visitor_sessions | 查看会话与前 10 页，more_pages 提示后续页面，每次最多 20 条 |
+| get_visitor_sessions | 查看会话与前 10 页，所有访客历史报表支持布尔参数 `wa_only`，设为 true 时只统计 WhatsApp 点击会话，明细最多返回 100 页，more_pages 提示后续页面，每次最多 20 条 |
 | get_visitor_sources | 来源表现 |
 | get_visitor_countries | 按国家汇总，指定 country 后按城市汇总 |
 | get_visitor_paths | 相邻不同路径，按会话去重 |

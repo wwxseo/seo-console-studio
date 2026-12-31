@@ -1,4 +1,5 @@
-import { Switch, HistoryCharts } from './visitor-charts';
+import { WhatsAppCheck } from './wa-check';
+import { Switch, HistoryCharts, WhatsAppPath } from './visitor-charts';
 import { useState, useEffect } from 'react';
 import { request, type Obj } from './data';
 import { countryName } from './filter-model';
@@ -54,6 +55,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
     start_date: shift(day, -6),
     end_date: day,
     hide_bots: false,
+    wa_only: false,
     country: '',
     source: '',
     device: '',
@@ -109,7 +111,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
   const sessions = mode === 9;
 
   const cols = sessions
-    ? ['进站时间', '国家 / 城市', '来源', '终端', '浏览量', '可见秒数', '联系事件', '访问路径（前 10 页）']
+    ? ['进站时间', '国家 / 城市', '来源', '终端', '浏览量', '可见秒数', '联系事件', filters.wa_only ? '访问路径与点击位置' : '访问路径（前 10 页）']
     : mode === 1
       ? ['指标', '当前周期', '上个等长周期', '变化']
       : [
@@ -209,6 +211,10 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
           />{' '}
           隐藏疑似机器人
         </label>
+        <WhatsAppCheck checked={draft.wa_only} onChange={checked => {
+          if (invalid) field('wa_only', checked);
+          else run({ ...draft, wa_only: checked });
+        }} />
         <select
           className="textctl"
           aria-label="历史终端"
@@ -243,6 +249,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
       ) : (
         <>
           <p className="fine">
+            {filters.wa_only && <strong>仅看 WhatsApp 点击 · </strong>}
             {title} · {data.start} 至 {data.end}（北京时间） · {data.days_with_records} 天有匹配记录 · 已隐藏{' '}
             {data.excluded_bots} 条疑似机器人会话
             {data.previous &&
@@ -263,6 +270,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
             ))}
           </div>
           <p className="fine">
+            {filters.wa_only && '当前仅统计点击过 WhatsApp 的会话，联系率仅反映筛选结果。'}
             无记录日期不代表零流量。联系含开始填表等操作，不等于询盘。≥ 表示旧记录只能确认最低次数。
             {mode === 3
               ? '输入国家代码查询该国城市。'
@@ -330,9 +338,14 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
                               <td>{r.device}</td>
                               <td>{r.views}</td>
                               <td>{r.seconds}</td>
-                              <td>{r.events.join(' · ') || '—'}</td>
                               <td>
-                                {r.pages.map((p: Obj) => p.path).join(' → ')}
+                                {r.events.join(' · ') || '—'}
+                                {filters.wa_only && <div>点击 {value(r, 'wa_clicks')} 次</div>}
+                              </td>
+                              <td>
+                                {filters.wa_only ? (
+                                  <WhatsAppPath visit={r} />
+                                ) : r.pages.map((p: Obj) => p.path).join(' → ')}
                                 {r.more_pages ? '…' : ''}
                               </td>
                             </>

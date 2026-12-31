@@ -1,4 +1,5 @@
 'use client';
+import { WhatsAppCheck } from './wa-check';
 import { aiSources } from '../../lib/seo/traffic';
 import { Journey, JourneyButton, evidence } from './journey';
 import { DeviceIcon, SourceIcon } from './visitor-icons';
@@ -311,9 +312,7 @@ function Report({ site }: { site: string }) {
                   />{' '}
                   高意向
                 </label>
-                <label title="仅显示所选日期中有 WhatsApp 点击记录的会话">
-                  <input type="checkbox" checked={!!filters.wa} onChange={e => filter('wa', e.target.checked)} /> 仅看 WhatsApp 点击
-                </label>
+                <WhatsAppCheck checked={!!filters.wa} onChange={checked => filter('wa', checked)} />
               </div>
               {columns.widths && <button type="button" className="bare visit-reset" onClick={() => columns.save(null)}>恢复默认列宽</button>}
               <Btn
