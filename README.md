@@ -393,3 +393,13 @@ MCP 新增只读 `get_ga4_report`，例如 `{"site_url":"https://example.org/","
 「补采全部历史」会跳过已有明细日期。遇到中断可再次点击。每日任务复查最近 7 天，受限结果不会替换已有记录。打开「历史归档」选择维度，点击「核对明细覆盖」查看当期各维度有多少天已查询、返回空结果或尚未取得。实时快照仅从首次采集日起保存每天一次的最近 30 分钟。漏斗在属性范围内按日独立计算，无法恢复已超出留存范围的事件。不得把逐日用户相加当作区间去重人数。
 
 调用 MCP `get_ga4_report` 时传 `detail` 读取归档，按 `offset` 每次最多取 500 行。可选 channels、sources、ai、aiPages、countries、languages、devices、landing、seo、events、funnel、realtime。seo 归档只包含 GA4 的 Google 自然搜索落地页，跨平台关联继续使用实时区间分析。
+
+### 实时访客（v2.2.0 候选）
+
+先登记 HTTPS 根地址，在「实时访客 → 采集设置」启用接收。将 examples/studio-visitors.liquid 中的示例域名和 INSTALL_ID 替换为自部署地址和安装 ID，按已有跟踪脚本调整存储键与事件名。在主题副本的 body 结束前加入 `{% render 'studio-visitors' %}`。仅允许分析时发送，演示服务器禁用此入口。
+
+示例适配已有采集器。sessionStorage 的 wa_notify_v1 需包含 sessionId、pages（id、path、enteredAt、activeMs）和 actions（at、type、path），时间均为毫秒，ID 用随机 UUID。缺少页面记录不会上报。可选 geo_shared_v1 为 {at,geo:{countryCode,city,ip}}，localStorage 的 lead_session_v1.firstTouch 提供 source、medium，lead_visitor_v1.visitCount 提供访问次数。页面和会话 ID 不应包含个人资料。仅使用公开路径，排除账户、结账、查询参数和表单值。客户端将 IP 截断后再发送，另行检查反向代理访问日志及数据保留设置。
+
+前台可见时约每分钟上报，工作台每 30 秒刷新，最近两分钟收到数据的会话计入在线。浏览两个不同产品、可见满三分钟或触发联系事件即标高意向，仅作筛选参考。每站每日约 5000 个会话，每会话最多 100 个页面，单页最长 30 分钟。按上海日期分桶，历史数据随库保存，当前无自动清理。屏蔽脚本、多标签、跨日和缺失同意均可能影响计数。
+
+POST /api/visit 仅接收 2 KiB 内的上报，统一返回 204；在登录后查看列表确认入库。安装 ID 与 Origin 是公开的，请在代理层对此路径限流。浏览器提交的事件可伪造，不应用于计费或身份验证。暂停接收可保留历史；回滚时移除主题 render 行并恢复旧版工作台。

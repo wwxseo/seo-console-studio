@@ -1451,3 +1451,28 @@ test('GA4 read-only binding, confirmed encrypted history, restricted data and di
     global.fetch = prev;
   }
 });
+test('Visitor intake is opt-in, scoped, masked, idempotent and pausable',async()=>{
+ const env=environment(),site_url='https://shop.example.org/'
+ const control=async(action)=>{const res=await call(env,'/api/visitors',{site_url,action});assert.equal(res.status,200,await res.clone().text());return res.json()}
+ assert.equal((await control('read')).enabled,false)
+ await require('../lib/seo/store.ts').put(env,'u1','@sites:registry:v1',{entries:[{site:site_url}]},0)
+ const {install}=await control('enable')
+ const post=(extra={},origin='https://shop.example.org',agent='Browser')=>call(env,'/api/visit',{install,sid:'session-0001',pid:'page-000001',path:'/products/item',seconds:45,ip:'192.0.2.123',events:['WhatsApp','private'],...extra},{origin,'user-agent':agent},{})
+ await post({},'https://wrong.example.org')
+ await post({},undefined,'Googlebot')
+ await post({path:'/account/secret'})
+ await post({path:'/pages/test?token=abc'})
+ assert.equal((await control('read')).visits.length,0)
+ await post()
+ await post({seconds:5,events:[]})
+ await post({pid:'page-000002',path:'/'})
+ const [r]=(await control('read')).visits
+ assert.equal(r.pages.length,2)
+ assert.equal(r.pages[0].seconds,45)
+ assert.deepEqual(r.pages[0].events,['WhatsApp'])
+ assert.equal(r.ip,'')
+ assert.equal((await call(env,'/api/visitors',{site_url},{},{})).status,401)
+ await control('disable')
+ await post({sid:'session-0002'})
+ assert.equal((await control('read')).visits.length,1)
+})

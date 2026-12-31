@@ -1,0 +1,333 @@
+'use client';
+import { useEffect, useState, Fragment } from 'react';
+import { request, useWork, csv, type Obj } from './data';
+import { Btn, TotalStrip } from './ui';
+import { countryName } from './filter-model';
+const today = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
+const time = (n: number) => new Date(n + 28800000).toISOString().slice(11, 19);
+const duration = (n: number) => Math.floor(n / 60) + '分' + (n % 60) + '秒';
+function summarize(r: Obj) {
+  const pages: Obj[] = r.pages,
+    seconds = pages.reduce((s, p) => s + p.seconds, 0),
+    contacts = [...new Set(pages.flatMap((p) => p.events))].join(' · ');
+  return {
+    ...r,
+    pages,
+    seconds,
+    contacts,
+    countryLabel: r.country ? countryName(r.country) : '未知',
+    ai: ['ChatGPT', 'Gemini', 'Perplexity', 'Claude'].includes(r.source),
+    intent:
+      !!contacts ||
+      seconds >= 180 ||
+      new Set(pages.filter((p) => p.path.includes('/products/')).map((p) => p.path)).size >= 2,
+  } as Obj;
+}
+export function Visitors() {
+  const { site } = useWork();
+  return <Report key={site} site={site} />;
+}
+function Report({ site }: { site: string }) {
+  const [date, setDate] = useState(''),
+    [data, setData] = useState<Obj>(),
+    [error, setError] = useState(''),
+    [refresh, setRefresh] = useState(0),
+    [filters, setFilters] = useState<Obj>({}),
+    [open, setOpen] = useState(''),
+    [manage, setManage] = useState(false),
+    [limit, setLimit] = useState(100),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let stop = false,
+      timer: number;
+    async function load() {
+      try {
+        const day = date || today(),
+          rows: Obj[] = [];
+        let cursor = '',
+          res;
+        do {
+          res = await request('visitors', { site_url: site, day, cursor });
+          if (stop) return;
+          rows.push(...res.visits.map(summarize));
+          cursor = res.cursor;
+        } while (cursor);
+        setData({ ...res, rows: rows.sort((a, b) => b.last - a.last) });
+        setError('');
+      } catch (e) {
+        if (!stop) setError(String(e));
+      }
+      if (!stop && !date)
+        timer = window.setTimeout(function poll() {
+          if (document.hidden) timer = window.setTimeout(poll, 30000);
+          else load();
+        }, 30000);
+    }
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [date, site, refresh]);
+  async function toggle() {
+    setBusy(true);
+    try {
+      await request('visitors', { site_url: site, action: data?.enabled ? 'disable' : 'enable' });
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const rows: Obj[] = data?.rows || [],
+    online = (r: Obj) => Date.now() - r.last < 120000;
+  const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
+  const filtered = rows.filter(
+    (r) =>
+      Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
+      r.pages.length >= Number(filters.min || 1) &&
+      (!filters.intent || r.intent) &&
+      (!filters.online || online(r)),
+  );
+  function filter(k: string, v: any) {
+    setFilters({ ...filters, [k]: v });
+    setLimit(100);
+  }
+  return (
+    <div className="stack ga-report visits220">
+      <div className="panel p20 stack">
+        <div className="ga-bar">
+          <strong>实时访客</strong>
+          <div className="row wrap">
+            <input
+              className="textctl"
+              aria-label="历史日期"
+              type="date"
+              value={date || today()}
+              max={today()}
+              onChange={(e) => {
+                if (!e.target.value || e.target.value === (date || today())) return;
+                setDate(e.target.value === today() ? '' : e.target.value);
+                setData(undefined);
+                setFilters({});
+              }}
+            />
+            <Btn
+              onClick={() => {
+                setDate('');
+                if (date) setData(undefined);
+                setRefresh((n) => n + 1);
+              }}
+            >
+              {date ? '返回今天' : '刷新'}
+            </Btn>
+            <button className="ga-manage" onClick={() => setManage(!manage)}>
+              采集设置 ▾
+            </button>
+          </div>
+        </div>
+        <div className="fine">
+          {date ? '按上海日期归档' : '近 2 分钟有上报视为在线 · 每 30 秒刷新'} ·
+          按会话计数，页面可见时间仅供参考。联系事件不代表有效询盘。
+        </div>
+        {manage && data && (
+          <div className="row wrap">
+            <Btn disabled={busy} onClick={toggle}>
+              {data.enabled ? '暂停接收' : '启用接收'}
+            </Btn>
+            <span className="fine" style={{ overflowWrap: 'anywhere' }}>
+              安装 ID　{data.install || '启用后生成'}
+            </span>
+          </div>
+        )}
+        {error && <div role="alert">{error}</div>}
+        {data && !data.enabled && <div>尚未接收新访问。请在采集设置中启用并配置店铺脚本。</div>}
+      </div>
+      {data && (
+        <>
+          <TotalStrip
+            items={[
+              [date ? '有联系事件' : '当前在线', rows.filter(date ? (r) => r.contacts : online).length],
+              [date ? '当日会话' : '今日会话', rows.length],
+              ['浏览量', rows.reduce((n, r) => n + r.pages.length, 0)],
+              [
+                '平均可见时长',
+                rows.length
+                  ? duration(Math.round(rows.reduce((n, r) => n + r.seconds, 0) / rows.length))
+                  : '—',
+              ],
+              ['AI 来源', rows.filter((r) => r.ai).length],
+            ]}
+          />
+          <div className="panel ga-details">
+            <div className="ga-bar">
+              <div className="row wrap">
+                {Object.entries(options).map(([k, label]) => (
+                  <select
+                    className="textctl"
+                    aria-label={label}
+                    key={k}
+                    value={filters[k] || ''}
+                    onChange={(e) => filter(k, e.target.value)}
+                  >
+                    <option value="">全部{label}</option>
+                    {[...new Set(rows.map((r) => r[k]))].map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                ))}
+                <select
+                  className="textctl"
+                  aria-label="浏览页数"
+                  value={filters.min || 1}
+                  onChange={(e) => filter('min', e.target.value)}
+                >
+                  {[1, 2, 3, 5, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '全部页数' : n + ' 页以上'}
+                    </option>
+                  ))}
+                </select>
+                {!date && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!filters.online}
+                      onChange={(e) => filter('online', e.target.checked)}
+                    />{' '}
+                    在线
+                  </label>
+                )}
+                <label title="有联系事件、浏览两款产品或可见满三分钟">
+                  <input
+                    type="checkbox"
+                    checked={!!filters.intent}
+                    onChange={(e) => filter('intent', e.target.checked)}
+                  />{' '}
+                  高意向
+                </label>
+              </div>
+              <Btn
+                disabled={!filtered.length}
+                onClick={() =>
+                  csv(
+                    'visitors-' + data.day,
+                    filtered.map((r) => ({
+                      日期: data.day,
+                      最后访问: time(r.last),
+                      国家: r.countryLabel,
+                      城市: r.city,
+                      脱敏IP: r.ip,
+                      来源: r.source,
+                      设备: r.device,
+                      浏览量: r.pages.length,
+                      秒数: r.seconds,
+                      事件: r.contacts,
+                      路径: r.pages.map((p: Obj) => p.path).join(' → '),
+                    })),
+                  )
+                }
+              >
+                导出 CSV
+              </Btn>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table
+                style={{
+                  minWidth: 840,
+                  width: '100%',
+                  tableLayout: 'auto',
+                  whiteSpace: 'nowrap',
+                  borderCollapse: 'collapse',
+                }}
+              >
+                <thead>
+                  <tr>
+                    {['国家 / 城市', '终端', '进站来源', '浏览 / 可见时间', '联系事件', '最后访问 ↓'].map(
+                      (x) => (
+                        <th style={{ textAlign: 'left', padding: 14 }} key={x}>
+                          {x}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.slice(0, limit).map((r) => (
+                    <Fragment key={r.sid}>
+                      <tr style={{ cursor: 'pointer' }} onClick={() => setOpen(open === r.sid ? '' : r.sid)}>
+                        <td style={{ padding: 14 }}>
+                          <button className="bare" aria-expanded={open === r.sid}>
+                            {open === r.sid ? '▾' : '▸'}{' '}
+                            {r.country
+                              ? String.fromCodePoint(
+                                  ...Array.from(String(r.country), (c) => 127397 + c.charCodeAt(0)),
+                                )
+                              : '🌐'}{' '}
+                            {r.countryLabel} {r.city && '· ' + r.city}
+                          </button>
+                          <div className="fine" style={{ marginLeft: 18 }}>
+                            {r.ip || '—'}
+                          </div>
+                        </td>
+                        <td>
+                          {r.device}
+                          <div className="fine">{r.repeat == null ? '—' : r.repeat ? '回访' : '新访'}</div>
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              borderRadius: 5,
+                              padding: '4px 8px',
+                              background: r.ai
+                                ? '#cdf5ed'
+                                : r.source.includes('搜索')
+                                  ? '#dcfce7'
+                                  : '#edf1fa',
+                              color: r.ai ? '#07695f' : r.source.includes('搜索') ? '#166534' : '#384e73',
+                            }}
+                          >
+                            {r.source}
+                          </span>
+                        </td>
+                        <td>
+                          {r.pages.length} 页 {r.intent && <span className="ga-tag">高意向</span>}
+                          <div className="fine">{duration(r.seconds)}</div>
+                        </td>
+                        <td>{r.contacts || '—'}</td>
+                        <td>
+                          {online(r) && '🟢 '}
+                          {time(r.last)}
+                        </td>
+                      </tr>
+                      {open === r.sid && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            style={{ padding: 18, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                          >
+                            {r.pages.map((p: Obj, i: number) => (
+                              <p key={p.id}>
+                                {i + 1}　{time(p.at)}　{p.path}　{duration(p.seconds)}　{p.events.join(' · ')}
+                              </p>
+                            ))}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="p20 fine">
+              {filtered.length ? filtered.length + ' 条会话' : '暂无匹配记录'}{' '}
+              {filtered.length > limit && <Btn onClick={() => setLimit(limit + 100)}>显示更多</Btn>}
+            </div>
+          </div>
+        </>
+      )}
+      {!data && !error && <div>正在读取访问记录…</div>}
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import { collectVisit, visitorControl } from './visitors';
 import { gaTool, gaRead, gaControl } from './ga';
 import { noteTools, noteChange } from './workspace';
 import { refreshSearchHistory } from './refresh';
@@ -193,6 +194,7 @@ async function eventList() {
 export async function handle(req: Request, env: Cloudflare.Env) {
   const url = new URL(req.url);
   try {
+    if (url.pathname === '/api/visit') return collectVisit(req, env);
     if (url.pathname.startsWith('/api/v1/')) {
       const path = url.pathname.slice(8);
       if (req.method === 'GET') {
@@ -285,6 +287,7 @@ export async function handle(req: Request, env: Cloudflare.Env) {
     }
     if (url.pathname === '/api/warehouse') return json(await dataCenter(env, user.id, b));
     if (url.pathname === '/api/connect') return json(await connections(env, user.id, b));
+    if (url.pathname === '/api/visitors') return json(await visitorControl(env, user.id, b));
     if (url.pathname === '/api/ga4') return json(await gaControl(env, user.id, b));
     if (url.pathname === '/api/mail') return json(await mailControl(env, user, b));
     if (url.pathname === '/api/bing-history' && ['collectDetails', 'history'].includes(b.kind))

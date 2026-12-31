@@ -1,4 +1,5 @@
 'use client';
+import { Visitors } from './visitors';
 import { GA } from './ga';
 import { Detail, RowInfo, ShareDialog, Settings, Changelog, OpenShare } from './details';
 import { Accounts, Feedback } from './settings-tools';
@@ -26,6 +27,7 @@ export function Report() {
   if (w.tab === 'ab_tests') return <Experiments />;
   if (w.tab === 'migration') return <Migration />;
   if (w.tab === 'export') return <ExportData />;
+  if (w.tab === 'visitors') return <Visitors />;
   if (w.tab === 'ga4') return <GA />;
   if (w.tab === 'bing') return <Bing />;
   if (w.tab === 'yandex') return <Yandex />;
