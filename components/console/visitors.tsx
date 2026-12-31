@@ -1,4 +1,5 @@
 'use client';
+import { VisitTable, useVisitWidths } from './visit-columns';
 import { useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
 import { Btn, TotalStrip } from './ui';
@@ -31,6 +32,7 @@ function Report({ site }: { site: string }) {
   const shop = /^https:\/\/[a-z0-9.-]+\/?$/i.test(site)
     ? new URL('/#studio-browser', site).href
     : /^sc-domain:[a-z0-9.-]+$/i.test(site) ? 'https://' + site.slice(10) + '/#studio-browser' : '';
+  const columns = useVisitWidths();
   const [date, setDate] = useState(''),
     [data, setData] = useState<Obj>(),
     [error, setError] = useState(''),
@@ -223,6 +225,7 @@ function Report({ site }: { site: string }) {
                   高意向
                 </label>
               </div>
+              {columns.widths && <button type="button" className="bare visit-reset" onClick={() => columns.save(null)}>恢复默认列宽</button>}
               <Btn
                 disabled={!filtered.length}
                 onClick={() =>
@@ -248,26 +251,7 @@ function Report({ site }: { site: string }) {
               </Btn>
             </div>
             <div style={{ overflowX: 'auto' }}>
-              <table
-                style={{
-                  minWidth: 840,
-                  width: '100%',
-                  tableLayout: 'auto',
-                  whiteSpace: 'nowrap',
-                  borderCollapse: 'collapse',
-                }}
-              >
-                <thead>
-                  <tr>
-                    {['国家 / 城市', '终端', '进站来源', '浏览 / 可见时间', '联系事件', '最后访问 ↓'].map(
-                      (x) => (
-                        <th style={{ textAlign: 'left', padding: 14 }} key={x}>
-                          {x}
-                        </th>
-                      ),
-                    )}
-                  </tr>
-                </thead>
+              <VisitTable {...columns}>
                 <tbody>
                   {filtered.slice(0, limit).map((r) => (
                     <Fragment key={r.sid}>
@@ -333,7 +317,7 @@ function Report({ site }: { site: string }) {
                     </Fragment>
                   ))}
                 </tbody>
-              </table>
+              </VisitTable>
             </div>
             <div className="p20 fine">
               {filtered.length ? filtered.length + ' 条会话' : '暂无匹配记录'}{' '}
