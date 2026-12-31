@@ -1,4 +1,6 @@
 'use client';
+import { Diagnosis, useScreen } from './diagnosis';
+import { compareDays, locale } from './diagnose';
 import { createPortal } from 'react-dom';
 import { Restore } from './recover';
 import { useText } from './i18n';
@@ -62,8 +64,6 @@ import {
 } from './ui';
 import { RowSpark, inks } from './chart';
 import {
-  addCandidate,
-  leader,
   recentImpressions,
   exactRE,
   escapeRE,
@@ -71,7 +71,6 @@ import {
   insightCSV,
   insightColumns,
   reportDecimal,
-  dailyChanges,
 } from './discovery';
 import { useNewPageList, useQueryPool, PartialRows } from './more-insights';
 export { exactRE, escapeRE } from './discovery';
@@ -346,8 +345,9 @@ function useTrends(rows: Obj[], key: string, owners = false) {
           end = result.end_date;
           for (const row of result.rows || []) {
             const dict = (map[row[key]] ??= Object.create(null));
-            if (owners) addCandidate((dict[row.date] ??= new Map()), row);
-            else dict[row.date] = row;
+            if (owners) {
+              if (row.page && !row.page.includes('#')) (dict[row.date] ??= new Map()).set(row.page, row);
+            } else dict[row.date] = row;
           }
           if (!result.has_more) break;
         }
@@ -355,7 +355,11 @@ function useTrends(rows: Obj[], key: string, owners = false) {
       return Object.fromEntries(
         Object.entries(map).map(([k, v]) => [
           k,
-          byDay(owners ? Object.keys(v).map((date) => leader(date, v[date])) : Object.values(v), start, end),
+          byDay(
+            owners ? Object.keys(v).map((date) => ({ date, pages: v[date] })) : Object.values(v),
+            start,
+            end,
+          ),
         ]),
       );
     },
@@ -523,39 +527,11 @@ function GridTip({ at, children }: { at: Spot; children: React.ReactNode }) {
     document.body,
   );
 }
-function Estimate({ row: r }: { row: Obj }) {
-  const tx = useText();
-  const [at, place] = useState<Spot | null>(null);
-  return (
-    <span
-      className={'pill loss ' + (r.potential > 0 ? 'bad' : '')}
-      onMouseEnter={(e) => place(point(e))}
-      onMouseMove={(e) => place(point(e))}
-      onMouseLeave={() => place(null)}
-    >
-      {r.potential > 0 ? '+' + num(r.potential) : '0'}
-      {at && (
-        <GridTip at={at}>
-          <div className="estimate-heading">
-            {tx('预计可新增 +')}
-            {num(r.potential)}
-            {tx(' 点击')}
-          </div>
-          <div className="muted">
-            {tx('按合并页面聚焦至最佳竞争页（排名 ')}
-            {fixed(r.topRank)}
-            {tx('）并小幅提升后的预期点击估算。')}
-          </div>
-        </GridTip>
-      )}
-    </span>
-  );
-}
 function Leaders({ row: r, trend }: { row: Obj; trend: any }) {
   const tx = useText();
-  const daily: Obj[] = trend.series[r.query] || [];
+  const daily: Obj[] = r.daily || [];
   const [spot, move] = useState<(Spot & { i: number }) | null>(null);
-  const changes = dailyChanges(r, daily);
+  const changes = r.changes;
   const index = (d?: Obj) => (d?.page ? r.pages.findIndex((p: Obj) => p.url === d.page) : -1);
   const d = spot && daily[spot.i],
     k = d ? index(d) : -1;
@@ -598,7 +574,7 @@ function Leaders({ row: r, trend }: { row: Obj; trend: any }) {
           );
         })}
       </div>
-      <small>{changes ? changes + tx(' 次换主') : tx('无换主')}</small>
+      <small>{changes == null ? '样本不足' : changes + tx(' 次换主')}</small>
       {spot && d && (
         <GridTip at={spot}>
           <div>{d.date}</div>
@@ -609,14 +585,14 @@ function Leaders({ row: r, trend }: { row: Obj; trend: any }) {
                 {path(d.page)}
               </div>
               <div className="muted">
-                {tx('当天排第一 · 排名 ')}
+                {tx('候选页领先 · 排名 ')}
                 {fixed(d.position)}
                 {tx(' · 展示 ')}
                 {num(d.impressions)}
               </div>
             </>
           ) : (
-            <div className="muted">{tx('当天无展示数据')}</div>
+            <div className="muted">{tx('无可比数据或排名接近')}</div>
           )}
         </GridTip>
       )}
@@ -633,19 +609,23 @@ export function Cannibal() {
     [pages, s] = useState(2),
     [search, set] = useState(''),
     [opened, change] = useState<Map<string, boolean>>(() => new Map());
-  const data = useRead('get_cannibalization', {
-    site_url: w.site,
-    days: 90,
-    min_impressions: min,
-    limit: 100,
-    exclude_locale_prefix: !!w.profile.locale,
-    sitemap_only: !!w.profile.sitemapOnly,
-    search_type: w.type,
-  });
-  const full = useQueryPool(data.data, 'cannibal', min);
+  const data = useRead(
+    'get_cannibalization',
+    {
+      site_url: w.site,
+      days: 90,
+      min_impressions: min,
+      limit: 100,
+      exclude_locale_prefix: !!w.profile.locale,
+      sitemap_only: !!w.profile.sitemapOnly,
+      search_type: w.type,
+    },
+    !!w.profile.sitemapOnly,
+  );
+  const full = useScreen(data.data, min);
   const total = full.rows,
     trend = useLeaderWindow(
-      !full.loading && !data.loading,
+      !full.state.loading && !data.loading,
       JSON.stringify([w.site, w.type, search, min, pages]),
     );
   const rows = useMemo(
@@ -653,24 +633,19 @@ export function Cannibal() {
       total
         .filter((r) => r.page_count >= pages && r.query.toLowerCase().includes(search.trim().toLowerCase()))
         .map((r): Obj => {
-          const changes = dailyChanges(r, trend.series[r.query]);
-          return { ...r, changes, changeCount: changes ?? 0 };
+          const urls = r.pages.map((p: Obj) => p.url);
+          const d = compareDays(
+            trend.series[r.query] || [],
+            new Set(urls.map((u: string) => locale(u, w.site))).size === 1 ? urls : [],
+          );
+          return { ...r, daily: d.series, changes: d.changes, changeCount: d.changes ?? 0 };
         }),
-    [total, pages, search, trend.data, trend.series],
+    [total, pages, search, trend.data, trend.series, w.site],
   );
-  const first = useMemo(
-    () =>
-      total.reduce<Obj | undefined>(
-        (prev, r) =>
-          !prev ||
-          r.potential > prev.potential ||
-          (r.potential === prev.potential && r.total_impressions > prev.total_impressions)
-            ? r
-            : prev,
-        undefined,
-      )?.query,
-    [total],
-  );
+  const first = total.reduce<Obj | undefined>(
+    (p, r) => (!p || r.total_impressions > p.total_impressions ? r : p),
+    undefined,
+  )?.query;
   const isOpen = (r: Obj) => opened.get(r.query) ?? r.query === first;
   const toggle = (r: Obj) => change((old) => new Map(old).set(r.query, !isOpen(r)));
   return (
@@ -688,33 +663,30 @@ export function Cannibal() {
           name="蚕食检测"
           loading={
             data.loading ||
-            full.loading ||
+            full.state.loading ||
             trend.loading ||
             (rows.length > 0 && trend.awaitingWindow) ||
             min !== minimum
           }
-          partial={total.length < data.data?.cannibalized_query_count || !!trend.error}
+          partial={full.partial || !!trend.error || rows.some((r) => !r.daily.length)}
           value={search}
           onChange={set}
           rows={rows}
         />
       </div>
       <div className="stack tight">
-        {pages <= 2 && !!data.data?.product_article_excluded && (
-          <p className="fine">
-            {tx('另有 ')}
-            {data.data.product_article_excluded}
-            {tx(
-              ' 个查询词的竞争页面是一个产品页加一个文章页（按网址里的 /product/、/blog/、/news/ 等目录判断），不算蚕食',
-            )}
-          </p>
-        )}
+        <p className="fine">
+          多页面覆盖仅供初筛。点击、展示和排名取全站查询词口径，页面占比按候选页展示计算，忽略带 #
+          的网址。换主仅比较连续两天各有至少两个同语言候选页达到 3 次展示、领先至少 1
+          位的记录。展开可按国家与设备核实。
+          {w.profile.sitemapOnly ? '站点地图模式限原报告返回的候选范围。' : ''}
+        </p>
         <section className="panel">
-          <Wait state={data} table>
+          <Wait state={data.loading || data.error ? data : full.state} table>
             <Table
               rows={rows}
               sticky
-              defaultSort="potential"
+              defaultSort="total_impressions"
               classname="insight canni"
               cap={50}
               resetKey={JSON.stringify([search, min, pages])}
@@ -738,83 +710,84 @@ export function Cannibal() {
                 { key: 'avg_position', w: 80 },
                 {
                   key: 'changeCount',
-                  label: '谁排第一',
+                  label: '全站领先页',
                   w: 176,
                   align: 'center',
                   render: (r) => <Leaders row={r} trend={trend} />,
                 },
                 {
                   key: 'potential',
-                  label: '潜在损失',
+                  label: '覆盖初筛',
                   w: 112,
-                  render: (r) => <Estimate row={r} />,
+                  render: (r) => <span className="pill">{r.potential}</span>,
                 },
               ]}
               expand={(r) =>
                 isOpen(r)
-                  ? r.pages.map((p: Obj, i: number) => (
-                      <tr
-                        className={
-                          'childpage action' +
-                          (i === 0 ? ' top-child' : '') +
-                          (i === r.pages.length - 1 ? ' last-child' : '')
-                        }
-                        key={p.url}
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') w.detail('page', p.url);
-                        }}
-                        onClick={() => w.detail('page', p.url)}
-                      >
-                        <td>
-                          <div className="indent">
-                            <Dot color={pageColors[i % pageColors.length]} />
-                            <div className="grow">
-                              <div title={path(p.url)} className="clip medium sensitive">
-                                {path(p.url)}
+                  ? [
+                      <Diagnosis key={'dx:' + r.query} row={r} colors={pageColors} />,
+                      ...r.pages.map((p: Obj, i: number) => (
+                        <tr
+                          className={
+                            'childpage action' +
+                            (i === 0 ? ' top-child' : '') +
+                            (i === r.pages.length - 1 ? ' last-child' : '')
+                          }
+                          key={p.url}
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') w.detail('page', p.url);
+                          }}
+                          onClick={() => w.detail('page', p.url)}
+                        >
+                          <td>
+                            <div className="indent">
+                              <Dot color={pageColors[i % pageColors.length]} />
+                              <div className="grow">
+                                <div title={path(p.url)} className="clip medium sensitive">
+                                  {path(p.url)}
+                                </div>
+                                <small>
+                                  {tx('占 ')}
+                                  {pct((100 * p.impressions) / r.volume, 0)}
+                                  {tx(' 展示 · 核心词：')}
+                                  {p.core || r.query}
+                                </small>
+                                <small className="child-numbers">
+                                  <span>
+                                    {num(p.clicks)} {tx('点击')}
+                                  </span>
+                                  <span>
+                                    {compact(p.impressions)} {tx('展示')}
+                                  </span>
+                                  <span>#{fixed(p.position)}</span>
+                                </small>
+                                <Bar
+                                  v={Math.round((p.impressions * 100) / r.volume)}
+                                  max={100}
+                                  color={pageColors[i % pageColors.length]}
+                                />
                               </div>
-                              <small>
-                                {tx('占 ')}
-                                {pct((100 * p.impressions) / r.total_impressions, 0)}
-                                {tx(' 展示 · 核心词：')}
-                                {p.core || r.query}
-                              </small>
-                              <small className="child-numbers">
-                                <span>
-                                  {num(p.clicks)} {tx('点击')}
-                                </span>
-                                <span>
-                                  {compact(p.impressions)} {tx('展示')}
-                                </span>
-                                <span>#{fixed(p.position)}</span>
-                              </small>
-                              <Bar
-                                v={Math.round((p.impressions * 100) / r.total_impressions)}
-                                max={100}
-                                color={pageColors[i % pageColors.length]}
-                              />
                             </div>
-                          </div>
-                        </td>
-                        <td />
-                        <td>{num(p.clicks)}</td>
-                        <td>{compact(p.impressions)}</td>
-                        <td>{fixed(p.position)}</td>
-                        <td />
-                        <td />
-                      </tr>
-                    ))
+                          </td>
+                          <td />
+                          <td>{num(p.clicks)}</td>
+                          <td>{compact(p.impressions)}</td>
+                          <td>{fixed(p.position)}</td>
+                          <td />
+                          <td />
+                        </tr>
+                      )),
+                    ]
                   : null
               }
             />
           </Wait>
         </section>
-        {data.data && (
-          <p className={total.length >= data.data.cannibalized_query_count ? 'sr-only' : 'fine'}>
-            {tx('近 90 天 · ')}
-            {num(data.data.cannibalized_query_count)}
-            {tx(' 个查询词')}
-            <PartialRows extra={full.extra} all={data.data.cannibalized_query_count} shown={total.length} />
+        {full.state.data && (
+          <p className="fine">
+            近 90 天 · 已读取 {total.length} 个候选查询词 · GSC 仅返回部分搜索数据
+            {full.partial ? ' · 当前读取受限，缺失值不计为零' : ''}
           </p>
         )}
       </div>

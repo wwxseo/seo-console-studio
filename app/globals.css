@@ -13471,3 +13471,17 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
 .gsc-device-ring small {font-size:12px;color:var(--muted);line-height:1.3}
 .device-overview .device-line[data-highlight=true] {background:var(--hover)}
 @media(prefers-reduced-motion:reduce){.gsc-device-ring circle[stroke-dasharray]{transition:none}}
+
+.insight.canni tr.dx {display:table-row;cursor:default}
+.insight.canni tr.dx>td {display:table-cell;text-align:left;white-space:normal;padding:12px;line-height:1.6}
+.canni .dx section {white-space:normal;overflow-wrap:anywhere;display:grid;gap:8px;grid-template-columns:minmax(0,1fr);font-size:14px}
+.canni .dx label,.canni .dx .row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.canni .dx select {max-width:75%;min-width:0;padding:5px}
+.canni .dx button {padding:4px 10px}
+.canni .dx button[aria-pressed=true] {color:#3972dc;background:#3972dc16}
+@media(max-width:767px){
+  .insights-screen .insight.canni.scroll-table {container-type:inline-size}
+  .insights-screen .insight.canni.tablebox tr.dx {display:block;position:sticky;left:0;width:100cqw;box-sizing:border-box}
+  .insights-screen .insight.canni.tablebox tr.dx>td {display:block;box-sizing:border-box}
+  .canni .dx select{max-width:100%}
+}

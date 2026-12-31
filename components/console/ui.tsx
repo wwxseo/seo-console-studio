@@ -689,7 +689,7 @@ export function Table({
       if (x === y && classname.includes('canni'))
         return order[0] === 'potential'
           ? b.total_impressions - a.total_impressions
-          : b.potential - a.potential;
+          : (b.total_impressions ?? -1) - (a.total_impressions ?? -1);
       if (x == null) return y == null ? 0 : 1;
       if (y == null) return -1;
       return (

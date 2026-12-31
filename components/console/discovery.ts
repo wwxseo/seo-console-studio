@@ -138,7 +138,7 @@ export class QueryPages {
     }
     return keys;
   }
-  cannibals(min: number) {
+  cannibals(min: number, includeMixed = false) {
     const result: Obj[] = [];
     let excluded = 0;
     for (const [query, g] of this.groups) {
@@ -155,7 +155,7 @@ export class QueryPages {
           core: this.leading.get(url)?.query ?? query,
         }));
       if (
-        pages.length === 2 &&
+        !includeMixed && pages.length === 2 &&
         pages.some((p) => p.type === 'product') &&
         pages.some((p) => p.type === 'article')
       ) {
@@ -398,7 +398,7 @@ export const insightColumns = {
     total_impressions: 'Total Impressions',
     avg_position: 'Avg Position',
     changes: 'Lead Changes',
-    potential: 'At Stake',
+    potential: "Screening",
     url: 'URL',
     clicks: 'URL Clicks',
     impressions: 'URL Impressions',
@@ -447,7 +447,7 @@ export function insightCSV(mode: keyof typeof insightColumns, rows: Obj[]): Obj[
       url: pagePath(p.url),
       clicks: p.clicks,
       impressions: p.impressions,
-      share: r.total_impressions ? Math.round((p.impressions * 100) / r.total_impressions) + '%' : '',
+      share: (r.volume ?? r.total_impressions) ? Math.round((p.impressions * 100) / (r.volume ?? r.total_impressions)) + '%' : '',
       position: p.position,
       core: p.core ?? r.query,
     })),

@@ -20,7 +20,7 @@ async function reuse<T>(key: string, read: () => Promise<T>) {
   return value;
 }
 const chunk = 25000;
-async function readRows(filters: Obj, consume: (rows: Obj[]) => void, maximum = 4) {
+export async function readRows(filters: Obj, consume: (rows: Obj[]) => void, maximum = 4) {
   for (let page = 0; page < maximum; page++) {
     const response = await loadData('query_gsc', { ...filters, row_limit: chunk, start_row: page * chunk });
     const rows: Obj[] = response.rows || [];
