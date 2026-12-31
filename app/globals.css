@@ -13406,3 +13406,19 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
 .vh-wa-path ol {padding-left:24px;margin:4px 0}
 .vh-wa-path li {padding:6px 0;overflow-wrap:anywhere}
 .vh-wa-path mark {background:#dcfce7;color:#166534;border-radius:4px;padding:1px 4px}
+
+.studio-nav-hint {
+  position:fixed; z-index:1000; left:70px; transform:translateY(-50%);
+  pointer-events:none; background:var(--ink); color:var(--bg);
+  padding:6px 10px; border-radius:6px; box-shadow:0 3px 12px #0002;
+  font-size:13px; font-weight:500; line-height:20px; white-space:nowrap;
+}
+.studio-nav-hint::before {
+  content:''; position:absolute; left:-4px; top:calc(50% - 4px);
+  width:8px; height:8px; transform:rotate(45deg); background:inherit;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .studio-nav-hint { animation:studio-hint-in 100ms ease-out }
+  @keyframes studio-hint-in { from { opacity:0; transform:translate(-3px,-50%) } }
+}
+@media (max-width:767px), print { .studio-nav-hint { display:none } }

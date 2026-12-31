@@ -1,4 +1,5 @@
 'use client';
+import { createPortal } from 'react-dom';
 import { Command } from 'cmdk';
 import { translate, useText } from './i18n';
 import React, { useCallback, useEffect, useState, useRef, type ReactNode } from 'react';
@@ -477,7 +478,7 @@ function PrivateConsole() {
       ] as [string, Section[]][])
     : sections;
   const logo = (
-    <button className="word" aria-label="Search Console Studio" onClick={() => nav({ ...blankView })}>
+    <button className="word" data-hint="Search Console Studio" aria-label="Search Console Studio" onClick={() => nav({ ...blankView })}>
       <BrandMark />
     </button>
   );
@@ -498,7 +499,7 @@ function PrivateConsole() {
             {user?.bootstrap?.demo && <span className="demo-flag">演示</span>}
             <button type="button" className="sidebar-toggle" aria-label={toggleLabel}
               aria-expanded={!compact} aria-controls="studio-nav" aria-keyshortcuts="Meta+B Control+B"
-              title={toggleLabel + ' (⌘B / Ctrl+B)'} onClick={toggleSidebar}>
+              data-hint={toggleLabel + ' (⌘B / Ctrl+B)'} title={compact ? undefined : toggleLabel + ' (⌘B / Ctrl+B)'} onClick={toggleSidebar}>
               <ChevronLeft size={17} />
             </button>
             <IconBtn className="mobile" title="关闭导航" onClick={() => setOpen(false)}>
@@ -514,7 +515,7 @@ function PrivateConsole() {
                   if (tab.endsWith('-graph'))
                     return (
                       <a
-                        className={cls} title={compact && profile.layout !== 'top' ? t(name) : undefined}
+                        className={cls} data-hint={t(name)}
                         key={tab}
                         href={'/tools/' + tab + '/'}
                         target="_blank"
@@ -528,7 +529,7 @@ function PrivateConsole() {
                     <button
                       key={tab}
                       aria-current={tab === view.tab ? 'page' : undefined}
-                      className={cls} title={compact && profile.layout !== 'top' ? t(name) : undefined}
+                      className={cls} data-hint={t(name)}
                       onClick={() => nav({ tab })}
                     >
                       <Icon />
@@ -540,6 +541,7 @@ function PrivateConsole() {
               </div>
             ))}
           </nav>
+          {compact && profile.layout !== 'top' && <SidebarHint key={profile.lang + view.tab} />}
           <Account ctx={ctx} open={account} set={openAcc} />
         </aside>
         <div className="desk">
@@ -707,6 +709,49 @@ function Switcher({ ctx: w, open, set }: { ctx: ContextType; open: boolean; set:
     </div>
   );
 }
+// Keep the hint outside the scroll container so it cannot clip long labels.
+function SidebarHint() {
+  const [hint, setHint] = useState<{ text: string; top: number } | null>(null);
+  useEffect(() => {
+    const nav = document.getElementById('studio-nav');
+    const sidebar = nav?.closest('aside');
+    if (!nav || !sidebar) return;
+    let scrollAtShow = nav.scrollTop;
+    const hide = () => setHint(null);
+    const show = (event: Event) => {
+      if (!window.matchMedia('(min-width: 768px)').matches ||
+          (event instanceof PointerEvent && event.pointerType === 'touch')) return;
+      const item = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-hint]') : null;
+      if (!item || (event.type === 'focusin' && !item.matches(':focus-visible'))) return;
+      const box = item.getBoundingClientRect();
+      scrollAtShow = nav.scrollTop;
+      setHint({ text: item.dataset.hint!, top: Math.max(22, Math.min(innerHeight - 22, box.top + box.height / 2)) });
+    };
+    const leave = (event: PointerEvent) => {
+      const item = event.target instanceof Element && event.target.closest('[data-hint]');
+      if (item && (!(event.relatedTarget instanceof Node) || !item.contains(event.relatedTarget))) hide();
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
+    const controller = new AbortController();
+    const { signal } = controller;
+    sidebar.addEventListener('pointerover', show, { signal });
+    sidebar.addEventListener('pointerout', leave, { signal });
+    sidebar.addEventListener('focusin', show, { signal });
+    sidebar.addEventListener('focusout', hide, { signal });
+    sidebar.addEventListener('click', hide, { signal });
+    // A queued scroll from bringing a new item into view must not hide its fresh hint.
+    nav.addEventListener('scroll', () => { if (nav.scrollTop !== scrollAtShow) hide(); }, { signal });
+    window.addEventListener('resize', hide, { signal });
+    window.addEventListener('blur', hide, { signal });
+    document.addEventListener('keydown', escape, { signal });
+    return () => controller.abort();
+  }, []);
+  return hint && createPortal(
+    <div role="tooltip" className="studio-nav-hint" style={{ top: hint.top }}>{hint.text}</div>,
+    document.body,
+  );
+}
+
 function Account({ ctx: w, open, set }: { ctx: ContextType; open: boolean; set: (v: boolean) => void }) {
   const tx = useText();
   const r = useOutside(open, () => set(false)),
@@ -743,7 +788,7 @@ function Account({ ctx: w, open, set }: { ctx: ContextType; open: boolean; set: 
   ];
   return (
     <div ref={r} className="account-box">
-      <button className="account" title={zh ? '账户菜单' : 'Account menu'} aria-expanded={open} onClick={() => set(!open)}>
+      <button className="account" data-hint={zh ? '账户菜单' : 'Account menu'} aria-expanded={open} onClick={() => set(!open)}>
         <span className="avatar">
           {name[0]?.toUpperCase()}
           {w.user.bootstrap?.avatar?.startsWith('https://lh3.googleusercontent.com/') && (
