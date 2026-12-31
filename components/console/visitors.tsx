@@ -52,11 +52,15 @@ const duration = (n: number) => Math.floor(n / 60) + '分' + (n % 60) + '秒';
 function summarize(r: Obj) {
   const pages: Obj[] = r.pages,
     seconds = pages.reduce((s, p) => s + p.seconds, 0),
+    waPages = pages.filter(p => p.events.includes('WhatsApp')),
     contacts = [...new Set(pages.flatMap((p) => p.events))].join(' · ');
   return {
     ...r,
     pages,
     seconds,
+    waPages,
+    waCount: waPages.reduce((sum, p) => sum + (p.waClicks || 1), 0),
+    waMinimum: waPages.some(p => !p.waClicks),
     contacts,
     warning: suspect(r.pages,r.automatedClient),
     countryLabel: r.country ? countryName(r.country) : '未知',
@@ -134,13 +138,14 @@ function Report({ site }: { site: string }) {
     online = (r: Obj) => Date.now() - r.last < 120000;
   const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
   const [focus,setFocus]=useState({key:'',label:''});
-  const base = useMemo(()=>rows.filter(
+  const pool = useMemo(() => filters.wa ? rows.filter(r => r.waCount) : rows, [rows, filters.wa]);
+  const base = useMemo(()=>pool.filter(
     (r) =>
       Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
       r.pages.length >= Number(filters.min || 1) &&
       (!filters.intent || r.intent) &&
       (!filters.online || online(r)),
-  ),[rows,filters]);
+  ),[pool,filters]);
   const stats = useMemo(()=>analyze(base as Parameters<typeof analyze>[0]),[base]);
   const filtered=focus.key ? base.filter(r=>stats.groups.get(focus.key)?.has(r.sid)) : base;
   function choose(key:string,label:string){
@@ -234,6 +239,27 @@ function Report({ site }: { site: string }) {
           <Insights stats={stats} total={base.length} day={data.day} active={focus.key} pick={choose}/>
           <div className="panel ga-details">
             {focus.key && <div className="vi-active">分析筛选 · {focus.label}（{filtered.length} 条） <button type="button" onClick={()=>choose('','')}>清除分析筛选</button></div>}
+            {filters.wa && (
+              <div className="vi-active" style={{display:'grid',gap:8}}>
+                <div role="status">
+                  <strong>WhatsApp · {data.day}</strong>　{filtered.length} 条会话　点击 {filtered.some(r => r.waMinimum) ? '≥' : ''}{filtered.reduce((n,r) => n + r.waCount, 0)} 次
+                  <button type="button" style={{marginLeft:8}} onClick={() => filter('wa', false)}>取消 WhatsApp 筛选</button>
+                </div>
+                {['countryLabel','source'].map(k => {
+                  const counts = new Map<string, number>();
+                  for (const r of filtered) counts.set(r[k], (counts.get(r[k]) || 0) + 1);
+                  return counts.size > 0 && <div key={k} className="row wrap">
+                    <span>{options[k]}</span>
+                    {[...counts].sort((a,b) => b[1]-a[1]).map(([v,n]) =>
+                      <button type="button" key={v} aria-pressed={filters[k] === v}
+                        onClick={() => { setFilters({...filters, [k]: filters[k] === v ? '' : v}); setLimit(100); }}>
+                        {v}（{n}）{filters[k] === v ? ' ×' : ''}
+                      </button>)}
+                  </div>;
+                })}
+                <div className="fine">按会话统计，点击不代表询盘。≥ 表示旧记录仅能确认最低次数。展开国家查看访问顺序，绿色标记为点击所在页面。</div>
+              </div>
+            )}
             <div className="ga-bar">
               <div className="row wrap">
                 {Object.entries(options).map(([k, label]) => (
@@ -245,9 +271,9 @@ function Report({ site }: { site: string }) {
                     onChange={(e) => filter(k, e.target.value)}
                   >
                     <option value="">全部{label}</option>
-                    {[...new Set(rows.map((r) => r[k]))].map((v) => (
+                    {[...new Set([...pool.map(r => r[k]), ...(filters[k] ? [filters[k]] : [])])].map((v) => (
                       <option key={v} value={v}>
-                        {v}（{rows.filter((r) => r[k] === v).length}）
+                        {v}（{pool.filter((r) => r[k] === v).length}）
                       </option>
                     ))}
                   </select>
@@ -285,6 +311,9 @@ function Report({ site }: { site: string }) {
                   />{' '}
                   高意向
                 </label>
+                <label title="仅显示所选日期中有 WhatsApp 点击记录的会话">
+                  <input type="checkbox" checked={!!filters.wa} onChange={e => filter('wa', e.target.checked)} /> 仅看 WhatsApp 点击
+                </label>
               </div>
               {columns.widths && <button type="button" className="bare visit-reset" onClick={() => columns.save(null)}>恢复默认列宽</button>}
               <Btn
@@ -303,6 +332,10 @@ function Report({ site }: { site: string }) {
                       浏览量: r.pages.length,
                       秒数: r.seconds,
                       事件: r.contacts,
+                      ...(filters.wa ? {
+                        WhatsApp点击: (r.waMinimum ? '≥' : '') + r.waCount,
+                        点击页面: r.waPages.map((p: Obj) => p.path).join(' → '),
+                      } : {}),
                       路径: r.pages.map((p: Obj) => p.path).join(' → '),
                     })),
                   )
@@ -359,7 +392,9 @@ function Report({ site }: { site: string }) {
                           <div className="fine">{duration(r.seconds)}</div>
                           {r.warning&&<span className="ga-tag" title={r.warning}>疑似机器人</span>}
                         </td>
-                        <td>{r.contacts || '—'}</td>
+                        <td>{r.contacts || '—'}
+                          {filters.wa && <div className="fine">点击 {r.waMinimum ? '≥' : ''}{r.waCount} 次<br/>首次在第 {r.pages.indexOf(r.waPages[0])+1} 页</div>}
+                        </td>
                         <td>
                           {online(r) && '🟢 '}
                           {time(r.last)}
@@ -373,7 +408,9 @@ function Report({ site }: { site: string }) {
                           >
                             {r.pages.map((p: Obj, i: number) => (
                               <p key={p.id}>
-                                {i + 1}　{time(p.at)}　{p.path}　{duration(p.seconds)}　{p.events.join(' · ')}
+                                {i + 1}　{time(p.at)}　{p.path}　{duration(p.seconds)}　{filters.wa && r.waPages.includes(p)
+                                  ? <strong style={{background:'#dcfce7',color:'#166534',padding:'2px 6px',borderRadius:4}}>{p.events.map((event:string) => event === 'WhatsApp' ? event + ' ' + (p.waClicks || '≥1') + ' 次' : event).join(' · ')}</strong>
+                                  : p.events.join(' · ')}
                               </p>
                             ))}
                           </td>
