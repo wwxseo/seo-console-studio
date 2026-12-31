@@ -1,3 +1,4 @@
+import { useSlide } from './ui';
 import {Rank,Flow,Switch,Visual} from './visitor-charts'
 import {SourceIcon} from './visitor-icons';
 import {useState} from 'react';
@@ -20,10 +21,11 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
       <span>{chart&&<span className="vi-track" style={{display:'block'}}><i style={{width:pct(n(key),total)}} /></span>}</span>
       <b>{n(key)} <small>{pct(n(key),total)}</small></b>
     </button>);
+  const tabsRef = useSlide(tab, tabs.length);
   return <details className="panel vi-panel">
     <summary>访客分析 <span className="fine">{day}　跨路径 {n('cross')}　国家未知 {n('unknown')}　疑似机器人 {n('bot')}</span></summary>
     <div className="vi-body">
-      <div className="row wrap">{tabs.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
+      <div ref={tabsRef} className="row wrap motion-tabs">{tabs.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
         onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
       <Switch chart={chart} set={setChart}/>
       <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>

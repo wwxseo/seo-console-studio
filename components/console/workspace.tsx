@@ -649,7 +649,7 @@ function PrivateConsole() {
 function Due({ site }: { site: string }) {
   const r = useRead('get_portfolio_notes', { only_due: true, limit: 200 });
   const count = r.data?.notes?.filter((n: Obj) => n.site_url === site && n.remind_due !== false).length;
-  return count ? <span className="due-count right">{count}</span> : null;
+  return count ? <span key={count} className="due-count right">{count}</span> : null;
 }
 function Switcher({ ctx: w, open, set }: { ctx: ContextType; open: boolean; set: (x: boolean) => void }) {
   const tx = useText();

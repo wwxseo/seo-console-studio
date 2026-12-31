@@ -599,7 +599,7 @@ function DetailHistory({
             setMode('all');
           }}
         />
-        <Btn sm disabled={busy} onClick={sync}>
+        <Btn sm aria-busy={busy} disabled={busy} onClick={sync}>
           {tx(busy ? '正在采集…' : bing ? '补采可用报告' : '补采最近 14 天')}
         </Btn>
       </div>

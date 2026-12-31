@@ -1,3 +1,4 @@
+import { useSlide } from './ui';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { Obj } from './data';
 import { countryName } from './filter-model';
@@ -5,8 +6,9 @@ import { SourceIcon } from './visitor-icons';
 const palette = ['#3974df', '#8395af', '#8c65db', '#de9339', '#d05c6b', '#258b93', '#6382bc'];
 const color = (i: number) => palette[i % palette.length];
 export function Switch({ chart, set }: { chart: boolean; set: (b: boolean) => void }) {
+  const tabsRef = useSlide(chart, 2);
   return (
-    <div className="row vc-switch">
+    <div ref={tabsRef} className="row vc-switch motion-tabs">
       {['图表', '表格'].map((v, i) => (
         <button key={v} type="button" aria-pressed={chart === !i} onClick={() => set(!i)}>
           {v}

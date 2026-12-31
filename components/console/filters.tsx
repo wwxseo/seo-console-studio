@@ -78,6 +78,13 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
   const w = useWork();
   const [pop, set] = useState('');
   const ref = useOutside(!!pop, () => set(''));
+  const duplicates = new Map<string, number>();
+  const chipKey = (f: Filter) => {
+    const id = JSON.stringify([f.dimension, f.operator, f.expression]);
+    const index = duplicates.get(id) || 0;
+    duplicates.set(id, index + 1);
+    return id + index;
+  };
   const choose = (v: Partial<View>) => {
     w.nav(v);
     set('');
@@ -122,17 +129,32 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
               >
                 <Funnel />
                 {tx('筛选')}
-                {!!w.filters.length && <span className="filter-count">{w.filters.length}</span>}
+                {!!w.filters.length && <span key={w.filters.length} className="filter-count">{w.filters.length}</span>}
               </button>
               {pop === 'filters' && (
                 <FilterPanel close={() => set('')} apply={(f) => choose({ filters: f })} />
               )}
             </div>
             {!!w.filters.length && (
-              <div className="filter-chips">
+              <div className="filter-chips" onClickCapture={e => {
+                if (!(e.target instanceof Element) || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+                const button = e.target.closest('button');
+                if (!button) return;
+                // A short visual echo keeps removal immediate without delaying the query.
+                const removed = button.matches('.active-filter') ? [button] : e.currentTarget.querySelectorAll('.active-filter');
+                for (const chip of removed) {
+                  const rect = chip.getBoundingClientRect();
+                  const ghost = document.createElement('div');
+                  ghost.className = 'motion-chip-out';
+                  ghost.setAttribute('aria-hidden','true');
+                  Object.assign(ghost.style,{top:rect.top+'px',left:rect.left+'px',width:rect.width+'px',height:rect.height+'px'});
+                  document.body.appendChild(ghost);
+                  setTimeout(()=>ghost.remove(),160);
+                }
+              }}>
                 {w.filters.map((f, i) => (
                   <button
-                    key={i}
+                    key={chipKey(f)}
                     className="bare active-filter"
                     onClick={() => choose({ filters: w.filters.filter((_, k) => k !== i) })}
                   >

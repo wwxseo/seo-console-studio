@@ -1,3 +1,4 @@
+import { useSlide } from './ui';
 import { WhatsAppCheck } from './wa-check';
 import { Switch, HistoryCharts, WhatsAppPath } from './visitor-charts';
 import { useState, useEffect } from 'react';
@@ -67,6 +68,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
   const [title, baseReport, label] = reports[mode],
     size = mode === 9 ? 20 : mode === 0 ? 90 : mode === 2 || mode === 3 ? 100 : 30;
   const report = mode === 0 && compareTrend && chart ? reports[1][1] : baseReport;
+  const tabsRef = useSlide(mode, reports.length);
   const key = JSON.stringify([mode, site, report, filters, offset]);
   useEffect(() => {
     let stop = false;
@@ -126,7 +128,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
         ];
   return (
     <div className="vi-body">
-      <div className="row wrap">
+      <div ref={tabsRef} className="row wrap motion-tabs">
         {reports.map(([t], i) => (
           <button
             key={t}
@@ -177,7 +179,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!invalid) run(draft);
+          if (!invalid && (data || err)) run(draft);
         }}
         className="row wrap"
       >
@@ -236,7 +238,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
             onChange={(e) => field(k, e.target.value.trimStart())}
           />
         ))}
-        <button type="submit" disabled={invalid}>
+        <button type="submit" aria-busy={!data && !err} disabled={invalid || (!data && !err)}>
           查询
         </button>
         <button type="button" onClick={() => run(initial)}>
@@ -245,7 +247,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
       </form>
       {invalid && <p role="alert">请选择截至 {day} 的连续 1 至 90 天。</p>}
       {!data ? (
-        <p role="status">{err || '正在读取访客历史…'}</p>
+        <div role="status">{err || <><span className="fine">正在读取访客历史…</span><div className="motion-skeleton" aria-hidden="true"><i/><i/><i/></div></>}</div>
       ) : (
         <>
           <p className="fine">

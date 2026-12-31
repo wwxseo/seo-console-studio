@@ -92,7 +92,7 @@ export function CloudCenter({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         {tab !== 'bots' && (
-          <Btn sm icon={<RefreshCw />} onClick={reload}>
+          <Btn sm icon={<RefreshCw />} aria-busy={r.loading} disabled={r.loading} onClick={reload}>
             {t('刷新', 'Refresh')}
           </Btn>
         )}

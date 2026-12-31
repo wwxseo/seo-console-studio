@@ -13422,3 +13422,44 @@ html:not([data-theme='dark']) .impact-badge .pill.blue {
   @keyframes studio-hint-in { from { opacity:0; transform:translate(-3px,-50%) } }
 }
 @media (max-width:767px), print { .studio-nav-hint { display:none } }
+
+/* v2.15 — feedback is confined to the console and never blocks navigation. */
+.motion-skeleton { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:14px 0 }
+.motion-skeleton i { height:54px; background:var(--seg); border-radius:5px }
+.motion-check { display:inline-flex; align-items:center; color:#168353 }
+html[data-theme='dark'] .motion-check { color:#57cf99 }
+.workspace button[aria-busy=true]:not(.iconbtn)::before,
+.vhistory button[aria-busy=true]::before {
+  display:inline-block; content:''; width:12px; height:12px; margin-right:5px;
+  border-radius:50%; border:1.5px solid currentColor; border-right-color:transparent; vertical-align:middle;
+}
+.workspace .btn[aria-busy=true] > svg { display:none }
+.motion-chip-out { position:fixed; z-index:120; pointer-events:none; border-radius:6px; background:#3975ea22 }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .motion-tabs { position:relative; isolation:isolate }
+  .motion-tabs[data-slide=true]::before {
+    content:''; position:absolute; top:0; left:0; border-radius:6px;
+    background:rgba(62,120,230,.10); pointer-events:none; z-index:-1;
+    width:var(--seg-width); height:var(--seg-height); transform:translate(var(--seg-left),var(--seg-top));
+    transition:transform 190ms cubic-bezier(.2,.8,.25,1),width 190ms ease,height 190ms ease;
+  }
+  .vi-panel .motion-tabs[data-slide=true] > button[aria-pressed=true] { background:transparent }
+  .workspace .btn[aria-busy=true]::before,.vhistory button[aria-busy=true]::before { animation:spin .8s linear infinite }
+  .visit-journey[open],.modal.detail-drawer { animation:drawer-in 270ms cubic-bezier(.22,.78,.2,1) }
+  .visit-journey[open]::backdrop { animation:studio-fade 180ms ease-out }
+  .workspace .jump-list,.workspace .menu { animation:menu-show 150ms ease-out }
+  .workspace .jump-list { transform-origin:top left }
+  .motion-figure { display:inline-block; animation:studio-number 180ms ease-out }
+  .motion-check,.workspace .due-count,.workspace .filter-count { animation:studio-badge 180ms ease-out }
+  .vi-active button.motion-choice { transition:background-color 130ms,color 130ms }
+  .vi-active button.motion-choice[aria-pressed=true] { background:rgba(62,120,230,.18) }
+  .workspace .active-filter,.vi-active button { animation:studio-reveal 140ms ease-out }
+  .motion-chip-out { animation:studio-badge 145ms ease-in reverse both }
+  .vi-panel[open] > .vi-body,.motion-reveal { animation:studio-reveal 200ms ease-out }
+  .motion-skeleton i,.workspace .skeleton i,.workspace .kpi-pulse { animation:pulse 1.4s ease-in-out infinite }
+  .vhistory .vh-grid,.vhistory .vi-body > .fine,.workspace .tablebox { animation:studio-fade 150ms ease-out }
+  @keyframes studio-fade { from {opacity:0} }
+  @keyframes studio-number { from {opacity:.65;transform:translateY(2px)} }
+  @keyframes studio-badge { from {opacity:0;transform:scale(.8)} 70% {transform:scale(1.06)} }
+  @keyframes studio-reveal { from {opacity:0;transform:translateY(-4px)} }
+}

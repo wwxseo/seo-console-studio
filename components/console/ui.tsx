@@ -125,22 +125,7 @@ export const valueText = (k: string, v: any) => {
   if (['old_url', 'new_url', 'page', 'destination', 'best_page'].includes(k)) return path(v);
   return String(v);
 };
-export function Seg({
-  options,
-  value,
-  onChange,
-  small = false,
-  aria = '切换视图',
-  className = '',
-}: {
-  options: (string | [string, Node])[];
-  value: string;
-  onChange: (v: string) => void;
-  small?: boolean;
-  aria?: string;
-  className?: string;
-}) {
-  const tx = useText();
+export function useSlide(value: string | number | boolean, count: number) {
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = group.current;
@@ -170,7 +155,27 @@ export function Seg({
     observer.observe(el);
     el.querySelectorAll('button').forEach((b) => observer.observe(b));
     return () => observer.disconnect();
-  }, [value, options.length]);
+  }, [value, count]);
+  return group;
+}
+
+export function Seg({
+  options,
+  value,
+  onChange,
+  small = false,
+  aria = '切换视图',
+  className = '',
+}: {
+  options: (string | [string, Node])[];
+  value: string;
+  onChange: (v: string) => void;
+  small?: boolean;
+  aria?: string;
+  className?: string;
+}) {
+  const tx = useText();
+  const group = useSlide(value, options.length);
   return (
     <div
       ref={group}
@@ -555,7 +560,8 @@ export function TotalStrip({ items }: { items: [Node, Node, string?, Node?][] })
     <div className="panel totals" style={{ '--n': items.length } as React.CSSProperties}>
       {items.map(([label, value, c, sub], i) => (
         <div key={i}>
-          <strong className={c}>{value}</strong>
+          <strong className={c}>{typeof value === 'number' || typeof value === 'string'
+            ? <span className="motion-figure" key={value}>{value}</span> : value}</strong>
           <div>{tx(label)}</div>
           {sub && <div>{sub}</div>}
         </div>
@@ -593,7 +599,7 @@ export function Copy({ value, label = '复制' }: { value: string; label?: strin
   return (
     <Btn
       sm
-      icon={ok ? <Check /> : <Link2 />}
+      icon={ok ? <Check className="motion-check" /> : <Link2 />}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);
@@ -695,6 +701,34 @@ export function Table({
     });
   }, [rows, order, classname]);
   const viewport = useRef<HTMLDivElement>(null);
+  // Only measure visible rows on explicit sorts. Never measure during polling or scrolling.
+  const positions = useRef<Map<Obj, number> | null>(null);
+  function measureRows() {
+    const box = viewport.current;
+    if (!box || count > 250 || virtual || discovery || expand || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+    const bounds = box.getBoundingClientRect();
+    const rows = box.querySelectorAll<HTMLElement>(':scope > table > tbody > tr[data-motion-row]');
+    const hover = box.querySelector<HTMLElement>(':scope > table > tbody');
+    if (hover) delete hover.dataset.move;
+    positions.current = new Map();
+    for (const row of rows) {
+      const { top, bottom } = row.getBoundingClientRect();
+      if (bottom >= Math.max(0,bounds.top) && top < Math.min(innerHeight,bounds.bottom))
+        positions.current.set(data[Number(row.dataset.motionRow)],top);
+    }
+  }
+  React.useLayoutEffect(() => {
+    const before = positions.current;
+    positions.current = null;
+    if (!before?.size) return;
+    viewport.current?.querySelectorAll<HTMLElement>(':scope > table > tbody > tr[data-motion-row]').forEach(row => {
+      const y = before.get(data[Number(row.dataset.motionRow)]);
+      if (y === undefined) return;
+      const delta = y - row.getBoundingClientRect().top;
+      if (delta && Math.abs(delta) < innerHeight)
+        row.animate?.([{transform:'translateY('+delta+'px)'},{transform:'none'}],{duration:200,easing:'ease-out'});
+    });
+  }, [order, data]);
   const [offset, setOffset] = useState(0);
   const count = Math.min(limit, data.length);
   const virtual = classname.includes('striking') && count > 450;
@@ -937,6 +971,7 @@ export function Table({
                       type="button"
                       onClick={() => {
                         const next: [string, boolean] = [c.key, order[0] === c.key ? !order[1] : true];
+                        measureRows();
                         sort(next);
                         onOrder?.(next);
                       }}
@@ -976,6 +1011,7 @@ export function Table({
                   </tr>
                 )}
                 <tr
+                  data-motion-row={i}
                   data-insight-row={onWindow || classname.includes('striking') ? i : undefined}
                   className={(click ? 'action ' : '') + (selected?.(r) ? 'selected' : '')}
                   tabIndex={click ? 0 : undefined}

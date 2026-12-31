@@ -37,7 +37,7 @@ function VisitorIP({ ip }: { ip: string }) {
             }
           }}
         >
-          {notice || (tail ? (
+          {notice === '已复制' ? <span className="motion-check">✓ {notice}</span> : notice || (tail ? (
             <><span>{ip.slice(0, tail)}</span><span>{ip.slice(tail)}</span></>
           ) : ip)}
         </button>
@@ -84,6 +84,7 @@ function Report({ site }: { site: string }) {
   const [date, setDate] = useState(''),
     [data, setData] = useState<Obj>(),
     [error, setError] = useState(''),
+    [refreshing, setRefreshing] = useState(false),
     [refresh, setRefresh] = useState(0),
     [filters, setFilters] = useState<Obj>({}),
     [detail, setDetail] = useState(''),
@@ -111,6 +112,7 @@ function Report({ site }: { site: string }) {
       } catch (e) {
         if (!stop) setError(String(e));
       }
+      if (!stop) setRefreshing(false);
       if (!stop && !date)
         timer = window.setTimeout(function poll() {
           if (document.hidden) timer = window.setTimeout(poll, 30000);
@@ -179,8 +181,9 @@ function Report({ site }: { site: string }) {
                 setFilters({});
               }}
             />
-            <Btn
+            <Btn disabled={refreshing} aria-busy={refreshing}
               onClick={() => {
+                setRefreshing(true);
                 setDate('');
                 if (date) {setData(undefined); choose('','');setFilters({});}
                 setRefresh((n) => n + 1);
@@ -198,8 +201,8 @@ function Report({ site }: { site: string }) {
           按会话计数，页面可见时间仅供参考。联系事件不代表有效询盘。
         </div>
         {manage && data && (
-          <div className="row wrap">
-            <Btn disabled={busy} onClick={toggle}>
+          <div className="row wrap motion-reveal">
+            <Btn aria-busy={busy} disabled={busy} onClick={toggle}>
               {data.enabled ? '暂停接收' : '启用接收'}
             </Btn>
             <span className="fine" style={{ overflowWrap: 'anywhere' }}>
@@ -220,6 +223,7 @@ function Report({ site }: { site: string }) {
         {error && <div role="alert">{error}</div>}
         {data && !data.enabled && <div>尚未接收新访问。请在采集设置中启用并配置店铺脚本。</div>}
       </div>
+      {!data && !error && <div className="motion-skeleton" role="status" aria-label="正在读取访客"><i/><i/><i/></div>}
       {data && (
         <>
           <TotalStrip
@@ -252,7 +256,7 @@ function Report({ site }: { site: string }) {
                   return counts.size > 0 && <div key={k} className="row wrap">
                     <span>{options[k]}</span>
                     {[...counts].sort((a,b) => b[1]-a[1]).map(([v,n]) =>
-                      <button type="button" key={v} aria-pressed={filters[k] === v}
+                      <button type="button" key={v} aria-pressed={filters[k] === v} className="motion-choice"
                         onClick={() => { setFilters({...filters, [k]: filters[k] === v ? '' : v}); setLimit(100); }}>
                         {v}（{n}）{filters[k] === v ? ' ×' : ''}
                       </button>)}
