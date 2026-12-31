@@ -368,6 +368,192 @@ function YandexPlot({ rows, keys, links = false }: { rows: Obj[]; keys: string[]
     </div>
   );
 }
+function YandexPerformance({ site }: { site: Obj }) {
+  const w = useWork(),
+    tx = useText(),
+    m = useMetrics();
+  const end = w.end || day(-3),
+    start = w.start || day(1 - Math.min(w.days, 480), end);
+  const compare = w.compare !== 'off',
+    range = previous(w, end);
+  const current = useRead('@yandex-report', { ...site, kind: 'search', start, end });
+  const prior = useRead(
+    '@yandex-report',
+    { ...site, kind: 'search', start: range.start_date, end: range.end_date },
+    compare,
+  );
+  const a = current.data,
+    b = compare ? prior.data : null;
+  const rows = (a?.daily || []).map((r: Obj, i: number) => {
+    const p = b?.daily[i];
+    return { ...pair(r, p), prev_date: p?.date };
+  });
+  const complete = a && b && a.observed === a.days && b.observed === b.days;
+  const period = (d: Obj) => d.start + ' – ' + d.end + ' (' + d.observed + '/' + d.days + ')';
+  return (
+    <div className="stack">
+      <div className="between wrap gap8">
+        <h3>{tx('Yandex 搜索表现')}</h3>
+        <Export small rows={rows} name="Yandex-search" />
+      </div>
+      <Wait state={current} table>
+        {a?.observed ? (
+          <>
+            <KPIs
+              data={pair(a.summary, b?.summary)}
+              active={m.active}
+              toggle={m.toggle}
+              compare={!!complete}
+            />
+            <section className="panel gsc-plot">
+              <div className="fine">
+                {period(a)} {b && ' · ' + tx('对比') + ' ' + period(b)}
+                {(a.observed < a.days || (b && b.observed < b.days)) &&
+                  ' · ' + tx('只统计已返回日期，缺失日不计为零，暂停计算涨跌幅。')}
+              </div>
+              <Chart rows={rows} keys={m.active} compare={!!b?.observed} shade={false} />
+            </section>
+          </>
+        ) : (
+          <Empty title={tx('当前时段没有趋势数据')} />
+        )}
+      </Wait>
+      {compare && prior.error && <Problem message={prior.error} retry={prior.retry} />}
+      <YandexBreakdown key={JSON.stringify(site)} site={site} />
+    </div>
+  );
+}
+function YandexBreakdown({ site }: { site: Obj }) {
+  const tx = useText(),
+    [kind, setKind] = useState('QUERY'),
+    [term, setTerm] = useState(''),
+    [offset, page] = useState(0),
+    [mode, setMode] = useState('all');
+  const result = useRead('@yandex-report', { ...site, kind, offset });
+  const d = result.data,
+    query = kind === 'QUERY',
+    needle = term.trim().toLowerCase();
+  const filtered = (d?.rows || []).filter(
+    (r: Obj) =>
+      (mode === 'all' || (mode === 'up' ? r.gain > 0 : r.gain < 0)) &&
+      (r.text + ' ' + r.related).toLowerCase().includes(needle),
+  );
+  const label = query ? '搜索词' : '页面';
+  return (
+    <section className="panel p20 stack">
+      <div className="between wrap gap8">
+        <Seg
+          small
+          aria="Yandex"
+          options={[
+            ['QUERY', tx('搜索词')],
+            ['URL', tx('页面')],
+          ]}
+          value={kind}
+          onChange={(k) => {
+            setKind(k);
+            page(0);
+            setTerm('');
+            setMode('all');
+          }}
+        />
+        <Seg
+          small
+          options={[
+            ['all', tx('全部')],
+            ['up', tx('排名上升')],
+            ['down', tx('排名下降')],
+          ]}
+          value={mode}
+          onChange={setMode}
+        />
+        <Input value={term} onChange={setTerm} placeholder="搜索当前页…" />
+        <Export
+          small
+          rows={filtered}
+          name={'Yandex-' + kind + '-' + (d?.end || '')}
+          columns={{
+            text: tx(label),
+            related: tx(query ? '关联页面' : '关联搜索词'),
+            clicks: tx('点击'),
+            impressions: tx('展示'),
+            ctr: 'CTR (%)',
+            position: tx('排名'),
+            prev_position: tx('上期排名'),
+            gain: tx('排名提升'),
+          }}
+        />
+      </div>
+      <div className="fine">
+        {tx('明细仅提供最近两周，独立于上方日期筛选。')}{' '}
+        {d?.end && (
+          <>
+            {d.start} – {d.end} · {tx('对比')} {d.prior} – {day(-1, d.start)}
+          </>
+        )}
+      </div>
+      <Wait state={result} table>
+        <Table
+          key={kind + mode + offset}
+          rows={filtered}
+          defaultSort={mode === 'all' ? 'clicks' : 'gain'}
+          desc={mode !== 'down'}
+          cap={30}
+          cols={[
+            {
+              key: 'text',
+              label,
+              w: '42%',
+              render: (r) => (
+                <div className="sensitive" style={{ overflowWrap: 'anywhere' }}>
+                  <div dir="auto">{r.text}</div>
+                  {r.related && (
+                    <div className="fine" dir="auto">
+                      {tx(query ? '关联页面' : '关联搜索词')} · {r.related}
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            { key: 'clicks', label: '点击', render: (r) => num(r.clicks) },
+            { key: 'impressions', label: '展示', render: (r) => num(r.impressions) },
+            { key: 'ctr', label: 'CTR', render: (r) => pct(r.ctr, 2) },
+            { key: 'position', label: '排名', render: (r) => fixed(r.position, 2) },
+            { key: 'prev_position', label: '上期排名', render: (r) => fixed(r.prev_position, 2) },
+            {
+              key: 'gain',
+              label: '排名提升',
+              render: (r) =>
+                r.gain == null ? (
+                  '—'
+                ) : (
+                  <span style={{ color: r.gain > 0 ? '#059669' : r.gain < 0 ? '#ef4444' : undefined }}>
+                    {r.gain > 0 ? '↑ ' : r.gain < 0 ? '↓ ' : ''}
+                    {fixed(Math.abs(r.gain), 2)}
+                  </span>
+                ),
+            },
+          ]}
+        />
+        {d?.count > 500 && (
+          <div className="between wrap gap8">
+            <Btn sm disabled={!offset} onClick={() => page(offset - 500)}>
+              {tx('上一页')}
+            </Btn>
+            <span className="fine">
+              {offset + 1} – {Math.min(offset + 500, d.count)} / {d.count} ·{' '}
+              {tx('筛选、排序及导出仅限当前页')}
+            </span>
+            <Btn sm disabled={offset + 500 >= d.count} onClick={() => page(offset + 500)}>
+              {tx('下一页')}
+            </Btn>
+          </div>
+        )}
+      </Wait>
+    </section>
+  );
+}
+
 export function Yandex() {
   const tx = useText();
   const w = useWork(),
@@ -445,15 +631,16 @@ export function Yandex() {
     <>
       <FilterBar basic />
       <div className="stack yandex-report">
+        {s?.yandex_sites?.length > 1 && (
+          <div className="row">
+            <Select options={s.yandex_sites} value={host || s.yandex_site} onChange={choose} />
+          </div>
+        )}
+        {!grantId() && <YandexPerformance site={site} />}
         {index.error ? (
           <ConnectionError message={index.error} label="Yandex Webmaster" retry={index.retry} />
         ) : (
           <Wait state={index} table>
-            {s?.yandex_sites?.length > 1 && (
-              <div className="row">
-                <Select options={s.yandex_sites} value={host || s.yandex_site} onChange={choose} />
-              </div>
-            )}
             <section className="panel p20 stack yandex-panel">
               <div className="between wrap gap8">
                 <h3>{tx('Yandex 索引趋势与抓取状态')}</h3>

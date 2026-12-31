@@ -224,7 +224,8 @@ export async function yandexData(c: Item, name: string, a: Item) {
       if (Array.isArray(arr))
         for (const r of arr) {
           const d = iso(r.date);
-          if (d) data.set(d, { ...data.get(d), date: d, [k]: +r.value });
+          if (d && r.value != null && r.value !== '' && Number.isFinite(+r.value))
+            data.set(d, { ...data.get(d), date: d, [k]: +r.value });
         }
   }
   const sorted = () => Array.from(data.values()).sort((a, b) => a.date.localeCompare(b.date));

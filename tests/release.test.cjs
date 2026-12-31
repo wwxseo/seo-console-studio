@@ -587,3 +587,55 @@ test('MCP private note change safeguards', async () => {
   await assert.rejects(serviceIdentity(req, env, 'mcp', 'apply_note_change'), /MCP/);
   db.close();
 });
+
+const { searchSeries, searchDetails } = require('../lib/seo/yandex-search.ts');
+test('Yandex merges dated observations without counting gaps as zero', () => {
+  const d = searchSeries(
+    '2025-01-01',
+    '2025-01-04',
+    [
+      { date: '2025-01-01', clicks: 1, impressions: 10, position: 2 },
+      { date: '2025-01-02', clicks: 0, impressions: 0 },
+      { date: '2025-01-03', clicks: null, impressions: 7 },
+    ],
+    [{ date: '2025-01-04', clicks: 3, impressions: 30, position: 6 }],
+  );
+  assert.equal(d.observed, 3);
+  assert.equal(d.daily[1].clicks, 0);
+  assert.equal(d.daily[2].clicks, null);
+  assert.deepEqual(d.summary, { clicks: 4, impressions: 40, position: 5, ctr: 10 });
+});
+test('Yandex details compare adjacent weeks and preserve missing ranks', () => {
+  const point = (date, position) =>
+    ['CLICKS', 'IMPRESSIONS', 'POSITION'].map((field, i) => ({
+      date: '2025-01-' + date,
+      field,
+      value: [1, 5, position][i],
+    }));
+  const data = searchDetails(
+    {
+      count: 503,
+      text_indicator_to_statistics: [
+        [6, 4],
+        [4, 6],
+        [null, 1],
+      ].map(([a, b]) => ({
+        text_indicator: { value: 'sample' },
+        popular_complementary_indicator: { value: '/example' },
+        statistics: [...point('07', a), ...point('14', b)],
+      })),
+    },
+    500,
+  );
+  assert.deepEqual(
+    data.rows.map((d) => d.gain),
+    [2, -2, null],
+  );
+  assert.equal(data.rows[0].ctr, 20);
+  assert.equal(data.rows[0].related, '/example');
+  assert.equal(data.start, '2025-01-08');
+  assert.equal(data.prior, '2025-01-01');
+  assert.equal(data.offset, 500);
+  assert.equal(data.count, 503);
+  assert.throws(() => searchDetails({}, 0));
+});

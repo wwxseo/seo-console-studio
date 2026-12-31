@@ -25,6 +25,8 @@
 
 > 文档全部截图来自本项目的演示模式。示例网址、账号、搜索词、流量和笔记均由 [演示程序](server/seed.ts) 生成。仓库不附带生产站点、登录凭据或用户历史。示例中的流量不代表任何真实网站的效果。
 
+Yandex 页面可切换点击、展示、点击率和加权平均排名，按日期比较趋势。查询词和页面取自 [Yandex 监控接口](https://yandex.ru/dev/webmaster/doc/ru/reference/host-query-analytics)，按接口最新日期比较相邻两个七天窗口，独立于全站日期。排名提升为上期排名减本期排名。
+
 ## 快速体验
 
 安装 [Node.js 24](https://nodejs.org/en/download)，建议使用该系列最新补丁版本。克隆后直接运行演示。
