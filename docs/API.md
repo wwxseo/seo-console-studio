@@ -171,3 +171,5 @@ v2.7.0 沿用现有 MCP 登录和账号范围。只读查询不需要修改采�
 site_url 与登记地址一致。北京日期含首尾。默认截至今天 28 天，每段最长 90 天。可提供 end_date 或传 start_date 与 end_date 代替 days。支持 country、device、source、landing_page 精确匹配。offset 从 0 开始，limit 默认 30、上限 100，按返回的 next_offset 翻页。长区间超时请按日拆分。会话明细按日期及记录键排序，当日新增会改变分页。
 
 days_with_records 指匹配到记录的天数，含筛除机器人前的匹配记录。检查采集覆盖后再解释变化，整期缺失时 change 为 null。联系含开始填表和邮箱操作，contact_pct 是联系会话占比。wa_minimum 为真时点击次数仅为下限。上述行为无法证明有效询盘。
+
+v2.9.0 支持可选筛选参数 `segment`，可使用 `hour:19:00`、`slot:1-19:00`（周日为 0）、`quality:跨路径`、`event:WhatsApp`、`city:Berlin`、`flow:/ → /products/sample` 或 `step:2`（0 进站，1 浏览产品，2 浏览产品时或之后联系）。时段返回 slots 统计，联系事件返回 funnel 三阶段会话数。

@@ -1,3 +1,4 @@
+import { Switch, HistoryCharts } from './visitor-charts';
 import { useState, useEffect } from 'react';
 import { request, type Obj } from './data';
 import { countryName } from './filter-model';
@@ -46,6 +47,8 @@ export function VisitorHistory({ site, day }: { site: string; day: string }) {
 function HistoryBody({ site, day }: { site: string; day: string }) {
   const [mode, change] = useState(0),
     [offset, page] = useState(0);
+  const [chart, setChart] = useState(true),
+    [back, remember] = useState<Obj[]>([]);
   const initial = {
     start_date: shift(day, -6),
     end_date: day,
@@ -82,7 +85,14 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
   const data = key === state.key ? state.data : null,
     err = key === state.key ? state.error : '';
   const field = (k: string, v: string | boolean) => set({ ...draft, [k]: v });
-  function run(d: Obj) {
+  function drill(o: Obj, target = 9) {
+    remember([...back, { filters, mode, offset, chart }]);
+    change(target);
+    setChart(target !== 9);
+    run({ ...filters, ...o }, true);
+  }
+  function run(d: Obj, keep = false) {
+    if (!keep) remember([]);
     page(0);
     set(d);
     apply({ ...d });
@@ -95,7 +105,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
     draft.end_date > day ||
     Date.parse(draft.end_date) - Date.parse(draft.start_date) > 89 * 86400000;
   const sessions = mode === 9;
-  const peak = data ? Math.max(1, ...data.rows.map((x: Obj) => x.sessions || 0)) : 1;
+
   const cols = sessions
     ? ['进站时间', '国家 / 城市', '来源', '终端', '浏览量', '可见秒数', '联系事件', '访问路径（前 10 页）']
     : mode === 1
@@ -120,6 +130,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
             aria-pressed={i === mode}
             onClick={() => {
               change(i);
+              remember([]);
               page(0);
             }}
           >
@@ -127,6 +138,32 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
           </button>
         ))}
       </div>
+      <Switch chart={chart} set={setChart} />
+      {!!back.length && (
+        <button
+          type="button"
+          onClick={() => {
+            const prev = back[back.length - 1];
+            remember(back.slice(0, -1));
+            change(prev.mode);
+            run(prev.filters, true);
+            page(prev.offset);
+            setChart(prev.chart);
+          }}
+        >
+          返回上级分析
+        </button>
+      )}
+      {filters.segment && (
+        <p className="fine" style={{ overflowWrap: 'anywhere' }}>
+          筛选 ·{' '}
+          {filters.segment
+            .replace(/^slot:(\d)-/, (_: string, n: number) => '周' + '日一二三四五六'[n] + ' ')
+            .replace(/^step:(\d)$/, (_: string, n: number) => ['进站', '浏览产品', '浏览产品后联系'][n])
+            .replace(/^[a-z]+:/, '')}{' '}
+          <button onClick={() => run({ ...filters, segment: '' })}>清除筛选</button>
+        </p>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -229,111 +266,109 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
                     ? '分类可重叠。'
                     : ''}
           </p>
-          {(mode === 0 || mode === 7) && data.total.sessions > 0 && (
-            <div className="hist-chart" aria-label="各时段会话数">
-              {data.rows.map((r: Obj, i: number) => (
-                <div
-                  key={r.key}
-                  title={r.key + ' · ' + r.sessions + ' 条会话 · ' + r.contacts + ' 条联系会话'}
-                >
-                  <i style={{ height: (r.sessions * 76) / peak }} />
-                  <small>{i % Math.ceil(data.rows.length / 7) === 0 ? r.key.slice(-5) : ''}</small>
-                </div>
-              ))}
+          {chart ? (
+            <HistoryCharts
+              data={data}
+              mode={mode}
+              filters={filters}
+              drill={drill}
+              metrics={metrics}
+              value={value}
+            />
+          ) : (
+            <div className="vh-grid">
+              <table>
+                <thead>
+                  <tr>
+                    {cols.map((c) => (
+                      <th key={c}>{c}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.previous
+                    ? metrics.map(([k, t]) => {
+                        const a = data.total,
+                          b = data.previous.total;
+                        const diff = a[k] - b[k];
+                        return (
+                          <tr key={k}>
+                            <td>{t}</td>
+                            <td>{value(a, k)}</td>
+                            <td>{value(b, k)}</td>
+                            <td>
+                              {!data.days_with_records ||
+                              !data.previous.days_with_records ||
+                              a[k] == null ||
+                              b[k] == null ||
+                              (k === 'wa_clicks' && (a.wa_minimum || b.wa_minimum))
+                                ? '—'
+                                : (diff > 0 ? '+' : '') +
+                                  Number(diff.toFixed(2)) +
+                                  (k === 'contact_pct' ? ' 个百分点' : '')}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    : data.rows.map((r: Obj, i: number) => (
+                        <tr key={i}>
+                          {sessions ? (
+                            <>
+                              <td>{r.entered}</td>
+                              <td>
+                                {countryName(r.country) || r.country} {r.city}
+                              </td>
+                              <td>{r.source}</td>
+                              <td>{r.device}</td>
+                              <td>{r.views}</td>
+                              <td>{r.seconds}</td>
+                              <td>{r.events.join(' · ') || '—'}</td>
+                              <td>
+                                {r.pages.map((p: Obj) => p.path).join(' → ')}
+                                {r.more_pages ? '…' : ''}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td>
+                                {mode === 4 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      change(9);
+                                      run({ ...filters, landing_page: r.key });
+                                    }}
+                                  >
+                                    {r.key}
+                                  </button>
+                                ) : mode === 3 && !filters.country && r.key !== '未知' ? (
+                                  <button type="button" onClick={() => run({ ...filters, country: r.key })}>
+                                    {countryName(r.key)} · {r.key}
+                                  </button>
+                                ) : (
+                                  r.key
+                                )}
+                              </td>
+                              {[
+                                'sessions',
+                                mode === 6 ? 'event_pages' : 'views',
+                                'high_intent',
+                                'contacts',
+                                'contact_pct',
+                                'wa_clicks',
+                                'forms',
+                              ].map((k) => (
+                                <td key={k}>{value(r, k)}</td>
+                              ))}
+                            </>
+                          )}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
             </div>
           )}
-          <div className="vh-grid">
-            <table>
-              <thead>
-                <tr>
-                  {cols.map((c) => (
-                    <th key={c}>{c}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.previous
-                  ? metrics.map(([k, t]) => {
-                      const a = data.total,
-                        b = data.previous.total;
-                      const diff = a[k] - b[k];
-                      return (
-                        <tr key={k}>
-                          <td>{t}</td>
-                          <td>{value(a, k)}</td>
-                          <td>{value(b, k)}</td>
-                          <td>
-                            {!data.days_with_records ||
-                            !data.previous.days_with_records ||
-                            a[k] == null ||
-                            b[k] == null ||
-                            (k === 'wa_clicks' && (a.wa_minimum || b.wa_minimum))
-                              ? '—'
-                              : (diff > 0 ? '+' : '') +
-                                Number(diff.toFixed(2)) +
-                                (k === 'contact_pct' ? ' 个百分点' : '')}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  : data.rows.map((r: Obj, i: number) => (
-                      <tr key={i}>
-                        {sessions ? (
-                          <>
-                            <td>{r.entered}</td>
-                            <td>
-                              {countryName(r.country) || r.country} {r.city}
-                            </td>
-                            <td>{r.source}</td>
-                            <td>{r.device}</td>
-                            <td>{r.views}</td>
-                            <td>{r.seconds}</td>
-                            <td>{r.events.join(' · ') || '—'}</td>
-                            <td>
-                              {r.pages.map((p: Obj) => p.path).join(' → ')}
-                              {r.more_pages ? '…' : ''}
-                            </td>
-                          </>
-                        ) : (
-                          <>
-                            <td>
-                              {mode === 4 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    change(9);
-                                    run({ ...filters, landing_page: r.key });
-                                  }}
-                                >
-                                  {r.key}
-                                </button>
-                              ) : mode === 3 && !filters.country && r.key !== '未知' ? (
-                                <button type="button" onClick={() => run({ ...filters, country: r.key })}>
-                                  {countryName(r.key)} · {r.key}
-                                </button>
-                              ) : (
-                                r.key
-                              )}
-                            </td>
-                            {[
-                              'sessions',
-                              mode === 6 ? 'event_pages' : 'views',
-                              'high_intent',
-                              'contacts',
-                              'contact_pct',
-                              'wa_clicks',
-                              'forms',
-                            ].map((k) => (
-                              <td key={k}>{value(r, k)}</td>
-                            ))}
-                          </>
-                        )}
-                      </tr>
-                    ))}
-              </tbody>
-            </table>
-          </div>
-          {mode !== 1 && !data.rows.length && <p>没有匹配的记录</p>}
+          {mode !== 1 && data.total.sessions > 0 && !data.rows.length && <p>没有匹配的记录</p>}
           {data.count > size && (
             <div className="row wrap">
               <button disabled={!offset} onClick={() => page(Math.max(0, offset - size))}>

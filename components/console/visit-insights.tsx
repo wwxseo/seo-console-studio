@@ -1,3 +1,4 @@
+import {Rank,Flow,Switch} from './visitor-charts'
 import {SourceIcon} from './visitor-icons';
 import {useState} from 'react';
 import {analyze,depthNames} from './visit-analysis';
@@ -6,6 +7,7 @@ const tabs=['访问深度','入口页面','页面流向','疑似机器人','采�
 const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
 export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
   const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
+  const [chart,setChart]=useState(true)
   const n=s.count;
   const has=(path:string)=>path.toLowerCase().includes(query.trim().toLowerCase());
   const entries=tab===1?s.entries.filter(x=>has(x.path)):[];
@@ -13,9 +15,9 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
   const actions=tab===2?s.actions.filter(x=>has(x.path)||has(x.event)):[];
   const metric=(key:string,label:string,hint:string)=>(
     <button type="button" key={key} disabled={!n(key)} aria-pressed={active===key}
-      className="vi-metric" onClick={()=>pick(key,label)}>
+      className="vi-metric" title={label+" · "+n(key)+" 会话 · "+pct(n(key),total)} onClick={()=>pick(key,label)}>
       <span>{label}<small className="fine">{hint}</small></span>
-      <span className="vi-track"><i style={{width:pct(n(key),total)}} /></span>
+      <span>{chart&&<span className="vi-track" style={{display:'block'}}><i style={{width:pct(n(key),total)}} /></span>}</span>
       <b>{n(key)} <small>{pct(n(key),total)}</small></b>
     </button>);
   return <details className="panel vi-panel">
@@ -23,9 +25,10 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
     <div className="vi-body">
       <div className="row wrap">{tabs.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
         onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
+      <Switch chart={chart} set={setChart}/>
       <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
       {!total?<p>暂无匹配会话</p>:<>
-        {tab===7&&<Hours stats={s} active={active} pick={pick}/>}
+        {tab===7&&<Hours chart={chart} stats={s} active={active} pick={pick}/>}
         {tab===6&&<>
           <p className="fine">识别率含明确与推测来源。缺失率统计未记录或没有来源依据的会话。异常仅作提示，各项可能重叠。</p>
           {metric('identified','来源识别率','明确来源和推测来源合计')}
@@ -42,7 +45,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         </>}
         {tab===5&&<>
           <p className="fine">首次进站来源 · 按会话统计，联系事件按每页每类去重。直接访问可能缺少来源，历史记录沿用原分类。</p>
-          {s.sources.map(x=><button type="button" key={x.key} className="vi-line" aria-pressed={active===x.key} onClick={()=>pick(x.key,x.label)}>
+          {chart?<Rank total={total} ring source active={active} rows={s.sources.map(x=>({...x,info:x.views+' 次浏览 · 平均 '+(x.views/x.n).toFixed(2)+' 页 · 联系 '+x.events+' 次'}))} pick={r=>pick(r.key,r.label)}/>:s.sources.map(x=><button type="button" key={x.key} className="vi-line" aria-pressed={active===x.key} onClick={()=>pick(x.key,x.label)}>
             <span className="row"><SourceIcon source={x.label}/>{x.label} · {x.n} 会话（{pct(x.n,total)}）</span>
             <span>{x.views} 次浏览　平均 {(x.views/x.n).toFixed(2)} 页　联系 {x.contacts} 会话 · {x.events} 次</span>
           </button>)}
@@ -55,9 +58,10 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
         {(tab===1||tab===2)&&<>
           <input aria-label="搜索路径" className="textctl" placeholder="搜索路径" value={query} onChange={e=>{search(e.target.value);more(10)}}/>
           {tab===1?<><p className="fine">入口取首个记录页。续览率为随后查看其他路径的会话占比，联系按会话去重。</p>
-            {entries.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,'入口 '+e.path)}>
+            {chart?<Rank total={total} active={active} rows={entries.slice(0,limit).map(x=>({...x,label:x.path,info:'续览 '+x.next+' · '+pct(x.next,x.n)}))} pick={r=>pick(r.key,'入口 '+r.label)}/>:entries.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,'入口 '+e.path)}>
               <span>{e.path}</span><span>{e.n} 会话　续览 {e.next}（{pct(e.next,e.n)}）　联系 {e.contacts}</span>
             </button>)}</>:<><p className="fine">按进入时间排列，忽略连续同路径。共 {s.transitions} 次跨路径浏览，多标签页顺序不一定代表直接点击。</p>
+            {chart&&edges.length>0&&<Flow active={active} rows={edges.slice(0,Math.min(limit,10)).map(e=>({...e,label:e.from+' → '+e.to}))} pick={r=>pick(r.key,r.label)}/>}
             {edges.slice(0,limit).map(e=><button key={e.key} type="button" className="vi-line" aria-pressed={active===e.key} onClick={()=>pick(e.key,e.from+' → '+e.to)}>
               <span>{e.from} <b>→</b> {e.to}</span><span>{e.n} 次　{n(e.key)} 会话</span>
             </button>)}</>}
@@ -68,7 +72,8 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
           {Math.max(entries.length,edges.length,actions.length)>limit&&<button type="button" onClick={()=>more(limit+25)}>显示更多路径</button>}
         </>}
         {tab===3&&<>
-          {metric('bot','疑似机器人','短时间高频打开页面，明细中可查看原因')}
+          {chart&&<Rank ring total={total} active={active} rows={[{key:'bot',label:'疑似机器人',n:n('bot')},{key:'normal',label:'未标记',n:total-n('bot')}]} pick={r=>pick(r.key,r.label)}/>}
+          {!chart&&metric('bot','疑似机器人','短时间高频打开页面，明细中可查看原因')}
           <p className="fine">12 秒内至少 8 次浏览，或 30 秒内连续打开同一路径至少 6 次。另检查 6 秒内连续打开 5 个不同路径且每页可见不超过 1 秒、无联系事件，或自动化客户端伴随快速浏览。快速刷新也可能触发。国家未知、直接访问或停留短均不会单独触发。只标记，不删除。</p>
         </>}
         {tab===4&&<>
@@ -86,7 +91,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
   </details>
 }
 
-function Hours({stats,active,pick}:{stats:Stats;active:string;pick:(k:string,l:string)=>void}){
+function Hours({stats,active,pick,chart}:{chart:boolean;stats:Stats;active:string;pick:(k:string,l:string)=>void}){
   const modes={total:['进站会话','hour'],intent:['高意向会话','intentHour'],contacts:['联系会话','contactsHour']};
   const [mode,setMode]=useState<keyof typeof modes>('total');
   const [label,prefix]=modes[mode], hours=stats.hours;
@@ -98,7 +103,7 @@ function Hours({stats,active,pick}:{stats:Stats;active:string;pick:(k:string,l:s
     <div className="row wrap">{(Object.keys(modes) as Array<keyof typeof modes>).map(k=>
       <button key={k} type="button" aria-pressed={mode===k} onClick={()=>{setMode(k);if(k!==mode&&/^(hour|intentHour|contactsHour):/.test(active))pick('','')}}>{modes[k][0]}</button>)}</div>
     <p className="fine">按所选日期首次进站时间统计（北京时间） · {max?label+'峰值 '+peak[0]+(peak.length>1?' 等 '+peak.length+' 个时段':'')+'（'+max+' 条）':'暂无'+label}</p>
-    <div className="vh-scroll"><div className="vh-bars">{hours.map(h=>{
+    {!chart?<div className="vh-grid"><table><thead><tr>{['时段',label,'WhatsApp 会话','点击次数','提交表单'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{hours.map(h=><tr key={h.hour}><td><button disabled={!h[mode]} onClick={()=>pick(prefix+':'+h.hour,hour(h.hour)+' 进站 · '+label)}>{hour(h.hour)}</button></td><td>{h[mode]}</td><td>{h.wa}</td><td>{h.legacy?'≥':''}{h.clicks}</td><td>{h.forms}</td></tr>)}</tbody></table></div>:<><div className="vh-scroll"><div className="vh-bars">{hours.map(h=>{
       const n=h[mode], k=prefix+':'+h.hour;
       const title=hour(h.hour)+' 进站 · '+label+' '+n+' 条 · 其中 '+h.wa+' 条会话点击 WhatsApp，'+(h.legacy?'至少':'共')+h.clicks+' 次 · 提交表单 '+h.forms+' 条会话';
       return <button key={k} type="button" title={title} aria-label={title} aria-pressed={active===k} disabled={!n}
@@ -108,6 +113,6 @@ function Hours({stats,active,pick}:{stats:Stats;active:string;pick:(k:string,l:s
         {hour(h.hour).slice(0,2)}
       </button>
     })}</div></div>
-    <p className="fine"><span className="vh-key"/> 未点击 WhatsApp　<span className="vh-key vh-green"/> 点击过 WhatsApp　柱顶数字为 WhatsApp 点击次数，按进站时段归类。{legacy?'≥ 表示含旧记录，每个有点击的旧页面只能确认至少一次。':''}</p>
+    <p className="fine"><span className="vh-key"/> 未点击 WhatsApp　<span className="vh-key vh-green"/> 点击过 WhatsApp　柱顶数字为 WhatsApp 点击次数，按进站时段归类。{legacy?'≥ 表示含旧记录，每个有点击的旧页面只能确认至少一次。':''}</p></>}
   </>;
 }

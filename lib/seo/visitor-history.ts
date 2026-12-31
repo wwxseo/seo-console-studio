@@ -25,6 +25,10 @@ const fields: Item = {
   country: { type: 'string', description: '国家两位代码' },
   device: { type: 'string' },
   landing_page: { type: 'string', description: '入口路径，精确匹配' },
+  segment: {
+    type: 'string',
+    description: '分类筛选，格式为 city、hour、slot、event、quality、step 或 flow 加冒号及对应值',
+  },
   hide_bots: { type: 'boolean' },
   offset: { type: 'integer', minimum: 0 },
   limit: { type: 'integer', minimum: 1, maximum: 100 },
@@ -107,6 +111,14 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     invalid();
   for (const key of ['country', 'source', 'device', 'landing_page'])
     if (key in input && (typeof input[key] !== 'string' || !input[key] || input[key].length > 240)) invalid();
+  const segment = input.segment;
+  if (
+    segment !== undefined &&
+    (typeof segment !== 'string' ||
+      segment.length > 1024 ||
+      !/^(city|hour|slot|event|quality|step|flow):.+$/.test(segment))
+  )
+    invalid();
   const current = period(input.start_date ?? dateAt(1 - days, end), end);
   const compare = name === 'compare_visitor_periods';
   if ('compare_start' in input !== 'compare_end' in input) invalid();
@@ -119,6 +131,8 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
   const prefix = '@visits:' + encodeURIComponent(site) + ':';
   const sessions = name === 'get_visitor_sessions';
   async function query(range: ReturnType<typeof period>) {
+    const slots: Record<string, number> = {},
+      funnel = [0, 0, 0];
     const groups = new Map<string, Counts>(),
       total = blank(),
       detail: Item[] = [],
@@ -161,18 +175,54 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
           (input.landing_page && input.landing_page !== entry.path)
         )
           continue;
-        seen.add(day);
-        const bot = !!suspect(r.pages, r.automatedClient);
-        if (input.hide_bots && bot) {
-          excluded++;
-          continue;
-        }
         const events = new Set<string>(pages.flatMap((p) => p.events));
         const seconds = pages.reduce((n, p) => n + p.seconds, 0);
         const intent =
           events.size > 0 ||
           seconds >= 180 ||
           new Set(pages.filter((p) => p.path.includes('/products/')).map((p) => p.path)).size >= 2;
+        const bot = !!suspect(r.pages, r.automatedClient);
+        const hour = stamp(entry.at).slice(11, 13) + ':00',
+          slot = new Date(stamp(entry.at).slice(0, 10)).getUTCDay() + '-' + hour;
+        const quality = [
+          intent && '高意向',
+          bot && '疑似机器人',
+          pages.some((p) => p.path !== entry.path) && '跨路径',
+          !r.country && '国家未知',
+          !r.via && '缺少来源依据',
+          r.repeat && '回访',
+          pages.length === 1 && '单页',
+        ].filter(Boolean) as string[];
+        const product = pages.findIndex((p) => p.path.includes('/products/'));
+        const step = product < 0 ? 0 : pages.slice(product).some((p) => p.events.length) ? 2 : 1;
+        const steps = new Set<string>();
+        if (name === 'get_visitor_paths' || segment?.startsWith('flow:'))
+          for (let i = 1; i < pages.length; i++)
+            if (pages[i - 1].path !== pages[i].path) steps.add(pages[i - 1].path + ' → ' + pages[i].path);
+        if (segment) {
+          const v = segment.slice(segment.indexOf(':') + 1);
+          if (
+            !(
+              {
+                city: (r.city || '未知') === v,
+                hour: hour === v,
+                slot: slot === v,
+                event: events.has(v),
+                quality: quality.includes(v),
+                step: ['0', '1', '2'].includes(v) && step >= Number(v),
+                flow: steps.has(v),
+              } as Record<string, boolean>
+            )[segment.split(':')[0]]
+          )
+            continue;
+        }
+        seen.add(day);
+        if (input.hide_bots && bot) {
+          excluded++;
+          continue;
+        }
+        if (name === 'get_visitor_hours') slots[slot] = (slots[slot] || 0) + 1;
+        if (name === 'get_visitor_conversions') for (let j = 0; j <= step; j++) funnel[j]++;
         const wa = pages.filter((p) => p.events.includes('WhatsApp')),
           clicks = wa.reduce((n, p) => n + (p.waClicks || 1), 0),
           minimum = wa.some((p) => !p.waClicks);
@@ -190,7 +240,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
           c.wa_minimum ||= minimum;
         }
         add(total);
-        const hour = stamp(entry.at).slice(11, 13) + ':00';
+
         switch (name) {
           case 'get_visitor_sessions':
             if (total.sessions > offset && detail.length < Math.min(limit, 20))
@@ -231,9 +281,6 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
             add(get(hour));
             break;
           case 'get_visitor_paths': {
-            const steps = new Set<string>();
-            for (let i = 1; i < pages.length; i++)
-              if (pages[i - 1].path !== pages[i].path) steps.add(pages[i - 1].path + ' → ' + pages[i].path);
             for (const step of steps) add(get(step));
             break;
           }
@@ -245,13 +292,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
             }
             break;
           case 'get_visitor_quality':
-            if (intent) add(get('高意向'));
-            if (bot) add(get('疑似机器人'));
-            if (pages.some((p) => p.path !== entry.path)) add(get('跨路径'));
-            if (!r.country) add(get('国家未知'));
-            if (!r.via) add(get('缺少来源依据'));
-            if (r.repeat) add(get('回访'));
-            if (pages.length === 1) add(get('单页'));
+            for (const k of quality) add(get(k));
             break;
         }
       }
@@ -267,6 +308,8 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     const count = sessions ? total.sessions : groups.size;
     return {
       ...range,
+      ...(name === 'get_visitor_hours' ? { slots } : {}),
+      ...(name === 'get_visitor_conversions' ? { funnel } : {}),
       days_with_records: seen.size,
       excluded_bots: excluded,
       total: stats(total),

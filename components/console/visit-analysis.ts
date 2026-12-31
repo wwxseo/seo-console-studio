@@ -81,7 +81,7 @@ export function analyze(rows:Session[]){
     }
     if(!r.via)add('legacy',sid);
     if(pages.every(p=>!p.seconds))add('zero',sid);
-    if(suspect(pages,r.automatedClient))add('bot',sid);
+    if(suspect(pages,r.automatedClient))add('bot',sid);else add('normal',sid);
     const reason=diagnosis(r);
     add('reason:'+reason,sid);
     if(reason==='来源明确'||reason==='推测来源')add('identified',sid);

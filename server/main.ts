@@ -130,7 +130,7 @@ async function boot() {
       return handle(req, env, location);
     }
     if (method === 'POST') return fail(405, '不支持此方法。');
-    const asset = files.has(path) && extname(path) !== '.html' && types[extname(path)];
+    const asset = path === '/visitor-world.json' && files.has(path) ? 'application/json' : files.has(path) && extname(path) !== '.html' && types[extname(path)];
     if (asset) {
       return new Response(new Uint8Array(readFileSync(web + path)), {
         headers: {
