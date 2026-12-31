@@ -129,7 +129,8 @@ import { OnSiteTasks } from './rotation';
 import { Reader } from './reader';
 import { propertyFor } from './settings-tools';
 import { calendarMonths } from './monthly';
-import { grantId, openAccount, activeAccount, loadData, rawArgs, previous } from './data';
+import { grantId, openAccount, activeAccount, loadData } from './data';
+import { useGscClock } from './gsc-view';
 export default function Console() {
   const [ref, set] = useState<string | null>(null);
   useEffect(() => {
@@ -207,7 +208,6 @@ function PrivateConsole() {
               first.type === 'web' &&
               first.compare === 'previous'
             ) {
-              const raw = rawArgs(first, ['date'], { row_limit: 500 });
               void loadData('get_topic_clusters', {
                 site_url: site,
                 days: 28,
@@ -215,14 +215,6 @@ function PrivateConsole() {
                 include_queries: true,
                 unclustered_limit: 50,
               }).catch(() => {});
-              void loadData('get_dashboard', {
-                site_url: site,
-                days: 28,
-                limit: 100,
-                search_type: first.type,
-              }).catch(() => {});
-              void loadData('query_gsc', raw).catch(() => {});
-              void loadData('query_gsc', { ...raw, ...previous(first, day(-2)) }).catch(() => {});
             }
           }
           setSession({ user });
@@ -286,6 +278,9 @@ function PrivateConsole() {
         ...(changes.site !== undefined && changes.site !== view.site ? blankView : view),
         ...changes,
       };
+      delete next.gsc;
+      if (next.tab || ('start' in changes && !changes.live) || changes.noteCompare || changes.update) delete next.live;
+      if (next.tab || next.live) delete next.finalOnly;
       if (
         next.update &&
         !changes.update &&
@@ -422,8 +417,14 @@ function PrivateConsole() {
     nav({ site, tab: '' }, true);
     detail('page', url);
   }, [sitesState.data]);
+  const useGoogle = !!user && !user.reader && !user.bootstrap?.demo && !grantId() &&
+    !view.tab && !!view.site && sites.includes(view.site);
+  const clock = useGscClock(view, useGoogle, revision);
   const ctx: ContextType = {
     ...view,
+    live: useGoogle ? view.live : undefined,
+    gscClock: useGoogle ? clock : undefined,
+    gsc: useGoogle && !clock.data?.fallback ? clock.data || undefined : undefined,
     profile,
     user,
     sites,
@@ -581,7 +582,8 @@ function PrivateConsole() {
                 <Btn
                   sm
                   className="right share"
-                  title={t('分享')}
+                  disabled={!!ctx.live}
+                  title={t(ctx.live ? '小时数据暂不支持分享' : '分享')}
                   icon={<Share2 />}
                   onClick={() => detail('share', null)}
                 >

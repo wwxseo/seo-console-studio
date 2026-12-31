@@ -14166,3 +14166,12 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
     white-space: normal;
   }
 }
+
+/* GSC date picker and data freshness */
+.dates.gsc-dates { max-height: min(65dvh, 600px); overflow-y: auto; overscroll-behavior: contain; }
+.dates.gsc-dates .menuitem { flex-shrink: 0; }
+.gsc-freshness { display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: 4px 14px; margin-bottom: 12px; }
+.gsc-freshness small { color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.gsc-freshness .preliminary { color: var(--fg); font-weight: 500; }
+.gsc-wait { min-height: 237px; display: grid; place-items: center; color: var(--muted); font-size: .875rem; }

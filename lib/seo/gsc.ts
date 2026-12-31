@@ -60,8 +60,12 @@ export async function googleAnalytics(credential: Item, args: Item) {
   if (branded) checkBranded(args);
   else check('query_gsc', args);
   const site = siteArg(args.site_url);
-  const end = args.end_date || dateAt(-2),
-    start = args.start_date || dateAt(1 - (args.days || 28), end);
+  const hourly = args.data_state === 'hourly_all';
+  const end = args.end_date || (hourly ? new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date()) : dateAt(-2));
+  const start = args.start_date || dateAt(1 - (args.days || (hourly ? 2 : 28)), end);
+  if (hourly && start < dateAt(-9, end)) throw new Issue(400, '按小时查询最多支持 10 天。');
   const dimensions: string[] = args.dimensions || [];
   const body = {
     startDate: start,

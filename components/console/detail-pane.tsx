@@ -311,7 +311,7 @@ function Panel({ item, jump }: { item: Item; jump: (v: Item) => void }) {
     prevStart: w.prevStart,
     prevEnd: w.prevEnd,
     ...(duration === 'current'
-      ? {}
+      ? { live: w.live, gsc: w.gsc, finalOnly: w.finalOnly }
       : {
           days: +duration,
           start: '',
@@ -333,7 +333,7 @@ function Panel({ item, jump }: { item: Item; jump: (v: Item) => void }) {
   const detail = useAsync(
     'detail-' + other + JSON.stringify(view) + sitemap + exclude,
     async () => {
-      if (!page && (exclude || sitemap)) {
+      if (!page && !view.live && (exclude || sitemap)) {
         const x = await loadData('get_query_detail', {
           site_url: w.site,
           query: value,
@@ -386,7 +386,7 @@ function Panel({ item, jump }: { item: Item; jump: (v: Item) => void }) {
               {tx('添加追踪')}
             </Btn>
           )}
-          <Btn sm onClick={() => w.nav({ ...view, tab: '' })}>
+          <Btn sm onClick={() => w.nav({ ...view, gsc: undefined, tab: '' })}>
             {tx('筛选 GSC')}
           </Btn>
         </div>
@@ -433,7 +433,7 @@ function Panel({ item, jump }: { item: Item; jump: (v: Item) => void }) {
             <Input placeholder={tx(page ? '搜索查询词…' : '搜索页面…')} value={term} onChange={search} />
             <Export rows={rows} name={label} small />
           </div>
-          {!page && (
+          {!page && !view.live && (
             <div className="row wrap p12">
               <label className="label-row">
                 <input type="checkbox" checked={exclude} onChange={(e) => omit(e.target.checked)} />

@@ -1,4 +1,7 @@
 'use client';
+import { pairQueries, seriesData } from './gsc-view';
+import { gap, localHour } from './gsc-period';
+export { pairQueries } from './gsc-view';
 import { CountryFlag } from './country-flag';
 import { BrandOverview, SearchBreakdown, DeviceOverview } from './search-panels';
 import { dimensionReport, overviewLimit, contentCandidates } from './dimension-export';
@@ -39,10 +42,8 @@ import {
   useAsync,
   useUpdates,
   usePref,
-  loadData,
   download,
   rawArgs,
-  previous,
   aggregate,
   delta,
   change,
@@ -55,7 +56,6 @@ import {
   queryless,
   dims,
   ops,
-  byDay,
   pair,
   domain,
 } from './data';
@@ -85,38 +85,14 @@ import { FilterBar, groupFilters, escapeRx } from './filters';
 import { countryName, mergeGroups, isContent, brandLabel, brandDim } from './filter-model';
 export { countryName };
 export const defaultDates = (w: View) =>
-  w.days <= 90 && !w.start && w.compare !== 'year' && w.compare !== 'custom' && !w.filters.length;
-export async function pairQueries(w: View, dim: string[], limit = 1000) {
-  const raw = rawArgs(w, dim, { row_limit: limit });
-  if (w.compare !== 'off' && w.days <= 242 && dim.length === 1 && dim[0] === 'date') {
-    const estimate = previous(w, w.end || day(-2));
-    const [a, b] = await Promise.all([
-      loadData('query_gsc', raw),
-      loadData('query_gsc', { ...raw, ...estimate }).then(
-        (value) => ({ value }),
-        (error) => ({ error }),
-      ),
-    ]);
-    const actual = previous(w, a.end_date);
-    if (actual.start_date !== estimate.start_date || actual.end_date !== estimate.end_date)
-      return { a, b: await loadData('query_gsc', { ...raw, ...actual }) };
-    if ('error' in b) throw b.error;
-    return { a, b: b.value };
-  }
-  const a = await loadData('query_gsc', raw);
-  const b =
-    w.compare !== 'off' && w.days <= 242
-      ? await loadData('query_gsc', { ...raw, ...previous(w, a.end_date) })
-      : null;
-  return { a, b };
-}
+  !w.gsc && w.days <= 90 && !w.start && w.compare !== 'year' && w.compare !== 'custom' && !w.filters.length;
 export function alignRows(a: Obj, b: Obj | null, dim: string, includeLost = true) {
   const map = new Map<string, Obj>((b?.rows || []).map((r: Obj) => [r[dim], r]));
   const empty = { clicks: 0, impressions: 0 };
   const rows = (a.rows || []).map((r: Obj) => {
     const old = map.get(r[dim]);
     map.delete(r[dim]);
-    return pair(r, old || (b ? empty : {}));
+    return pair(r, old || (b?.rows?.length && !b.has_more ? empty : {}));
   });
   return {
     rows,
@@ -139,19 +115,10 @@ export function useMetrics() {
 }
 export function useDaily(w: View) {
   return useAsync(
-    'daily-' + JSON.stringify(rawArgs(w, ['date'])) + w.compare + w.prevStart + w.prevEnd,
+    'daily-' + JSON.stringify([rawArgs(w, ['date']), w.gsc, w.live]) + w.compare + w.prevStart + w.prevEnd,
     async () => {
-      let { a, b } = await pairQueries(w, ['date'], 500);
-      const first = byDay(a.rows, a.start_date, a.end_date);
-      const last = b ? byDay(b.rows, b.start_date, b.end_date) : [];
-      const data = first.map((row: Obj, i: number) => ({ ...pair(row, last[i]), prev_date: last[i]?.date }));
-      return {
-        rows: data,
-        totals: pair(aggregate(first), last.length ? aggregate(last) : {}),
-        start: a.start_date,
-        end: a.end_date,
-        hasCompare: !!b,
-      };
+      const { a, b } = await pairQueries(w, ['date'], 500);
+      return seriesData(w, a, b);
     },
   );
 }
@@ -175,7 +142,43 @@ export function Lazy({ children, height = 350 }: { children: ReactNode; height?:
   }, []);
   return ok ? <>{children}</> : <div ref={ref} style={{ minHeight: height }} />;
 }
+function Freshness({ data }: { data?: Obj }) {
+  const tx = useText(), w = useWork(), hours = w.gsc?.hours;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const range = hours ? hours.now.length
+    ? localHour(hours.now[0]) + ' – ' + localHour(hours.now.at(-1)!) + ' · ' + zone
+    : hours.latest != null ? tx('数据截至') + ' ' + localHour(hours.latest) + ' · ' + zone : ''
+    : data?.start && data.end ? data.start + ' – ' + data.end + ' · PT' : '';
+  return (
+    <div className="gsc-freshness">
+      <h3>{tx('搜索表现')}</h3>
+      <small aria-live="polite">
+        {range}
+        {hours && <>{range && ' · '}{tx('每 15 分钟刷新')}</>}
+        {w.gscClock?.data?.fallback && <> · {tx('仅完整数据')}</>}
+        {data?.partial && <span className="preliminary"> · {tx('短虚线为未定稿数据')}</span>}
+        {data?.missing && !data?.empty && <> · {tx('未返回的时段留空')}</>}
+      </small>
+    </div>
+  );
+}
 export function Dashboard() {
+  const w = useWork(), tx = useText(), clock = w.gscClock;
+  const m = useMetrics();
+  if (clock?.loading || (clock?.error && w.live) || (w.gsc?.hours && !w.gsc.hours.now.length))
+    return (
+      <>
+        <FilterBar />
+        {clock?.loading ? <Busy /> : clock?.error ? <Problem message={clock.error} retry={clock.retry} /> :
+          <section className="panel gsc-plot">
+            <Freshness />
+            <div className="gsc-wait">{tx('等待 Google 更新小时数据')}</div>
+          </section>}
+      </>
+    );
+  return <GscDashboard key={w.live || 'calendar'} m={m} />;
+}
+function GscDashboard({ m }: { m: ReturnType<typeof useMetrics> }) {
   const tx = useText();
   const w = useWork(),
     standard = defaultDates(w),
@@ -186,8 +189,7 @@ export function Dashboard() {
     standard,
   );
   const time = useDaily(w),
-    m = useMetrics(),
-    notes = useRead('get_notes', { site_url: w.site, limit: 500 }),
+    notes = useRead('get_notes', { site_url: w.site, limit: 500 }, !w.live),
     updates = useUpdates();
   const data = native.data,
     totals = data?.totals || time.data?.totals;
@@ -339,6 +341,7 @@ export function Dashboard() {
           </div>
         )}
         <div className="stack">
+          {w.gscClock?.error && <Problem message={w.gscClock.error} retry={w.gscClock.retry} />}
           {native.error && <Problem message={native.error} retry={native.retry} />}
           {totals ? (
             <KPIs
@@ -354,17 +357,18 @@ export function Dashboard() {
             <div className="panel pulse kpi-pulse" />
           ) : null}
           <section className="panel gsc-plot">
-            <h3>{tx('搜索表现')}</h3>
+            <Freshness data={time.data} />
             <Wait state={time}>
+              {time.data?.empty ? <div className="gsc-wait">{tx('当前范围暂无数据')}</div> :
               <Chart
                 keys={liveKeys.length ? liveKeys : ['clicks']}
                 rows={time.data?.rows}
                 compare={vs}
-                markers
-                notes={notes.data?.notes}
-                updates={updates}
-                timeline={timeline}
-              />
+                markers={!w.live}
+                notes={w.live ? [] : notes.data?.notes}
+                updates={w.live ? [] : updates}
+                timeline={w.live ? undefined : timeline}
+              />}
             </Wait>
           </section>
           {w.days > 242 && w.compare !== 'off' && !vs && (
@@ -381,14 +385,15 @@ export function Dashboard() {
             <DimensionPanel dimension="page" initial={data?.top_pages} />
           </div>
         </Lazy>
-        {!noQuery && (
+        {!noQuery && !w.live && (
           <Lazy height={w.compare !== 'off' && w.days <= 242 ? 1010 : 396}>
             <SearchBreakdown time={time} />
           </Lazy>
         )}
+        {w.live && !noQuery && <small className="fine">{tx('按日统计的查询词变化和品牌分析请切换到日视图查看。')}</small>}
         <Lazy height={640}>
           <div className="grid2 report-pair source-pair">
-            {!noQuery && <BrandOverview time={time} />}
+            {!noQuery && (w.live ? <DeviceOverview /> : <BrandOverview time={time} />)}
             <DimensionPanel dimension="country" initial={data?.top_countries} />
           </div>
         </Lazy>
@@ -491,12 +496,16 @@ function TrendMetric({ value, set }: { value: string; set: (v: string) => void }
 function GroupSpark({ g, metric }: { g: Obj; metric: string }) {
   const w = useWork();
   const filters = groupFilters(g);
-  const state = useRead(
-    'query_gsc',
-    rawArgs({ ...w, filters: [...w.filters, ...filters] }, ['date'], { row_limit: 500 }),
+  const view = { ...w, filters: [...w.filters, ...filters], compare: 'off' };
+  const state = useAsync(
+    'group-spark' + JSON.stringify([rawArgs(view, ['date']), w.gsc?.hours]),
+    async () => {
+      const { a } = await pairQueries(view, ['date'], 500);
+      return seriesData(view, a, null).rows;
+    },
     !!filters[0]?.expression && !g.daily,
   );
-  const rows = g.daily || state.data?.rows;
+  const rows = g.daily || state.data;
   return state.error ? (
     <span className="fine" title={state.error}>
       —
@@ -528,13 +537,13 @@ function GroupPanel() {
     [mode, setMode] = useState('全部');
   const state = useRead('get_topic_clusters', groupsArgs(w));
   const performance = useAsync(
-    'topics' + JSON.stringify(rawArgs(w, ['query'])) + w.compare + w.prevStart + w.prevEnd,
+    'topics' + JSON.stringify([rawArgs(w, ['query']), w.gsc?.hours]) + w.compare + w.prevStart + w.prevEnd,
     () => pairQueries(w, ['query'], 25000),
     !defaultDates(w) && !!state.data?.clusters?.length,
   );
   const data = state.data;
   const all: Obj[] = useMemo(() => {
-    if (!performance.data) return data?.clusters || [];
+    if (!performance.data) return w.gsc && data?.clusters?.length ? [] : data?.clusters || [];
     return (data?.clusters || []).map((g: Obj) => {
       const tests = groupFilters(g).map((f) => {
         let re: RegExp;
@@ -550,13 +559,13 @@ function GroupPanel() {
         last = performance.data.b?.rows?.filter(filter) || [];
       return {
         ...g,
-        ...pair(aggregate(now), aggregate(last)),
+        ...pair(now.length ? aggregate(now) : gap, last.length ? aggregate(last) : gap),
         matched_queries: now,
         query_count: now.length,
-        ...(!now.length ? { daily: [{ clicks: 0 }, { clicks: 0 }] } : {}),
+        daily: now.length ? undefined : [],
       };
     });
-  }, [data, performance.data]);
+  }, [data, performance.data, w.gsc]);
   const rows = filterTrend(all, mode),
     max = Math.max(...rows.map((r) => r.clicks), 0);
   const select = (g: Obj) =>
@@ -614,7 +623,7 @@ function GroupPanel() {
       hideModes={!all.length}
     >
       {performance.error && <Problem message={performance.error} retry={performance.retry} />}
-      <Wait state={state}>
+      <Wait state={performance.loading ? performance : state}>
         {all.length ? (
           <Table
             rows={rows}
@@ -678,7 +687,11 @@ export function PageGroupPanel({ initial }: { initial: Obj[] }) {
     include_daily: true,
     search_type: w.type,
   });
-  const current = useRead('query_gsc', rawArgs(w, ['page'], { row_limit: 500 }));
+  const current = useAsync(
+    'suggest-content' + JSON.stringify([rawArgs(w, ['page']), w.gsc?.hours]),
+    async () => (await pairQueries({ ...w, compare: 'off' }, ['page'], 500)).a,
+    !native.loading && !native.data?.groups?.length && !prefs.value?.length,
+  );
   const rows: Obj[] = current.data?.rows || initial;
   const candidates = useMemo(() => contentCandidates(rows), [rows]);
   const groups = mergeGroups(native.data?.groups || [], prefs.value, w.profile.lang).filter(isContent);
@@ -759,20 +772,15 @@ export function LocalGroup({
   const tx = useText();
   const w = useWork(),
     f = groupFilters(g),
-    ctx = { ...w, filters: f };
+    ctx = { ...w, filters: w.gsc ? [...w.filters, ...f] : f };
   const state = useAsync(
-    'localgroup' + JSON.stringify(rawArgs(ctx, ['date'])),
+    'localgroup' + JSON.stringify([rawArgs(ctx, ['date']), w.compare, w.prevStart, w.prevEnd, w.gsc?.hours]),
     async () => {
       const { a, b } = await pairQueries(ctx, ['date'], 500);
-      const r = byDay(a.rows, a.start_date, a.end_date),
-        p = b ? byDay(b.rows, b.start_date, b.end_date) : [];
-      return {
-        ...g,
-        ...pair(aggregate(r), p.length ? aggregate(p) : {}),
-        daily: r.map((x: Obj, i: number) => ({ ...pair(x, p[i]), prev_date: p[i]?.date })),
-      };
+      const data = seriesData(ctx, a, b);
+      return { ...g, ...data.totals, daily: data.rows };
     },
-    !g.daily && !g.error,
+    (!!w.gsc || !g.daily) && !g.error,
   );
   const r = state.data || g;
   if (!state.loading && !filterTrend([r], mode).length) return null;
@@ -942,10 +950,10 @@ export function DimensionPanel({
     [q, filter] = useState(''),
     [full, expand] = useState(false);
   const state = useAsync(
-    'dim' + JSON.stringify(rawArgs(w, [dimension])) + w.compare + w.prevStart + w.prevEnd,
+    'dim' + JSON.stringify([rawArgs(w, [dimension]), w.gsc?.hours]) + w.compare + w.prevStart + w.prevEnd,
     async () => {
       const { a, b } = await pairQueries(w, [dimension], overviewLimit(dimension));
-      return alignRows(a, b, dimension, false);
+      return { ...alignRows(a, b, dimension, false), partial: !!(a.has_more || b?.has_more) };
     },
     !bing,
   );
@@ -967,7 +975,7 @@ export function DimensionPanel({
       name={name}
       small
       loading={!!preparing || state.loading}
-      partial={!!state.error}
+      partial={!!state.error || !!state.data?.partial}
       onClick={
         !bing && rows.length
           ? () => {
@@ -1008,6 +1016,8 @@ export function DimensionPanel({
   return (
     <div className={'panel dashboard-dimension dim-' + dimension}>
       {head}
+      {w.live && state.data?.partial && <p className="fine p12">{tx('按小时汇总，部分明细可能未返回。')}</p>}
+
       {(dimension === 'query' || dimension === 'page' || dimension === 'country') && find}
       {state.error && <Problem message={state.error} retry={state.retry} />}
       {state.loading && !initial ? (

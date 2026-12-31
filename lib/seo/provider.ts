@@ -93,6 +93,8 @@ export function check(name: string, args: Item) {
   const t = tools.find((x) => x.name === name);
   if (!t) throw new Issue(404, '未知工具');
   validate(t.inputSchema, args, name);
+  if (name === 'query_gsc' && !!args.dimensions?.includes('hour') !== (args.data_state === 'hourly_all'))
+    fail('小时维度和 hourly_all 数据状态须一起使用。');
   if (['site_url', 'query', 'page_url'].some((k) => typeof args[k] === 'string' && !args[k].trim()))
     fail('站点、页面和查询词不能留空。');
   if (name === 'inspect_urls' && args.urls?.some((s: string) => !/^https?:\/\/\S+$/i.test(s)))

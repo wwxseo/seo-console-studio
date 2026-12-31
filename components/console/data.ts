@@ -1,4 +1,6 @@
 'use client';
+import { calendarRows, type LiveRange } from './gsc-period';
+import type { GscPeriod } from './gsc-view';
 import { activeView, shareReport, viewSlot, cacheable, resetViews, startViews } from './quick-view';
 import { useCallback, useState, useEffect, createContext, useContext, useRef } from 'react';
 import snapshot from '../../lib/seo/updates.json';
@@ -17,11 +19,15 @@ export type View = {
   prevStart?: string;
   prevEnd?: string;
   update?: string;
+  live?: LiveRange;
+  finalOnly?: '1';
+  gsc?: GscPeriod;
   noteCompare?: { id: number; before: View };
 };
 export type State = { data: any; error: string; loading: boolean; retry: () => void };
 export type Nav = (changes: Partial<View>, replace?: boolean) => void;
 export type ContextType = View & {
+  gscClock?: State;
   nav: Nav;
 
   profile: Obj;
@@ -135,6 +141,8 @@ export function readView(search = location.search): View {
       );
   } catch {}
   const d = (k: string) => (/^\d{4}-\d\d-\d\d$/.test(p.get(k) || '') ? p.get(k)! : '');
+  const live = !p.get('tab') && !p.get('report') && !d('start') ? p.get('live') : '';
+  const hourly = live === 'today' || live === 'yesterday' || live === '24h' ? live : undefined;
   const update = d('update');
   const known = update ? snapshot.find((item) => item.start === update) : null;
   const window = known && !d('start') ? rolloutWindow(known, day(-2)) : null;
@@ -146,7 +154,8 @@ export function readView(search = location.search): View {
       : p.get('tab') || (['teams', 'changelog'].includes(p.get('view') || '') ? p.get('view')! : ''),
     days: Math.min(486, Math.max(1, Number(p.get('days')) || 28)),
     type: Object.hasOwn(searchTypes, p.get('type') || '') ? p.get('type')! : 'web',
-    compare: p.get('compare') || 'previous',
+    ...(hourly ? { live: hourly } : !p.get('tab') && p.get('finalOnly') === '1' ? { finalOnly: '1' as const } : {}),
+    compare: hourly && p.get('compare') !== 'off' ? 'previous' : p.get('compare') || 'previous',
     start: d('start'),
     end: d('end'),
     prevStart: d('prevStart'),
@@ -159,7 +168,7 @@ export function readView(search = location.search): View {
 export function href(v: Partial<View>) {
   const p = new URLSearchParams();
   for (const [k, val] of Object.entries(v)) {
-    if (k === 'noteCompare') continue;
+    if (k === 'noteCompare' || k === 'gsc' || k === 'gscClock') continue;
     if (k === 'filters') {
       if (Array.isArray(val) && val.length) p.set(k, JSON.stringify(val));
     } else if (val && (blankView as Obj)[k] !== val) p.set(k, String(val));
@@ -614,7 +623,7 @@ export function useUpdates() {
   return (res.data?.length ? res.data : snapshot) as typeof snapshot;
 }
 export function rawArgs(
-  w: Pick<View, 'site' | 'type' | 'days' | 'start' | 'end' | 'filters'>,
+  w: Pick<View, 'site' | 'type' | 'days' | 'start' | 'end' | 'filters' | 'gsc'>,
   dimensions: string[],
   extra: Obj = {},
 ) {
@@ -622,7 +631,9 @@ export function rawArgs(
   return {
     site_url: w.site,
     search_type: w.type,
-    ...(w.start && w.end ? { start_date: w.start, end_date: w.end } : { days: w.days }),
+    ...(w.start && w.end ? { start_date: w.start, end_date: w.end } :
+      w.gsc ? { start_date: day(1 - w.days, w.gsc.end), end_date: w.gsc.end } : { days: w.days }),
+    ...(w.gsc ? { data_state: w.gsc.state } : {}),
     ...(dimensions.length ? { dimensions } : {}),
     ...(filters.length ? { dimension_filter_groups: [{ filters }] } : {}),
     ...extra,
@@ -660,14 +671,7 @@ export function pair(current: Obj, prev: Obj = {}) {
     position_change: delta(current.position, prev.position),
   };
 }
-export function byDay(rows: any[], start: string, end: string) {
-  const m = new Map(rows?.map((r) => [r.date, r]));
-  if (!start || !end) return rows || [];
-  return Array.from({ length: Math.min(490, Math.max(countDays(start, end), 0)) }, (_, i) => {
-    const d = day(i, start);
-    return m.get(d) || { date: d, impressions: 0, clicks: 0, ctr: null, position: null };
-  });
-}
+export const byDay = calendarRows;
 
 export function useDelayed<T>(v: T, ms = 430) {
   const [val, set] = useState(v);

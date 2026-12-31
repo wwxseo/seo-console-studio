@@ -1,4 +1,6 @@
 'use client';
+import { liveRanges, type LiveRange } from './gsc-period';
+import { pairQueries } from './gsc-view';
 import { useText } from './i18n';
 import { RangeCalendar } from './calendar';
 import React, { useState } from 'react';
@@ -25,6 +27,7 @@ import {
   useRead,
   usePref,
   useDelayed,
+  useAsync,
   queryless,
   searchTypes,
   day,
@@ -66,8 +69,8 @@ const kinds: Obj = {
   topic: '主题分组',
   content: '页面分组',
 };
-const months = (m: number) => {
-  let d = new Date(day(-2) + 'T00:00Z');
+const months = (m: number, anchor: string) => {
+  const d = new Date(anchor + 'T00:00Z');
   d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() + m);
   return d.toISOString().slice(0, 10);
@@ -101,7 +104,7 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
             onClick={() => set(pop === 'date' ? '' : 'date')}
           >
             <Calendar />
-            {w.start ? (
+            {w.live && w.gscClock ? tx(liveRanges[w.live]) : w.start ? (
               <>
                 <span className="interval-long">{tx(monthName(w.start)) + ' – ' + tx(monthName(w.end))}</span>
                 <span className="interval-short">
@@ -111,7 +114,7 @@ export function FilterBar({ basic = false }: { basic?: boolean }) {
             ) : (
               tx(rangeName(w.days))
             )}
-            {w.compare !== 'off' && <span className="compare-label">{tx(titles[w.compare])}</span>}
+            {w.compare !== 'off' && <span className="compare-label">{tx(w.live === 'today' ? '昨日同期' : titles[w.compare])}</span>}
             {w.type !== 'web' && !basic && (
               <span className="compare-label">{tx(types[w.type as keyof typeof types])}</span>
             )}
@@ -188,14 +191,14 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
   const tx = useText();
   const w = useWork(),
     [custom, setCustom] = useState(''),
-    a = w.start || day(-w.days - 1),
-    b = w.end || day(-2);
-  const e = day(-2),
+    a = w.start || day(1 - w.days, w.gsc?.end || day(-2)),
+    b = w.end || w.gsc?.end || day(-2);
+  const e = w.gsc?.end || day(-2),
     m = new Date(e).getUTCMonth() % 3;
   const choices: [string, string, string][] = [
-    ['本月', months(0), e],
-    ['上月', months(-1), day(-1, months(0))],
-    ['上季度', months(-m - 3), day(-1, months(-m))],
+    ['本月', months(0, e), e],
+    ['上月', months(-1, e), day(-1, months(0, e))],
+    ['上季度', months(-m - 3, e), day(-1, months(-m, e))],
     ['今年至今', e.slice(0, 4) + '-01-01', e],
   ];
   const applyRange = (a: string, b: string) => apply({ start: a, end: b, days: countDays(a, b) });
@@ -214,12 +217,22 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
     );
   }
   return (
-    <div className="menu dates">
+    <div className={'menu dates' + (w.gscClock ? ' gsc-dates' : '')}>
       <section>
+        {w.gscClock && <>
+          {(Object.keys(liveRanges) as LiveRange[]).map(live => (
+            <button key={live} className={'menuitem ' + (live === w.live ? 'active' : '')}
+              onClick={() => apply({ live, start: '', end: '', prevStart: '', prevEnd: '',
+                compare: w.compare === 'off' ? 'off' : 'previous', update: undefined, noteCompare: undefined })}>
+              {tx(liveRanges[live])}
+            </button>
+          ))}
+          <hr />
+        </>}
         {ranges.map((d) => (
           <button
             key={d}
-            className={'menuitem ' + (!w.start && w.days === d ? 'active' : '')}
+            className={'menuitem ' + (!w.live && !w.start && w.days === d ? 'active' : '')}
             onClick={() => apply({ start: '', end: '', days: d })}
           >
             {tx(rangeName(d))}
@@ -238,7 +251,17 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
         </button>
       </section>
       <section>
-        {listOf(cmp).map(([v, t]) => (
+        {w.gscClock && !w.live && <>
+          <div className="fine">{tx('数据状态')}</div>
+          {(['all', 'final'] as const).map(v => (
+            <button key={v} className={'menuitem ' + ((v === 'final') === !!w.finalOnly ? 'active' : '')}
+              onClick={() => apply({ finalOnly: v === 'final' ? '1' : undefined })}>
+              {tx(v === 'all' ? '包含最新数据' : '仅完整数据')}
+            </button>
+          ))}
+          <hr />
+        </>}
+        {listOf(cmp).filter(([v]) => !w.live || v === 'off' || v === 'previous').map(([v, t]) => (
           <button
             className={'menuitem ' + (w.compare === v ? 'active' : '')}
             key={v}
@@ -248,7 +271,7 @@ function DateOptions({ apply, basic }: { apply: (v: Partial<View>) => void; basi
               } else apply({ compare: v, prevStart: '', prevEnd: '' });
             }}
           >
-            {v === 'off' && w.profile.lang === 'en' ? 'Off' : tx(t)}
+            {v === 'off' && w.profile.lang === 'en' ? 'Off' : tx(w.live === 'today' && v === 'previous' ? '昨日同期' : t)}
           </button>
         ))}
         {!basic && (
@@ -388,10 +411,11 @@ export function FilterPanel({ apply, close }: { apply: (f: Filter[]) => void; cl
       aliasRule(fallbackName, selected.expression === 'BRANDED'),
     ]);
   };
-  const query = useRead(
-    'query_gsc',
-    rawArgs({ ...w, filters: active }, [kind], { row_limit: 500 }),
-    (typed || selectable) && compatible(active),
+  const filtered = { ...w, filters: active, compare: 'off' };
+  const query = useAsync(
+    'suggest' + JSON.stringify([rawArgs(filtered, [kind]), w.gsc?.hours]),
+    async () => (await pairQueries(filtered, [kind], 500)).a,
+    (typed || selectable) && compatible(active) && !w.gscClock?.loading,
   );
   const segments = useRead(
     'get_segment_trends',

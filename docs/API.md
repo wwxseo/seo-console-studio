@@ -92,7 +92,7 @@ curl --fail-with-body -sS -X POST "$BASE/api/v1/tools/query_gsc" \
 | `add_rank_tracking_keywords` | 把关键词加入指定站点的追踪列表，已有关键词会跳过。 |
 | `get_topic_clusters` | 按自定义规则汇总主题及未归类查询词。 |
 | `save_topic_clusters` | 新建或更新主题规则，也可按名称删除主题。写入前确认变更和删除范围。 |
-| `query_gsc` | 按指定维度、过滤条件和日期读取搜索数据。未直连时使用匹配的历史窗口。CTR 使用百分比。 |
+| `query_gsc` | 按指定维度、过滤条件和日期读取搜索数据。直连 Google 时，`data_state=all` 包含未定稿日期，`hourly_all` 必须搭配 `hour` 维度（最近 10 天，日期按 PT，小时带 UTC 偏移）。未直连时使用匹配的历史窗口。CTR 使用百分比。 |
 
 ## 授权与写入
 

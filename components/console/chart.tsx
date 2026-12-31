@@ -49,9 +49,9 @@ export function Spark({
   const high = Math.max(...vs),
     low = reverse ? Math.min(...vs) : 0;
   const d =
-    high === low
+    high === low && vs.length === values.length
       ? 'M1 ' + height / 2 + 'H' + (width - 1)
-      : curve(values, width - 2, height - 5, high, low, reverse, 1, 2);
+      : curve(values, width - 2, height - 5, high === low ? high + 1 : high, high === low ? low - 1 : low, reverse, 1, 2);
   return (
     <svg
       className="spark"
@@ -100,6 +100,8 @@ export function RowSpark({
   const tx = useText();
   const token = 'row' + useId().replace(/[^a-z0-9]/gi, '');
   const points = sparkPoints(values, width, height, rank);
+  if (values.some(v => v == null))
+    return <Spark values={values} width={width} height={height} color={color} reverse={rank} title={title} />;
   if (!points) return <span className="muted">—</span>;
   return (
     <svg
@@ -414,6 +416,7 @@ export function Chart({
   const max = keys.map((k) =>
     Math.max(0, ...rows.map((r) => Math.max(r[k] ?? 0, compare ? r['prev_' + k] || 0 : 0))),
   );
+  const partialAt = rows.findIndex(r => r.partial);
   const series = keys.map((key, j) => {
     const i = Math.max(0, metrics.indexOf(key)),
       reverse = key === 'position';
@@ -436,6 +439,8 @@ export function Chart({
           )
           .curve(curveMonotoneX)(observed)
       : null;
+    const draw = (v: any[]) =>
+      curve(v, w, h, cap, mini && !segment && max[j] === 0 ? -1 : 0, reverse, left, top);
     return {
       key,
       current,
@@ -446,10 +451,10 @@ export function Chart({
       pcolor: lighter[i],
       label: custom?.[key]?.title || tx(labels[key]) || key,
       observed,
-      d: trend ?? curve(current, w, h, cap, mini && !segment && max[j] === 0 ? -1 : 0, reverse, left, top),
-      p: prev.length
-        ? curve(prev, w, h, cap, mini && !segment && max[j] === 0 ? -1 : 0, reverse, left, top)
-        : '',
+      d: trend ?? draw(current),
+      solid: partialAt < 0 ? null : draw(current.map((v, k) => k < partialAt ? v : null)),
+      provisional: partialAt < 0 ? '' : draw(current.map((v, k) => k >= partialAt - 1 ? v : null)),
+      p: prev.length ? draw(prev) : '',
     };
   });
   const active = !card && hover >= 0 && hover < len ? rows[hover] : null;
@@ -589,7 +594,7 @@ export function Chart({
               y={height - (international ? 19.19 : seriesLayout ? 13.48 : timeline || bing ? 11.19 : 11)}
               textAnchor="middle"
             >
-              {String(r.date || r.label || '')
+              {r.hourLabel || String(r.date || r.label || '')
                 .slice(5, 10)
                 .replace('-', '/') || r.label}
             </text>
@@ -740,7 +745,7 @@ export function Chart({
                 />
               )}
             <path
-              d={s.d}
+              d={s.solid ?? s.d}
               fill="none"
               stroke={s.color}
               strokeOpacity={seriesLayout === 'crawl' && s.key === 'daily' ? 0.34 : 1}
@@ -758,6 +763,15 @@ export function Chart({
                 timeline || bing || international || segment || seriesLayout || portfolio ? 'butt' : 'round'
               }
             />
+            {s.provisional && (
+              <path d={s.provisional} fill="none" stroke={s.color} strokeWidth={1.8}
+                strokeDasharray="2 4" strokeLinecap="round" />
+            )}
+            {!seriesLayout && len > 1 && s.current.map((v, k) =>
+              v != null && s.current[k - 1] == null && s.current[k + 1] == null &&
+              <circle key={k} r={2.5} cx={x(k)} cy={top + h * (s.reverse ? v / s.cap : 1 - v / s.cap)}
+                fill={s.color} />
+            )}
             {len > 1 && s.observed.length === 1 && (
               <circle
                 r={3}
@@ -844,6 +858,7 @@ export function Chart({
         <TimelineTip x={x(hover)} width={width}>
           <header>
             <b>{tooltipDate(active.date, tx('点击') !== '点击')}</b>{' '}
+            {active.missing ? <span> · {tx('未返回数据')}</span> : active.partial && <span> · {tx('未定稿')}</span>}
             {compare && tipPrevious && active.prev_date && (
               <span> VS {tooltipDate(active.prev_date, tx('点击') !== '点击')}</span>
             )}
@@ -951,7 +966,7 @@ export function Chart({
               top: mini ? -36 : 28,
             }}
           >
-            <b>{active.date || active.label}</b>
+            <b>{active.date || active.label}</b>{active.missing ? <span> · {tx('未返回数据')}</span> : active.partial && <span> · {tx('未定稿')}</span>}
             {compare && tipPrevious && active.prev_date && <small> vs {active.prev_date}</small>}
             {series
               .filter((s) => !seriesLayout || active[s.key] != null)

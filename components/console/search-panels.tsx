@@ -1,4 +1,5 @@
 'use client';
+import { pairQueries } from './gsc-view';
 import React, { useMemo, useState } from 'react';
 import { Stacks } from './column-chart';
 import { toggleBand } from './axes';
@@ -433,15 +434,10 @@ export function DeviceOverview({ initial }: { initial?: Obj[] }) {
   const w = useWork(),
     tx = useText();
   const state = useAsync(
-    'device-overview' +
+    'device-overview' + JSON.stringify(w.gsc?.hours) +
       keyOf('device', { ...rawArgs(w, ['device']), compare: w.compare, start: w.prevStart, end: w.prevEnd }),
     async () => {
-      const params = rawArgs(w, ['device'], { row_limit: 500 });
-      const a = await loadData('query_gsc', params);
-      const b =
-        w.compare !== 'off' && w.days <= 242
-          ? await loadData('query_gsc', { ...params, ...previous(w, a.end_date) })
-          : null;
+      const { a, b } = await pairQueries(w, ['device'], 500);
       const old = new Map<string, Obj>((b?.rows || []).map((r: Obj) => [r.device, r]));
       return (a.rows || []).map((r: Obj) => ({ ...r, old: old.get(r.device), range: b }));
     },

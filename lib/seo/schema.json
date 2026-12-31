@@ -1540,7 +1540,7 @@
         },
         "dimensions": {
           "type": "array",
-          "description": "按指定字段组合分组，省略时返回汇总。",
+          "description": "按指定字段分组，省略时返回汇总。hour 维度须搭配 data_state=hourly_all。",
           "items": {
             "type": "string",
             "enum": [
@@ -1549,6 +1549,7 @@
               "country",
               "device",
               "date",
+              "hour",
               "searchAppearance"
             ]
           }
@@ -1647,9 +1648,10 @@
           "type": "string",
           "enum": [
             "final",
-            "all"
+            "all",
+            "hourly_all"
           ],
-          "description": "是否只查询已确定的数据。历史归档使用 final。",
+          "description": "final 仅读取已定稿数据，all 包含初步数据。hourly_all 需按 hour 分组，最近 10 天可用，小时带时区偏移。历史归档使用 final。",
           "default": "final"
         }
       },
