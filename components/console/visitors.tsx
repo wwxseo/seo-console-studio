@@ -306,7 +306,7 @@ function Report({ site }: { site: string }) {
       : 0;
   const contactCount = stats.sources.reduce((sum, g) => sum + g.contacts, 0);
   const selected = filtered.find((r) => r.sid === detail);
-  function quickFilter(key: 'ai' | 'intent') {
+  function quickFilter(key: 'online' | 'ai' | 'intent') {
     return { pressed: !!filters[key], onClick: () => filter(key, !filters[key]) };
   }
   function filter(k: string, v: any) {
@@ -649,6 +649,7 @@ function Report({ site }: { site: string }) {
                         [
                           date ? '有联系事件' : '当前在线',
                           base.filter(date ? (r) => r.contacts || behavior.quotes.has(r.sid) : online).length,
+                          date ? undefined : quickFilter('online'),
                         ],
                         ['筛选会话', base.length],
                         ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
