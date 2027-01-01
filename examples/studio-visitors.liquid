@@ -88,13 +88,13 @@
     const run=()=>{
       behaviorLoading=false;
       if(allowed()&&decodeURIComponent(location.pathname)===b.path)
-        window.studioBehaviorV1?.({endpoint:new URL('/api/behavior',endpoint).href,shop:'SHOP_NUMBER',install:b.install,sid:b.sid,pid:b.pid,path:b.path,allowed});
+        window.studioBehaviorV2?.({recorder:"{{ 'studio-rrweb-v2.js' | asset_url }}",endpoint:new URL('/api/behavior',endpoint).href,shop:'SHOP_NUMBER',install:b.install,sid:b.sid,pid:b.pid,path:b.path,allowed});
     };
     const load=()=>{
       if(!allowed()){behaviorLoading=false;return}
-      if(window.studioBehaviorV1)return run();
+      if(window.studioBehaviorV2)return run();
       const script=document.createElement('script');
-      script.src="{{ 'studio-behavior-v1.js' | asset_url }}";
+      script.src="{{ 'studio-behavior-v2.js' | asset_url }}";
       script.async=true;script.fetchPriority='low';script.onload=run;script.onerror=()=>{behaviorLoading=false};
       document.head.append(script);
     };

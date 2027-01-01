@@ -1,3 +1,4 @@
+import { cleanEvent } from './replay-safe';
 import { decrypt, encrypt } from './accounts';
 import { dateAt, needDB, put, read, type Item } from './store';
 import { Issue } from './provider';
@@ -89,6 +90,68 @@ export function validateBehavior(b: Item) {
   )
     return false;
   const sampled = [...b.sid].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 0) % 5 === 0;
+
+  if (b.format === 2) {
+    if (
+      layout.length ||
+      updates.length ||
+      events.length ||
+      !Array.isArray(b.targets) ||
+      b.targets.length !== clicks.length
+    )
+      return false;
+    if (
+      !b.targets.every(
+        (t: any) =>
+          Array.isArray(t) &&
+          t.length === 6 &&
+          typeof t[0] === 'string' &&
+          /^[0-9a-f]{8}$/.test(t[0]) &&
+          typeof t[1] === 'string' &&
+          t[1].length <= 52 &&
+          !/[<>@]|\d[\d ()+-]{6,}\d|https?:|password|token/i.test(t[1]) &&
+          int(t[2], 2) &&
+          int(t[3], 1000) &&
+          int(t[4], 1000) &&
+          int(t[5], 1),
+      )
+    )
+      return false;
+    if (
+      !sampled &&
+      (b.rr !== undefined || b.changes !== undefined || b.tail !== undefined || b.cdn !== undefined)
+    )
+      return false;
+    const gzip = (x: any, max: number) =>
+      typeof x === 'string' &&
+      x.length <= max &&
+      x.length >= 24 &&
+      x.length % 4 === 0 &&
+      /^H4sI[A-Za-z0-9+/]+={0,2}$/.test(x);
+    if (
+      b.rr !== undefined &&
+      (!gzip(b.rr, 390000) || typeof b.cdn !== 'string' || !/^\d{4}\/\d{4}\/\d{4}$/.test(b.cdn))
+    )
+      return false;
+    if (b.changes !== undefined && b.changes !== '' && !gzip(b.changes, 34000)) return false;
+    if (
+      b.tail !== undefined &&
+      (!Array.isArray(b.tail) ||
+        b.tail.length > 250 ||
+        JSON.stringify(b.tail).length > 14500 ||
+        !b.tail.every((e: any) => e?.type === 3))
+    )
+      return false;
+    return true;
+  }
+  if (
+    b.rr !== undefined ||
+    b.changes !== undefined ||
+    b.cdn !== undefined ||
+    b.tail !== undefined ||
+    b.targets !== undefined
+  )
+    return false;
   return sampled || !(events.length || layout.length || updates.length);
 }
 
@@ -131,7 +194,28 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
   const old = current.value ? await decrypt(env, user, key, current.value) : null;
   if (old && old.seq >= b.seq) return;
   const { sid, pid, path, w, h, v, ms, depth, seq, clicks, layout, updates, events } = b;
-  const replay = !!(layout.length && events.length);
+  if (old && (old.format === 2) !== (b.format === 2)) return;
+  const rrweb = b.format === 2 && !!(b.rr || old?.rrweb);
+  const replay = rrweb || !!(layout.length && events.length);
+  let recording: Item = { layout, events, updates };
+  if (rrweb) {
+    if (!b.rr) {
+      const stored = old.blob
+        ? await (await env.BUCKET?.get(old.blob))?.text()
+        : (await read(env, user, '@frame:' + key, '')).value;
+      if (!stored) return;
+      recording = await decrypt(env, user, '@frame:' + key, stored);
+    } else {
+      recording.rr = b.rr;
+      recording.cdn = b.cdn;
+    }
+    // The compressed prefix is cumulative. A small final uncompressed suffix survives pagehide.
+    if (b.changes !== undefined) recording.changes = b.changes;
+    if (b.tail !== undefined)
+      recording.tail = b.tail.map((e: any) => cleanEvent(e, recording.cdn)).filter(Boolean);
+    else if (b.changes !== undefined) recording.tail = [];
+    recording.limited = !!b.limited;
+  }
   const row: Item = {
     sid,
     pid,
@@ -143,6 +227,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
     depth,
     seq,
     clicks,
+    ...(b.format === 2 ? { format: 2, targets: b.targets, rrweb } : {}),
     at: page.at,
     source: session.source,
     device: session.device,
@@ -151,7 +236,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
   };
   let frame = '';
   if (replay) {
-    frame = await encrypt(env, user, '@frame:' + key, { layout, events, updates });
+    frame = await encrypt(env, user, '@frame:' + key, recording);
     if (env.BUCKET) {
       row.blob = 'behavior/' + day + '/' + crypto.randomUUID();
       await env.BUCKET.put(row.blob, frame);

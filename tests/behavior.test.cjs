@@ -101,3 +101,31 @@ test('Unsampled sessions have no layout reads, motion listeners or replay payloa
   assert.deepEqual(s.uploads[0].layout, []);
   assert.deepEqual(s.uploads[0].events, []);
 });
+
+test('V2 defers loading to sampled, eligible sessions and honors withdrawal',()=>{
+  const js = require('esbuild').buildSync({
+    entryPoints:[require.resolve('../examples/studio-behavior-v2.js')],bundle:true,format:'iife',write:false
+  }).outputFiles[0].text;
+  const sample=Array.from({ length:20 },(_,i)=>'sample-session-'+i).find(
+    s=>[...s].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,0)%5===0
+  );
+  for (const [sid,enabled,connection,load] of [[sample,false,{},0],['session-unsampled-002',true,{},0],[sample,true,{saveData:true},0],[sample,true,{effectiveType:'2g'},0],[sample,true,{},1]]){
+    const scripts=[],uploads=[],events={};
+    let permitted=enabled;
+    const listen=(k,fn)=>events[k]=fn;
+    const scope={ document:{documentElement:{scrollHeight:2000},head:{appendChild(el){scripts.push(el)}},createElement:()=>({}),addEventListener:listen},
+      location:{pathname:'/pages/sample'},navigator:{connection},innerWidth:700,innerHeight:600,scrollY:0,
+      performance:{now:()=>1000},CompressionStream,AbortController,TextEncoder,addEventListener:listen,
+      setInterval:()=>1,setTimeout:()=>1,clearInterval(){},clearTimeout(){},requestIdleCallback:fn=>fn(),
+      fetch:async(url,init)=>uploads.push(JSON.parse(init.body))};
+    scope.window=scope;
+    vm.runInNewContext(js,scope);
+    scope.studioBehaviorV2({sid,allowed:()=>permitted,endpoint:'https://studio.example.org/api/behavior',
+      recorder:'/sample.js',path:scope.location.pathname,pid:'page-000001',install:'test-install',shop:'10000000000'});
+    assert.equal(scripts.length,load);
+    if(!permitted){assert.deepEqual(events,{});continue}
+    if(load)assert.equal(scripts[0].fetchPriority,'low');
+    permitted=false;events.visitorConsentCollected();events.pagehide();
+    assert.deepEqual(uploads,[]);
+  }
+});

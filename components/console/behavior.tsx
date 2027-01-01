@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Play, Pause, RotateCcw, RefreshCw, MousePointer2, ScanEye, Layers, Video } from 'lucide-react';
 import { request, useWork } from './data';
+import { RecordedPage, type RecorderFrame, type Bounds } from './behavior-replay';
 import { Btn, Seg } from './ui';
 
 type Row = {
@@ -14,6 +15,8 @@ type Row = {
   country: string;
   depth: number;
   clicks: number[][];
+  targets?: [string, string, number, number, number, number][];
+  rrweb?: boolean;
   ms: number;
   replay: boolean;
   w: number;
@@ -21,7 +24,8 @@ type Row = {
   v: number;
 };
 type Box = [number, number, number, number, number, number, string, string?, string?];
-type Frame = Row & { layout: Box[]; events: number[][]; updates: [number, [number, Box][]][] };
+type Frame = Row &
+  Partial<RecorderFrame> & { layout: Box[]; events: number[][]; updates: [number, [number, Box][]][] };
 const today = (offset = 0) => new Date(Date.now() + 28800000 + 86400000 * offset).toISOString().slice(0, 10);
 const time = (at: number) => new Date(at + 28800000).toISOString().slice(11, 19);
 const clock = (ms: number) => new Date(ms).toISOString().slice(14, 19);
@@ -174,6 +178,7 @@ function Workspace({ site, mode }: { site: string; mode: string }) {
           <RefreshCw size={15} />
         </Btn>
       </div>
+      {click && !status && group && <Actions rows={groups.flatMap((g) => g.items)} />}
       {status || !group ? (
         <div className="bv-empty" role="status">
           {replay ? <Video /> : <Layers />}
@@ -253,7 +258,11 @@ function Workspace({ site, mode }: { site: string; mode: string }) {
             ) : selected && !current ? (
               <div className="bv-empty">正在加载页面…</div>
             ) : replay && current ? (
-              <Player key={rowId(current)} frame={current} />
+              current.rr ? (
+                <RecordedPage key={rowId(current)} frame={current as RecorderFrame} />
+              ) : (
+                <Player key={rowId(current)} frame={current} />
+              )
             ) : (
               !replay && (
                 <Maps key={group.key + mode} rows={items} frame={current} click={click} count={group.hits} />
@@ -264,8 +273,8 @@ function Workspace({ site, mode }: { site: string; mode: string }) {
       )}
       <div className="fine">
         {replay
-          ? '根据公开页面的图文、布局和操作事件重建。表单、聊天、账户和结账内容不录制。'
-          : '按页面和设备分组，坐标按页面比例归一。底图取自该组近期样本，页面改版可能产生偏移。'}
+          ? '新录像使用 rrweb 还原公开页面变化，旧录像按图文布局回放。表单、聊天、账户和结账内容不录制。'
+          : '按页面和设备分组。底图来自抽样快照，无法匹配的元素使用点击坐标。悬浮入口以首屏位置示意。'}
       </div>
     </section>
   );
@@ -418,8 +427,74 @@ function Player({ frame: f }: { frame: Frame }) {
     </>
   );
 }
+function Actions({ rows }: { rows: Row[] }) {
+  const tracked = rows.filter((r) => r.targets);
+  const stats = [1, 2].map((kind) => {
+    let clicks = 0;
+    const sessions = new Set<string>();
+    for (const r of tracked)
+      for (const t of r.targets!)
+        if (t[2] === kind) {
+          clicks++;
+          sessions.add(r.sid);
+        }
+    return { clicks, count: sessions.size };
+  });
+  if (!tracked.length) return <div className="fine">该时段暂无元素统计，历史记录仍可查看坐标。</div>;
+  return (
+    <div>
+      <div className="bv-actions">
+        {stats.map((s, i) => (
+          <div key={i}>
+            <span className="fine">{i ? '询价按钮' : 'WhatsApp'} · 点击</span>
+            <strong>{s.clicks}</strong>
+            <span className="fine">{s.count} 个会话</span>
+          </div>
+        ))}
+      </div>
+      <div className="fine">当前筛选范围 · 仅统计 V2 点击，同一会话去重。点击不代表实际询盘。</div>
+    </div>
+  );
+}
 function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click: boolean; count: number }) {
   const r = frame || rows[0];
+  const [key, pick] = useState('');
+  const [bounds, anchors] = useState<Bounds>(new Map());
+  const ranked = useMemo(() => {
+    const by = new Map<string, { key: string; title: string; hits: number; sessions: Set<string> }>();
+    for (const row of rows)
+      for (const [k, title, kind] of row.targets || []) {
+        const data = by.get(k) || {
+          key: k,
+          title: kind === 1 ? 'WhatsApp' : kind === 2 ? '询价' : title,
+          hits: 0,
+          sessions: new Set<string>(),
+        };
+        data.hits++;
+        data.sessions.add(row.sid);
+        by.set(k, data);
+      }
+    return [...by.values()].sort((a, b) => b.hits - a.hits);
+  }, [rows]);
+  const mapped = useMemo(
+    () =>
+      rows.map((row) => ({
+        ...row,
+        clicks: row.clicks.flatMap((point, i) => {
+          const target = row.targets?.[i];
+          if (key && target?.[0] !== key) return [];
+          const box = target && bounds.get(target[0]);
+          if (!target || !box) return [point];
+          return [
+            [
+              Math.min(1000, Math.max(0, box[0] * 1000 + target[3] * box[2])),
+              Math.min(1000, Math.max(0, box[1] * 1000 + target[4] * box[3])),
+            ],
+          ];
+        }),
+      })),
+    [rows, bounds, key],
+  );
   const [opacity, change] = useState(72);
   const reach = (n: number) => rows.filter((v) => v.depth >= n * 10).length / rows.length;
   const max = rows.reduce((n, v) => n + v.depth, 0) / rows.length / 1000;
@@ -450,6 +525,33 @@ function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click
           onChange={(e) => change(+e.target.value)}
         />
       </div>
+      {click && ranked.length > 0 && (
+        <div className="bv-elements">
+          <div className="bv-bar">
+            <strong>元素点击排行</strong>
+            <span className="bv-flex" />
+            <Btn onClick={() => pick('')} aria-pressed={!key}>
+              全部点击
+            </Btn>
+          </div>
+          <div>
+            {ranked.map((el, i) => (
+              <button
+                type="button"
+                key={el.key}
+                aria-pressed={key === el.key}
+                onClick={() => pick(el.key === key ? '' : el.key)}
+              >
+                <span className="fine">{i + 1}</span>
+                <b>{el.title}</b>
+                <small>#{el.key.slice(-4)}</small>
+                <span>{el.hits} 次</span>
+                <span className="fine">{el.sessions.size} 个会话</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!click && (
         <div className="bv-bar bv-depths">
           {[25, 50, 75, 90, 100].map((n) => (
@@ -467,9 +569,14 @@ function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click
           className="bv-paper"
           style={{ aspectRatio: r.w + '/' + r.h, maxWidth: Math.min(r.w, (18500 * r.w) / r.h) }}
         >
-          {frame && <Sheet frame={frame} boxes={frame.layout} />}
+          {frame &&
+            (frame.rr ? (
+              <RecordedPage frame={frame as RecorderFrame} anchors={anchors} />
+            ) : (
+              <Sheet frame={frame} boxes={frame.layout} />
+            ))}
           {click ? (
-            <Density rows={rows} ratio={r.h / r.w} opacity={opacity} />
+            <Density rows={mapped} ratio={r.h / r.w} opacity={opacity} />
           ) : (
             <div className="bv-overlay" style={{ background: gradient, opacity: opacity / 100 }} />
           )}

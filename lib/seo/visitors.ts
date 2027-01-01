@@ -93,13 +93,14 @@ async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((bytes += value.length) > (behavior ? 40960 : 2048)) {
+    if ((bytes += value.length) > (behavior ? (new URL(req.url).searchParams.get('rr')==='1'?465000:40960) : 2048)) {
       await reader.cancel();
       return;
     }
     raw += decoder.decode(value, { stream: true });
   }
   const b = JSON.parse(raw + decoder.decode());
+  if (bytes>40960 && (b?.format!==2||(!b.rr&&!b.changes)))return;
   if (!valid(b?.install) || !valid(b.sid)) return;
   // Store a single diagnostic flag, never the raw browser string.
   b.automatedClient=/curl\/|wget\/|python-requests|httpclient|playwright|puppeteer|selenium|phantomjs|scrapy/i.test(req.headers.get('user-agent')||'');

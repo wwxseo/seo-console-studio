@@ -76,7 +76,7 @@ async function boot() {
       !path.startsWith('/api/v1/')
     )
       return fail(403, '仅接受同源请求。');
-    const max = path === '/api/behavior' ? 40960 : path === '/api/visit' ? 2048 : path === '/login' ? 8192 : ['/api/prefs', '/api/access'].includes(path) ? 8000000 : 768000;
+    const max = path === '/api/behavior' ? (url.searchParams.get('rr')==='1'?465000:40960) : path === '/api/visit' ? 2048 : path === '/login' ? 8192 : ['/api/prefs', '/api/access'].includes(path) ? 8000000 : 768000;
     let body: string | undefined;
     if (method === 'POST') {
       if (Number(input.headers['content-length']) > max) return fail(413, '内容过大。');

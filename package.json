@@ -1,6 +1,6 @@
 {
   "name": "seo-console-studio",
-  "version": "2.30.0",
+  "version": "2.31.0",
   "description": "自托管的多站点搜索分析工作台。Google Search Console、Bing、Yandex、SQLite、REST 和 MCP。",
   "private": true,
   "license": "MIT",
@@ -14,6 +14,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:behavior": "node scripts/build-behavior.mjs",
     "start": "node --env-file-if-exists=.env dist/server.cjs",
     "demo": "node scripts/demo.mjs",
     "setup": "node scripts/setup.mjs",
@@ -27,6 +28,9 @@
     "reader": "node --env-file-if-exists=.env scripts/reader.mjs"
   },
   "dependencies": {
+    "@rrweb/record": "2.4.2",
+    "@rrweb/replay": "2.4.2",
+    "@rrweb/types": "2.4.2",
     "cmdk": "1.1.1",
     "fflate": "0.7.5",
     "ipaddr.js": "2.4.0",

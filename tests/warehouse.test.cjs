@@ -2054,3 +2054,51 @@ test('Behavior replay requires an allowed installation, owner, recent matching v
   }finally{Date.now=real}
  }
 });
+
+test('V2 keeps the encrypted snapshot across cumulative updates and rejects untrusted metadata',async()=>{
+ const {gzipSync}=require('node:zlib');
+ for(const r2 of [false,true]){
+  const env=environment(),site_url='https://shop.example.org/',blobs=new Map();
+  if(r2)env.BUCKET={async put(k,v){blobs.set(k,v)},async get(k){return blobs.has(k)?{text:async()=>blobs.get(k)}:null},async delete(keys){for(const k of [keys].flat())blobs.delete(k)}};
+  const admin=(action,extra={})=>call(env,'/api/visitors',{site_url,action,...extra});
+  await require('../lib/seo/store.ts').put(env,'u1','@sites:registry:v1',{entries:[{site:site_url}]},0);
+  const {install}=await (await admin('enable')).json();
+  const sid=Array.from({length:10},(_,i)=>'sample-session-'+i).find(s=>[...s].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,0)%5===0);
+  const pid='page-000001',visit={install,sid,pid,path:'/products/sample'};
+  const headers={origin:'https://shop.example.org','user-agent':'Browser'};
+  await call(env,'/api/visit',visit,headers,{});
+  const list=async()=> (await (await admin('behavior')).json()).rows;
+  const rr=gzipSync(JSON.stringify([{type:4,timestamp:10,data:{width:800,height:640}},{type:2,timestamp:11,data:{node:{type:0,id:1,childNodes:[]}}}])).toString('base64');
+  const base={...visit,format:2,consent:true,w:800,v:640,h:2000,depth:500,seq:1,ms:10000,clicks:[[10,45]],targets:[['abcdef12','WhatsApp',1,100,400,1]],events:[],layout:[],updates:[]};
+  const post=extra=>call(env,'/api/behavior?rr=1',{...base,...extra},headers,{});
+  for(const extra of [{targets:[]},{targets:[['abcdef12','name@example.org',2,10,20,0]]},{rr:'invalid'},{tail:[{type:4}]},{rr,cdn:'not/cdn'},{consent:false}])await post(extra);
+  assert.deepEqual(await list(),[]);
+  await post({rr,cdn:'0000/0000/0001'});
+  await post({seq:2,changes:'',tail:[{type:3,timestamp:100,data:{source:5,text:'should not persist'}},{type:3,timestamp:101,data:{source:3,id:1,x:0,y:560}}]});
+  const [index]=await list();
+  assert.ok(index.rrweb&&index.replay&&!index.rr&&!index.tail&&!index.blob);
+  assert.equal(index.targets[0][2],1);
+  const replay=await (await admin('replay',{sid,pid})).json();
+  assert.equal(replay.rr,rr);assert.equal(replay.tail.length,1);assert.equal(replay.tail[0].data.y,560);
+  assert.equal(blobs.size,r2?1:0);
+  assert.ok(!JSON.stringify([...blobs.values(),...env.sql.prepare('SELECT value FROM preferences').all()]).includes(rr));
+  const unsampled={...base,sid:'session-unsampled-002'};
+  await call(env,'/api/visit',{...visit,sid:unsampled.sid},headers,{});
+  await post({...unsampled,rr,cdn:'0000/0000/0001'});
+  assert.equal((await list()).length,1);
+  await post(unsampled);assert.equal((await list()).length,2);
+ }
+});
+
+test('V2 allowlist strips navigations, script execution, user input and contact data during replay',()=>{
+ const {cleanEvent}=require('../lib/seo/replay-safe.ts');
+ const snapshot=cleanEvent({type:2,timestamp:100,data:{node:{type:0,id:1,childNodes:[
+ {type:2,id:2,tagName:'a',attributes:{onclick:'bad()',href:'https://bad.test/?secret=1',style:'background:url(https://bad.test/a)'},childNodes:[{type:3,id:3,textContent:'Published text and demo@example.org'}]},
+ {type:2,id:4,tagName:'input',attributes:{value:'private value'}},
+ {type:2,id:5,tagName:'script',attributes:{src:'https://bad.test/code'}},
+ {type:2,id:6,tagName:'iframe',attributes:{srcdoc:'private value'}}
+ ]}}},'0000/0000/0001');
+ assert.match(JSON.stringify(snapshot),/Published text/);
+ assert.doesNotMatch(JSON.stringify(snapshot),/private value|bad|example|onclick|srcdoc/);
+ assert.equal(cleanEvent({type:3,timestamp:101,data:{source:5,text:'private value'}},''),undefined);
+});
