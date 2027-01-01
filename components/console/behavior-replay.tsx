@@ -8,6 +8,11 @@ import { Btn } from './ui';
 
 export type RecorderFrame = {
   rr: string;
+  seq?: number;
+  sid?: string;
+  pid?: string;
+  revision?: number;
+  updatedAt?: number;
   cdn: string;
   changes?: string;
   tail?: unknown[];
@@ -59,7 +64,7 @@ async function decode(frame: RecorderFrame, map: boolean) {
   const start = events[0].timestamp;
   const duration = Math.max(300, frame.limited ? 0 : frame.ms, ...events.map((e) => e.timestamp - start));
   events.push({ type: 5, timestamp: start + duration + 1, data: { tag: 'end', payload: null } });
-  return { events, duration };
+  return { events, duration, consumed: tail.length };
 }
 
 export function RecordedPage({
@@ -68,7 +73,15 @@ export function RecordedPage({
   onRestore,
   onHealth,
   onHeight,
+  follow,
 }: {
+  follow?: (seq: number) => Promise<
+    Pick<RecorderFrame, 'changes' | 'tail' | 'limited' | 'revision' | 'updatedAt' | 'sid' | 'pid' | 'ms'> & {
+      seq: number;
+      unchanged?: boolean;
+      ended?: boolean;
+    }
+  >;
   onHeight?: (height: number) => void;
   onHealth?: (info: string) => void;
   onRestore?: (ok: boolean) => void;
@@ -86,14 +99,16 @@ export function RecordedPage({
     [error, fail] = useState(false);
   const [health, status] = useState('');
   const map = !!anchors;
+  const [notice, notify] = useState('正在连接当前页面…');
   useEffect(() => {
     const host = root.current!;
     const timers: number[] = [];
+    let poll: number | undefined;
     let active = true,
       observer: ResizeObserver | undefined,
       interval: ReturnType<typeof setInterval> | undefined;
     (async () => {
-      const [{ Replayer }, { events, duration }] = await Promise.all([
+      const [{ Replayer }, { events, duration, consumed }] = await Promise.all([
         import('@rrweb/replay'),
         decode(frame, map),
       ]);
@@ -184,7 +199,68 @@ export function RecordedPage({
             seek(duration);
           }
         });
-      player.pause(Math.max(1, events[1].timestamp - events[0].timestamp + 1));
+      player.pause(follow ? duration : Math.max(1, events[1].timestamp - events[0].timestamp + 1));
+      if (follow && frame.seq) {
+        const start = events[0].timestamp;
+        let cursor = frame.seq,
+          seen = consumed,
+          latest = duration;
+        const tick = async () => {
+          if (!active) return;
+          if (!document.hidden) {
+            try {
+              const next = await follow(cursor);
+              if (!active) return;
+              if (
+                next.sid !== frame.sid ||
+                next.pid !== frame.pid ||
+                !Number.isInteger(next.seq) ||
+                next.seq < cursor ||
+                (!next.unchanged && next.revision !== frame.revision)
+              )
+                throw Error();
+              if (!next.unchanged) {
+                const raw = [
+                  ...(next.changes ? await unpack(next.changes, 480000) : []),
+                  ...(next.tail || []),
+                ];
+                if (!active) return;
+                if (raw.length > 1850 || !Number.isFinite(next.ms) || next.ms > 1800000) throw Error();
+                for (const item of raw.slice(seen)) {
+                  if (item?.type !== 3) continue;
+                  const event = cleanEvent(item, frame.cdn);
+                  if (!event || Math.abs(event.timestamp - start) > 1805000) continue;
+                  latest = Math.max(latest, event.timestamp - start);
+                  player.addEvent(event);
+                }
+                seen = Math.max(seen, raw.length);
+                cursor = next.seq;
+                latest = Math.max(latest, next.ms);
+                player.addEvent({
+                  type: 5,
+                  timestamp: start + latest + 1,
+                  data: { tag: 'end', payload: null },
+                });
+                player.pause(latest);
+              }
+              if (next.ended || next.limited || (next.updatedAt && Date.now() - next.updatedAt > 120000)) {
+                notify('该页已离开、暂停上报或到达录制上限，已停止跟看。');
+                return;
+              }
+              notify(
+                '当前页 · 最近上报 ' +
+                  (next.updatedAt ? new Date(next.updatedAt).toLocaleTimeString() : '—') +
+                  ' · 有操作时约每 8 秒批量同步，网络或流量限制可能延长间隔。',
+              );
+            } catch {
+              if (active) notify('连接已中断，已停止跟看。可退出后重新打开。');
+              return;
+            }
+          }
+          if (active) poll = window.setTimeout(tick, 4000);
+        };
+        void tick();
+      }
       observer = new ResizeObserver(fit);
       observer.observe(host.parentElement!);
       if (anchors && iframe.contentDocument?.body) observer.observe(iframe.contentDocument.body);
@@ -220,7 +296,7 @@ export function RecordedPage({
         onRestore?.(true);
       };
       for (const ms of [600, 2500]) timers.push(window.setTimeout(inspect, ms));
-      if (!map)
+      if (!map && !follow)
         interval = setInterval(() => {
           if (player.isPlaying()) seek(Math.min(duration, Math.max(0, player.getCurrentTime())));
         }, 90);
@@ -235,12 +311,13 @@ export function RecordedPage({
       active = false;
       timers.forEach((t) => window.clearTimeout(t));
       clearInterval(interval);
+      window.clearTimeout(poll);
       observer?.disconnect();
       instance.current?.destroy();
       instance.current = null;
       host.replaceChildren();
     };
-  }, [frame, map, anchors, onRestore, onHealth, onHeight]);
+  }, [frame, map, anchors, onRestore, onHealth, onHeight, follow]);
   const view = <div ref={root} className={'bv-rr' + (map ? ' bv-static' : '')} aria-hidden="true" />;
   if (error)
     return (
@@ -267,64 +344,70 @@ export function RecordedPage({
           {view}
         </div>
       </div>
-      <div className="bv-bar">
-        <Btn
-          primary
-          disabled={!duration}
-          aria-label={playing ? '暂停' : '播放'}
-          onClick={() => {
-            const p = instance.current;
-            if (!p) return;
-            if (playing) p.pause();
-            else p.play(t >= duration ? 0 : t);
-            play(!playing);
-          }}
-        >
-          {playing ? <Pause size={15} /> : t >= duration ? <RotateCcw size={15} /> : <Play size={15} />}
-        </Btn>
-        <span>
-          {clock(t)} / {clock(duration)}
-        </span>
-        <input
-          className="bv-flex"
-          aria-label="播放进度"
-          type="range"
-          min={0}
-          max={duration}
-          value={Math.round(t)}
-          onChange={(e) => {
-            const n = +e.target.value;
-            seek(n);
-            if (playing) instance.current?.play(n);
-            else instance.current?.pause(n);
-          }}
-        />
-        <select
-          aria-label="播放速度"
-          value={speed}
-          onChange={(e) => {
-            rate(+e.target.value);
-            instance.current?.setConfig({ speed: +e.target.value });
-          }}
-        >
-          {[0.5, 1, 2, 4].map((n) => (
-            <option key={n} value={n}>
-              {n}×
-            </option>
-          ))}
-        </select>
-        <label>
-          <input
-            type="checkbox"
-            checked={skip}
-            onChange={(e) => {
-              toggle(e.target.checked);
-              instance.current?.setConfig({ skipInactive: e.target.checked });
+      {follow ? (
+        <div role="status" className="fine">
+          {notice}
+        </div>
+      ) : (
+        <div className="bv-bar">
+          <Btn
+            primary
+            disabled={!duration}
+            aria-label={playing ? '暂停' : '播放'}
+            onClick={() => {
+              const p = instance.current;
+              if (!p) return;
+              if (playing) p.pause();
+              else p.play(t >= duration ? 0 : t);
+              play(!playing);
             }}
-          />{' '}
-          跳过空闲
-        </label>
-      </div>
+          >
+            {playing ? <Pause size={15} /> : t >= duration ? <RotateCcw size={15} /> : <Play size={15} />}
+          </Btn>
+          <span>
+            {clock(t)} / {clock(duration)}
+          </span>
+          <input
+            className="bv-flex"
+            aria-label="播放进度"
+            type="range"
+            min={0}
+            max={duration}
+            value={Math.round(t)}
+            onChange={(e) => {
+              const n = +e.target.value;
+              seek(n);
+              if (playing) instance.current?.play(n);
+              else instance.current?.pause(n);
+            }}
+          />
+          <select
+            aria-label="播放速度"
+            value={speed}
+            onChange={(e) => {
+              rate(+e.target.value);
+              instance.current?.setConfig({ speed: +e.target.value });
+            }}
+          >
+            {[0.5, 1, 2, 4].map((n) => (
+              <option key={n} value={n}>
+                {n}×
+              </option>
+            ))}
+          </select>
+          <label>
+            <input
+              type="checkbox"
+              checked={skip}
+              onChange={(e) => {
+                toggle(e.target.checked);
+                instance.current?.setConfig({ skipInactive: e.target.checked });
+              }}
+            />{' '}
+            跳过空闲
+          </label>
+        </div>
+      )}
     </>
   );
 }

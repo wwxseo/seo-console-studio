@@ -31,13 +31,49 @@ function box(a: any) {
       : !/[<>@]|\d[\d ()+-]{7,}\d|https?:\/\/|password/i.test(text))
   );
 }
+
+function validSignals(s: any, n: number, sampled: boolean) {
+  const indices = (list: any, max: number) =>
+    Array.isArray(list) &&
+    list.length <= max &&
+    new Set(list).size === list.length &&
+    list.every((i) => int(i, max - 1));
+  return (
+    s?.v === 1 &&
+    typeof s.light === 'boolean' &&
+    Object.keys(s).every((k) =>
+      ['v', 'light', 'heights', 'rage', 'dead', 'moves', 'fields', 'submitted'].includes(k),
+    ) &&
+    (s.heights === undefined ||
+      (Array.isArray(s.heights) &&
+        s.heights.length === n &&
+        s.heights.every((h: any) => int(h, 150000, 1)))) &&
+    indices(s.rage, n) &&
+    s.rage.every((i: number) => i >= 2) &&
+    indices(s.dead, n) &&
+    (!s.light || !s.dead.length) &&
+    indices(s.submitted, 64) &&
+    Array.isArray(s.moves) &&
+    s.moves.length <= (sampled && !s.light ? 96 : 0) &&
+    s.moves.every((p: any) => Array.isArray(p) && p.length === 2 && p.every((c) => int(c, 1000))) &&
+    Array.isArray(s.fields) &&
+    s.fields.length <= 24 &&
+    s.fields.every(
+      (p: any) =>
+        Array.isArray(p) &&
+        p.length === 7 &&
+        p.every((v, i) => int(v, [63, 127, 6, 255, 1800000, 255, 65535][i])),
+    ) &&
+    new Set(s.fields.map((p: number[]) => p[0] + ':' + p[1])).size === s.fields.length
+  );
+}
 export function validateBehavior(b: Item) {
   if (
     (b.revision !== undefined && !int(b.revision, 4294967295)) ||
     !id(b.sid) ||
     !id(b.pid) ||
     b.consent !== true ||
-    !int(b.seq, 36, 1) ||
+    !int(b.seq, b.signals ? 56 : 36, 1) ||
     !int(b.ms, 1800000) ||
     !int(b.w, 8192, 1) ||
     !int(b.v, 8192, 1) ||
@@ -92,6 +128,9 @@ export function validateBehavior(b: Item) {
     return false;
   const sampled = [...b.sid].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 0) % 5 === 0;
 
+  if (b.signals !== undefined && (b.format !== 2 || !validSignals(b.signals, clicks.length, sampled)))
+    return false;
+  if (b.ended !== undefined && typeof b.ended !== 'boolean') return false;
   if (b.format === 2) {
     if (
       (b.capture !== undefined &&
@@ -105,6 +144,8 @@ export function validateBehavior(b: Item) {
           'error',
           'started',
           'ready',
+          'oversize',
+          'encode',
         ].includes(b.capture) ||
           (b.capture === 'out') === sampled)) ||
       (b.limited !== undefined && typeof b.limited !== 'boolean') ||
@@ -196,18 +237,41 @@ export async function purgeBehavior(env: Env, user: string) {
 }
 export async function ingestBehavior(env: Env, user: string, site: string, b: Item) {
   if (!validateBehavior(b)) return;
+  // Two uploads can overlap when the visitor closes a tab during the first snapshot.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await persistBehavior(env, user, site, b);
+    } catch (e) {
+      if (!(e instanceof Issue && e.status === 409) || attempt === 2) throw e;
+    }
+  }
+}
+async function persistBehavior(env: Env, user: string, site: string, b: Item) {
   const day = dateAt(),
     key = prefix(site, day) + b.sid + ':' + b.pid;
   // Installation and Origin have already been verified. Require a matching recent visit.
   const visitKey = '@visits:' + encodeURIComponent(site) + ':' + day + ':' + b.sid;
-  const visit = (await read(env, user, visitKey, '')).value;
-  if (!visit) return;
-  const session = await decrypt(env, user, visitKey, visit);
-  const page = session.pages.find((p: Item) => p.id === b.pid && p.path === b.path);
-  if (!page || session.automatedClient || Date.now() - page.at > 1860000) return;
+  // The first visit POST can still be in flight. Only retry a validated early
+  // snapshot on the server. Never create a visit from a recording.
+  let session: Item | undefined, page: Item | undefined;
+  const delays = b.rr && b.seq <= 3 && b.ms <= 10000 ? [0, 80, 220] : [0];
+  for (const delay of delays) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const visit = (await read(env, user, visitKey, '')).value;
+    if (!visit) continue;
+    session = await decrypt(env, user, visitKey, visit);
+    if (!session || session.automatedClient) return;
+    page = session.pages.find((p: Item) => p.id === b.pid);
+    if (page) break;
+  }
+  if (!session || !page || page.path !== b.path || Date.now() - page.at > 1860000) return;
   const current = await read(env, user, key, '');
   const old = current.value ? await decrypt(env, user, key, current.value) : null;
-  if (old && old.seq >= b.seq) return;
+  if (old && old.seq >= b.seq) {
+    if (old.rrweb || !b.rr || old.format !== 2 || old.revision !== b.revision || old.path !== b.path) return;
+    // Late initial snapshot. Keep the latest counters and any cumulative end patch.
+    b = { ...b, ...old, capture: 'ready', limited: !old.pending || old.pending.limited, ...old.pending };
+  }
   const { sid, pid, path, w, h, v, ms, depth, seq, clicks, layout, updates, events } = b;
   if (old && (old.format === 2) !== (b.format === 2)) return;
   const rrweb = b.format === 2 && !!(b.rr || old?.rrweb);
@@ -218,7 +282,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
       const stored = old.blob
         ? await (await env.BUCKET?.get(old.blob))?.text()
         : (await read(env, user, '@frame:' + key, '')).value;
-      if (!stored) return;
+      if (!stored) throw new Issue(409, '请重试');
       recording = await decrypt(env, user, '@frame:' + key, stored);
     } else {
       recording.rr = b.rr;
@@ -246,6 +310,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
       ? {
           format: 2,
           targets: b.targets,
+          ...(b.signals ? { signals: b.signals, updatedAt: Date.now(), ended: !!b.ended } : {}),
           ...(b.revision !== undefined ? { revision: b.revision } : {}),
           rrweb,
           ...(b.capture ? { capture: b.capture } : {}),
@@ -263,6 +328,19 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
     country: session.country || '',
     replay,
   };
+  // Hold a validated final patch in the encrypted index only until the delayed base arrives.
+  if (
+    !rrweb &&
+    b.capture === 'ready' &&
+    b.format === 2 &&
+    (b.changes !== undefined || b.tail !== undefined)
+  ) {
+    row.pending = {
+      changes: b.changes || '',
+      tail: (b.tail || []).map((e: any) => cleanEvent(e, '0000/0000/0000')).filter(Boolean),
+      limited: !!b.limited,
+    };
+  }
   let frame = '';
   if (replay) {
     frame = await encrypt(env, user, '@frame:' + key, recording);
@@ -287,7 +365,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
           )
           .bind(user, '@frame:' + key, JSON.stringify(frame), saved),
       ]);
-      if (!result[0].meta.changes) return;
+      if (!result[0].meta.changes) throw new Issue(409, '请重试');
     } else await put(env, user, key, sealed, current.updated);
   } catch (error) {
     if (row.blob) await env.BUCKET?.delete(row.blob);
@@ -311,6 +389,12 @@ export async function behaviorReport(
     const key = start + b.sid + ':' + b.pid;
     const value = (await read(env, user, key, '')).value;
     const row = value ? await decrypt(env, user, key, value) : null;
+    if (b.afterSeq !== undefined) {
+      if (!int(b.afterSeq, 56, 1) || !enabled || !row?.rrweb || !row?.signals)
+        throw new Issue(400, '无法跟随该录像。');
+      if (b.afterSeq === row.seq)
+        return { sid: b.sid, pid: b.pid, seq: row.seq, unchanged: true, updatedAt: row.updatedAt };
+    }
     const frame =
       row?.replay &&
       (row.blob
@@ -318,7 +402,13 @@ export async function behaviorReport(
         : (await read(env, user, '@frame:' + key, '')).value);
     if (!frame) throw new Issue(404, '未找到这段录像。');
     const { blob, ...info } = row;
-    return { ...info, ...(await decrypt(env, user, '@frame:' + key, frame)) };
+    const recording = await decrypt(env, user, '@frame:' + key, frame);
+    if (b.afterSeq !== undefined) {
+      const { sid, pid, seq, revision, ms, updatedAt, ended } = info;
+      const { changes, tail, limited } = recording;
+      return { sid, pid, seq, revision, ms, updatedAt, ended, changes, tail, limited };
+    }
+    return { ...info, ...recording };
   }
   if (!b.cursor) await purgeBehavior(env, user);
   const after = typeof b.cursor === 'string' && /^[\w-]{10,64}:[\w-]{10,64}$/.test(b.cursor) ? b.cursor : '';
@@ -330,7 +420,7 @@ export async function behaviorReport(
     .all<{ pref_key: string; value: string }>();
   const rows = await Promise.all(
     data.results.slice(0, 150).map(async (r) => {
-      const { blob, ...row } = await decrypt(env, user, r.pref_key, JSON.parse(r.value));
+      const { blob, pending, ...row } = await decrypt(env, user, r.pref_key, JSON.parse(r.value));
       return row;
     }),
   );

@@ -1,3 +1,4 @@
+import { diagnostics } from './behavior-signals';
 import { controls, describe, ignore } from './behavior-target';
 window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, recorder }) => {
   if (!allowed() || window.__studioBehaviorActive) return;
@@ -20,7 +21,12 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
   const clicks = [],
     targets = [],
     pending = new Set();
-  let seq = 0,
+  let signals,
+    dimensions,
+    liveTimer,
+    pulses = 0,
+    liveBudget = 160000,
+    seq = 0,
     depth = 0,
     dirty = true,
     waiting = false,
@@ -36,6 +42,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
     clearInterval(timer);
     clearTimeout(expire);
     clearTimeout(initial);
+    clearTimeout(liveTimer);
     for (const job of pending) job.abort();
     rr = '';
     patch = null;
@@ -59,7 +66,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
       depth = reach;
       dirty = true;
     }
-    return { w, v, h, depth };
+    return (dimensions = { w, v, h, depth });
   }
   function scroll() {
     if (waiting) return;
@@ -69,14 +76,14 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
       if (ok()) measure();
     }, 200);
   }
-  async function send(end = false) {
-    if (!ok() || seq >= 36) return;
+  async function send(end = false, ended = false, pulse = false) {
+    if (!ok() || seq >= 56) return;
     if (sending && !end) {
       again = true;
       return;
     }
     const dims = measure();
-    if (!dims.w || !dims.v || (!dirty && !patch)) return;
+    if (!dims.w || !dims.v || (!dirty && !patch) || (!end && seq >= 55)) return;
     const b = {
       install,
       sid,
@@ -94,21 +101,32 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
       updates: [],
       ms: cap(performance.now() - start, limit),
       consent: true,
+      signals: signals.snapshot(),
     };
     if (patch) Object.assign(b, patch());
-    if (rr && (!end || rr.length < 34000) && !sending) Object.assign(b, { rr, cdn });
+    if (ended) b.ended = true;
+    if (rr && (!end || rr.length < 50000) && !sending) Object.assign(b, { rr, cdn });
     let body = JSON.stringify(b);
     const bytes = new TextEncoder();
-    if (end && bytes.encode(body).length > 59000) {
+    if (
+      (end || (!b.rr && !b.changes) || body.length > 410000) &&
+      bytes.encode(body).length > (end ? 59000 : b.rr || b.changes ? 465000 : 40960)
+    ) {
       delete b.tail;
-      delete b.rr;
-      delete b.cdn;
+      if (end) {
+        delete b.rr;
+        delete b.cdn;
+      }
       b.limited = true;
       body = JSON.stringify(b);
     }
-    if (end && bytes.encode(body).length > 59000) {
+    if (end && body.length > 29000 && bytes.encode(body).length > 59000) {
       delete b.changes;
       body = JSON.stringify(b);
+    }
+    if (pulse && (liveBudget -= bytes.encode(body).length) < 0) {
+      seq--;
+      return;
     }
     dirty = false;
     const job = new AbortController();
@@ -139,12 +157,14 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
       }
     }
   }
-  const initial = setTimeout(() => send(), 5000);
+  const initial = setTimeout(() => {
+    if (!seq) send();
+  }, 1800);
   const timer = setInterval(() => {
     if (ok() && !document.hidden) send();
   }, 60000);
   const expire = setTimeout(() => {
-    send(true);
+    send(true, true);
     setTimeout(stop, 1200);
   }, limit);
   document.addEventListener('visitorConsentCollected', ok, options);
@@ -152,8 +172,8 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
   window.addEventListener('resize', scroll, options);
   window.addEventListener(
     'pagehide',
-    () => {
-      if (dirty || (!document.hidden && patch)) send(true);
+    (event = {}) => {
+      if (dirty || (!document.hidden && patch)) send(true, !event.persisted);
     },
     options,
   );
@@ -198,6 +218,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
         fixed ? 1 : 0,
       ]);
       dirty = true;
+      signals.click(el, clicks.length - 1, x, y, h);
     },
     options,
   );
@@ -221,7 +242,37 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
         : weak
           ? 'device'
           : 'pending';
+  signals = diagnostics({
+    options,
+    ok,
+    dirty: () => {
+      dirty = true;
+    },
+    portable: handheld,
+    light: weak || network?.saveData || /2g/.test(network?.effectiveType),
+  });
   if (capture !== 'pending') return;
+  // Only sampled, active pages. Bound additional sends and reserve the final packet.
+  function activity(event) {
+    if (event.source === 1)
+      signals.motion(event.positions[event.positions.length - 1], dimensions.w, dimensions.h);
+    if (
+      liveTimer ||
+      liveBudget <= 0 ||
+      document.hidden ||
+      pulses >= 20 ||
+      seq >= 52 ||
+      ![1, 2, 3, 4, 6].includes(event.source)
+    )
+      return;
+    liveTimer = setTimeout(() => {
+      liveTimer = 0;
+      if (ok() && !document.hidden && patch && seq < 52 && !sending) {
+        pulses++;
+        send(false, false, true);
+      }
+    }, 8000);
+  }
   function skip(reason) {
     capture = reason;
     dirty = true;
@@ -233,19 +284,33 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
     if (window.requestIdleCallback) requestIdleCallback(fn);
     else setTimeout(fn, 350);
   }
+  // A tab may go into the background between load and idle. Retry only on visibility.
+  let loading = false;
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (!document.hidden && capture === 'pending' && !loading && ok()) idle(load);
+    },
+    options,
+  );
   function load() {
-    if (!ok() || document.hidden) return;
+    if (loading || capture !== 'pending' || !ok() || document.hidden) return;
+    loading = true;
     if (large()) return skip('large');
     function run() {
       idle(() => {
+        loading = false;
         if (!ok() || document.hidden) return;
         if (large()) return skip('large');
         if (!window.studioRecorderV2) return skip('error');
         capture = 'started';
+        dirty = true;
         window.studioRecorderV2?.({
           shop,
           ok,
           signal,
+          failed: skip,
+          activity,
           ready: (encoded, number, getPatch) => {
             if (!ok()) return;
             capture = 'ready';
@@ -253,12 +318,9 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
             cdn = number;
             patch = getPatch;
             dirty = true;
-            setTimeout(
-              () => {
-                if (rr) send();
-              },
-              Math.max(0, 900 - (performance.now() - start)),
-            );
+            setTimeout(() => {
+              if (rr) send();
+            }, 0);
           },
         });
       });

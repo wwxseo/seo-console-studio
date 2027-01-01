@@ -11,6 +11,7 @@ import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
 import { BehaviorPanel, SessionReplay, Quality, useBehavior } from './behavior';
 import { Btn, TotalStrip, Seg } from './ui';
+import { ClickIssues, FormMetrics, CustomFunnel } from './behavior-insights';
 import { VisitorConversion } from './visitor-conversion';
 import type { Drill } from './visitor-metrics';
 const modules = ['实时访客', '流量分析', '页面分析', '转化分析'];
@@ -163,6 +164,7 @@ function Report({ site }: { site: string }) {
   const [playing, play] = useState('');
   const [group, selectGroup] = useState('');
   const [linked, link] = useState<{ label: string; ids: Set<string> }>();
+  const [conversion, convert] = useState('转化概览');
   const [pageMode, view] = useState('点击热力图');
   function resetDrill() {
     setFocus({ key: '', label: '' });
@@ -282,6 +284,7 @@ function Report({ site }: { site: string }) {
             playing ? (
               <SessionReplay
                 key={playing}
+                online={online(selected) && selected.pages.at(-1)?.id === playing && !!data?.enabled}
                 site={site}
                 day={data!.day}
                 sid={detail}
@@ -588,20 +591,23 @@ function Report({ site }: { site: string }) {
                 <div className="panel p20 stack">
                   {behavior.enabled && (
                     <Seg
-                      options={['点击热力图', '滚动热力图', '入口与流向']}
+                      options={['点击热力图', '滚动热力图', '鼠标移动', '异常点击', '入口与流向']}
                       aria="页面分析视图"
                       value={pageMode}
                       onChange={(v) => {
                         view(v);
+                        selectGroup('');
                         resetDrill();
                       }}
                     />
                   )}
-                  {behavior.enabled && pageMode !== '入口与流向' ? (
+                  {behavior.enabled && pageMode === '异常点击' ? (
+                    <ClickIssues visits={base} behavior={behavior} drill={drill} reset={resetDrill} />
+                  ) : behavior.enabled && pageMode !== '入口与流向' ? (
                     <BehaviorPanel
                       mode={pageMode}
                       reset={resetDrill}
-                      key={group}
+                      key={group + pageMode}
                       site={site}
                       data={behavior}
                       day={data.day}
@@ -621,7 +627,35 @@ function Report({ site }: { site: string }) {
                 </div>
               )}
               {module === 3 && (
-                <VisitorConversion reset={resetDrill} visits={base} behavior={behavior} drill={drill} />
+                <>
+                  {behavior.enabled && (
+                    <div className="row wrap">
+                      <Seg
+                        aria="转化分析视图"
+                        options={['转化概览', '自定义漏斗', '表单字段']}
+                        value={conversion}
+                        onChange={(v) => {
+                          convert(v);
+                          resetDrill();
+                        }}
+                      />
+                    </div>
+                  )}
+                  {behavior.enabled && conversion === '自定义漏斗' ? (
+                    <CustomFunnel
+                      key={site}
+                      site={site}
+                      reset={resetDrill}
+                      visits={base}
+                      behavior={behavior}
+                      drill={drill}
+                    />
+                  ) : behavior.enabled && conversion === '表单字段' ? (
+                    <FormMetrics reset={resetDrill} visits={base} behavior={behavior} drill={drill} />
+                  ) : (
+                    <VisitorConversion reset={resetDrill} visits={base} behavior={behavior} drill={drill} />
+                  )}
+                </>
               )}
               <VisitorHistory
                 site={site}

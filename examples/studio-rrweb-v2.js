@@ -8,7 +8,7 @@ async function zip(json) {
   for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(raw);
 }
-window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
+window.studioRecorderV2 = ({ shop, ok, signal, ready, failed, activity }) => {
   if (!ok()) return;
   const cdn = String(shop).padStart(12, '0').match(/.{4}/g).join('/');
   const encoder = new TextEncoder(),
@@ -40,6 +40,10 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
     if (blocked(el)) return null;
     return n === el && el.matches(controls) ? identity(el) : '';
   };
+  function abandon(reason = 'encode') {
+    if (!signal.aborted) failed?.(reason);
+    stop();
+  }
   function stop() {
     halted = true;
     queueMicrotask(() => {
@@ -107,7 +111,8 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
             el.sheet &&
             !el.sheet.disabled &&
             ((url.origin === location.origin && url.pathname.startsWith('/cdn/shop/')) ||
-              (url.origin === 'https://cdn.shopify.com' && url.pathname.startsWith('/s/files/1/' + cdn + '/')))
+              (url.origin === 'https://cdn.shopify.com' &&
+                url.pathname.startsWith('/s/files/1/' + cdn + '/')))
           ) {
             const rules = el.sheet.cssRules;
             for (; j < rules.length && total < 1300000; j++) {
@@ -143,12 +148,13 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
           known = new WeakMap();
           const event = cleanEvent(raw, cdn, lookup);
           known = new WeakMap();
-          if (!event) return stop();
+          if (!event) return abandon();
           const json = JSON.stringify([meta, event]);
-          if (length(json) > 3600000) return stop();
+          if (length(json) > 3600000) return abandon('oversize');
           zip(json)
             .then((rr) => {
-              if (!ok() || rr.length > 390000) return stop();
+              if (!ok()) return stop();
+              if (rr.length > 390000) return abandon('oversize');
               ready(rr, cdn, () => {
                 const tail = hist.slice(packed),
                   parts = [];
@@ -161,7 +167,7 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
                 return { changes: prev, tail: parts, limited: halted || parts.length < tail.length };
               });
             })
-            .catch(stop);
+            .catch(() => abandon());
         });
         return;
       }
@@ -173,6 +179,7 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
         const len = length(JSON.stringify(event));
         if (hist.length >= 1600 || size + len > 460000) return stop();
         hist.push(event);
+        activity?.(event.data);
         size += len;
         changed = true;
         if (hist.length - packed === 15 || len > 4000) idle(compress);
@@ -201,6 +208,6 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
       errorHandler: () => true,
     });
   } catch {
-    stop();
+    abandon();
   }
 };
