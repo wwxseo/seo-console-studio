@@ -7,6 +7,7 @@ import { VisitTable, useVisitWidths } from './visit-columns';
 import { VisitorHistory } from './visitor-history';
 import { Insights } from './visit-insights';
 import { analyze, suspect, confidence } from './visit-analysis';
+import { liveVisibility, onlineAt, type LiveVisit } from './visitor-visibility';
 import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
 import { BehaviorPanel, SessionReplay, Quality, useBehavior } from './behavior';
@@ -131,7 +132,7 @@ function Report({ site }: { site: string }) {
           rows.push(...res.visits.map(summarize));
           cursor = res.cursor;
         } while (cursor);
-        setData({ ...res, rows: rows.sort((a, b) => b.last - a.last) });
+        setData({ ...res, asOf: Date.now(), rows: rows.sort((a, b) => b.last - a.last) });
         setError('');
       } catch (e) {
         if (!stop) setError(String(e));
@@ -204,6 +205,7 @@ function Report({ site }: { site: string }) {
           ? {
               ...r,
               intent: true,
+              quoted: true,
               pages: r.pages.map((page: Obj) =>
                 behavior.byPage.get(r.sid + ':' + page.id)?.targets?.some((t) => t[2] === 2)
                   ? { ...page, events: [...page.events, '询价点击'] }
@@ -214,11 +216,24 @@ function Report({ site }: { site: string }) {
       ),
     [data?.rows, behavior.quotes, behavior.byPage],
   );
-  const rows: Obj[] = useMemo(
-      () => (filters.hideBots ? original.filter((r) => !r.warning) : original),
-      [original, filters.hideBots],
-    ),
-    online = (r: Obj) => Date.now() - r.last < 120000;
+  // Keep real-time defaults out of the analytics modules and multi-day reports.
+  const live = module === 0;
+  const hideBots = live ? filters.liveBots !== false : !!filters.hideBots;
+  const hideShort = live && filters.hideShort !== false;
+  const asOf = data?.asOf || 0;
+  const online = (r: Obj) => onlineAt(r.last, asOf);
+  const pending = live && available && !!behavior.status;
+  const { rows, bots, short } = useMemo(() => {
+    if (live)
+      return liveVisibility(
+        original as (Obj & LiveVisit)[],
+        asOf,
+        hideBots && !pending,
+        hideShort && !pending,
+      );
+    const rows = hideBots ? original.filter((r) => !r.warning) : original;
+    return { rows, bots: original.length - rows.length, short: 0 };
+  }, [live, original, asOf, hideBots, hideShort, pending]);
   const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
   const [focus, setFocus] = useState({ key: '', label: '' });
   const pool = useMemo(() => (filters.wa ? rows.filter((r) => r.waCount) : rows), [rows, filters.wa]);
@@ -232,7 +247,7 @@ function Report({ site }: { site: string }) {
           (!filters.intent || r.intent) &&
           (!filters.online || online(r)),
       ),
-    [pool, filters, available, behavior.quotes],
+    [pool, filters, available, behavior.quotes, asOf],
   );
   const stats = useMemo(() => analyze(base as Parameters<typeof analyze>[0], data?.day), [base, data?.day]);
   const listOnly = !!filters.video && available && module === 0;
@@ -455,14 +470,30 @@ function Report({ site }: { site: string }) {
                     在线
                   </label>
                 )}
-                <label title="仅影响当前统计、列表和导出，取消勾选恢复">
+                <label
+                  title={
+                    live
+                      ? '按爬虫网段和异常频率判断。在线、有联系或短时多页访问保留显示。'
+                      : '仅影响当前统计、列表和导出，取消勾选恢复'
+                  }
+                >
                   <input
                     type="checkbox"
-                    checked={!!filters.hideBots}
-                    onChange={(e) => filter('hideBots', e.target.checked)}
+                    checked={hideBots}
+                    onChange={(e) => filter(live ? 'liveBots' : 'hideBots', e.target.checked)}
                   />{' '}
-                  隐藏疑似机器人{filters.hideBots ? '（已隐藏 ' + (original.length - rows.length) + '）' : ''}
+                  隐藏疑似机器人{!live && hideBots ? '（已隐藏 ' + bots + '）' : ''}
                 </label>
+                {live && (
+                  <label title="仅隐藏已离线、单页可见不足 10 秒且没有联系或询价点击的会话。疑似机器人单独筛选。">
+                    <input
+                      type="checkbox"
+                      checked={hideShort}
+                      onChange={(e) => filter('hideShort', e.target.checked)}
+                    />{' '}
+                    隐藏低互动访问（&lt;10 秒）
+                  </label>
+                )}
                 <label title="有联系事件、询价点击、浏览两款产品或可见满三分钟">
                   <input
                     type="checkbox"
@@ -498,18 +529,48 @@ function Report({ site }: { site: string }) {
                 <WhatsAppCheck checked={!!filters.wa} onChange={(checked) => filter('wa', checked)} />
               </div>
               <div className="v3-scope fine">
-                {data.day} · 当日 {original.length} 条会话 · 基础筛选 {base.length} 条
-                {listOnly ? ' · 仅有回放只筛选明细' : ''}
-                <button
-                  className="bare v3-link"
-                  onClick={() => {
-                    setFilters({});
-                    resetDrill();
-                    selectGroup('');
-                  }}
-                >
-                  重置筛选
-                </button>
+                <span role="status" style={{ lineHeight: 1.65 }}>
+                  <span style={{ display: 'inline-block' }}>
+                    {data.day} · 当日 {original.length} 条会话 · 基础筛选 {base.length} 条
+                  </span>{' '}
+                  {live && (hideBots || hideShort) && (
+                    <span style={{ display: 'inline-block' }}>
+                      {pending ? (
+                        '询价数据尚未就绪，暂不隐藏会话'
+                      ) : (
+                        <>
+                          已隐藏 {bots + short} 条（疑似机器人 {bots} · 低互动 {short}）
+                        </>
+                      )}
+                    </span>
+                  )}
+                  {listOnly ? ' · 仅有回放只筛选明细' : ''}
+                </span>
+                <span className="row wrap">
+                  {live && bots + short > 0 && (
+                    <button
+                      type="button"
+                      className="bare v3-link"
+                      onClick={() => {
+                        resetDrill();
+                        setFilters({ ...filters, liveBots: false, hideShort: false });
+                      }}
+                    >
+                      显示已隐藏会话
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="bare v3-link"
+                    onClick={() => {
+                      setFilters({});
+                      resetDrill();
+                      selectGroup('');
+                    }}
+                  >
+                    重置筛选
+                  </button>
+                </span>
               </div>
             </div>
           </div>
