@@ -2017,3 +2017,40 @@ test('strategy separates note counts from complete unique URL samples and ignore
   x.pageChanges[3].after++;
   assert.equal(strategyRows([x])[0].pages, 0);
 });
+
+test('Behavior replay requires an allowed installation, owner, recent matching visit and safe structured events', async()=>{
+ for(const r2 of [false,true]){
+  const env=environment(),site_url='https://shop.example.org/', objects=new Map();
+  if(r2)env.BUCKET={async put(k,v){objects.set(k,v)},async get(k){return objects.has(k)?{text:async()=>objects.get(k)}:null},async delete(keys){for(const k of [keys].flat())objects.delete(k)}};
+  const control=(action,params={},who=owner)=>call(env,'/api/visitors',{site_url,action,...params},{},who);
+  await require('../lib/seo/store.ts').put(env,'u1','@sites:registry:v1',{entries:[{site:site_url}]},0);
+  const {install}=await (await control('enable')).json();
+  const sid=Array.from({length:10},(_,i)=>'session-000'+i).find(s=>[...s].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,0)%5===0);
+  const pid='page-000001',context={sid,pid},base={install,...context,path:'/products/item'};
+  const headers={origin:'https://shop.example.org','user-agent':'Browser'};
+  const post=(extra={},h=headers)=>call(env,'/api/behavior',{...base,consent:true,w:440,h:1200,v:680,depth:700,seq:1,ms:8200,clicks:[[222,333]],events:[[0,0,0,0],[100,2,120,360]],updates:[],layout:[[2,10,15,180,48,21,'Sample tile']],...extra},h,{});
+  const list=async()=> (await (await control('behavior')).json()).rows;
+  await post();assert.deepEqual(await list(),[]);
+  await call(env,'/api/visit',base,headers,{});
+  for(const bad of [{path:'/account'},{path:'/products/other'},{consent:false},{events:[[0,3,1,2]]},{clicks:[[0,1001]]},{layout:[[1,1,1,10,10,12,'https://bad.test/path']]},{layout:[[2,1,1,10,10,12,'a@example.org']]},{extra:'x'.repeat(40961)}])await post(bad);
+  await post({},{...headers,origin:'https://other.example.org'});
+  assert.deepEqual(await list(),[]);
+  await post();await post({seq:3,depth:920});await post({seq:2});
+  const rows=await list();
+  assert.equal(rows.length,1);assert.equal(rows[0].depth,920);assert.ok(!rows[0].blob&&!rows[0].layout);
+  assert.equal((await control('replay',context,{})).status,401);
+  assert.equal((await control('replay',context,{...owner,'x-workspace-user-email':'other@example.org'})).status,403);
+  assert.equal((await control('replay',{...context,site_url:'https://other.example.org/'})).status,404);
+  const replay=await (await control('replay',context)).json();
+  assert.equal(replay.layout[0][6],'Sample tile');assert.equal(replay.events.length,2);
+  assert.equal(objects.size,r2?1:0);
+  assert.ok(!JSON.stringify([...objects.values(),...env.sql.prepare('SELECT value FROM preferences').all()]).includes('Sample tile'));
+  await control('disable');await post({seq:4});assert.equal((await list())[0].seq,3);
+  const {dateAt}=require('../lib/seo/store.ts');
+  assert.equal((await control('behavior',{day:dateAt(-15)})).status,400);
+  const real=Date.now;
+  try{Date.now=()=>real()+16*86400000;await list();assert.equal(objects.size,0);
+    assert.equal(env.sql.prepare("SELECT COUNT(*) n FROM preferences WHERE pref_key LIKE '%@behavior:%'").get().n,0);
+  }finally{Date.now=real}
+ }
+});

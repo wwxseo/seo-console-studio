@@ -50,8 +50,8 @@ async function boot() {
     const url = new URL(input.url || '/', config.origin);
     if (url.origin !== config.origin || url.username || url.password) return fail(403, '地址不匹配。');
     const path = url.pathname;
-    if (demo && ['/api/visit', '/api/visitors'].includes(path)) return fail(403, '演示模式禁用采集。');
-    if (path !== '/api/visit' && input.headers.origin && input.headers.origin !== config.origin) return fail(403, '来源不匹配。');
+    if (demo && ['/api/visit', '/api/behavior', '/api/visitors'].includes(path)) return fail(403, '演示模式禁用采集。');
+    if (path !== '/api/visit' && path !== '/api/behavior' && input.headers.origin && input.headers.origin !== config.origin) return fail(403, '来源不匹配。');
     if (path === '/healthz' && method === 'GET') return Response.json({ ok: true });
     // Never copy client-provided identity headers or proxy headers.
     const headers = new Headers();
@@ -76,7 +76,7 @@ async function boot() {
       !path.startsWith('/api/v1/')
     )
       return fail(403, '仅接受同源请求。');
-    const max = path === '/api/visit' ? 2048 : path === '/login' ? 8192 : ['/api/prefs', '/api/access'].includes(path) ? 8000000 : 768000;
+    const max = path === '/api/behavior' ? 40960 : path === '/api/visit' ? 2048 : path === '/login' ? 8192 : ['/api/prefs', '/api/access'].includes(path) ? 8000000 : 768000;
     let body: string | undefined;
     if (method === 'POST') {
       if (Number(input.headers['content-length']) > max) return fail(413, '内容过大。');
@@ -106,7 +106,7 @@ async function boot() {
       return html(authPage(200, true));
     }
     if (path === '/mcp' || path.startsWith('/api/')) {
-      const service = path === '/api/visit' || path === '/mcp' || path === '/api/mcp' || path.startsWith('/api/v1/');
+      const service = path === '/api/behavior' || path === '/api/visit' || path === '/mcp' || path === '/api/mcp' || path.startsWith('/api/v1/');
       if (!actor && !service) return fail(401, '请先登录工作台。');
       if (
         demo &&
@@ -147,7 +147,7 @@ async function boot() {
   const server = createServer(async (req, res) => {
     res.setHeader(
       'content-security-policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'" +
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'" +
         (demo ? '' : ' https://*.wikipedia.org') +
         "; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );

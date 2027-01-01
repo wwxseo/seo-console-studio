@@ -1,0 +1,103 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const code = fs.readFileSync(require.resolve('../examples/studio-behavior-v1.js'), 'utf8');
+function simulate(sid, allowed = true) {
+  const timers = [],
+    events = {},
+    uploads = [];
+  let t = 0,
+    reads = 0;
+  const listen = (key, cb, opts) => (events[key] = (e) => !opts.signal.aborted && cb(e));
+  const scope = {
+    document: {
+      documentElement: { scrollHeight: 2000 },
+      addEventListener: listen,
+      querySelectorAll() {
+        reads++;
+        return [];
+      },
+    },
+    innerWidth: 460,
+    innerHeight: 600,
+    scrollY: 0,
+    location: { pathname: '/pages/example' },
+    AbortController,
+    TextEncoder,
+    performance: { now: () => t },
+    addEventListener: listen,
+    requestIdleCallback: (f) => f(),
+    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    setInterval: () => 1,
+    clearTimeout() {},
+    clearInterval() {},
+    fetch: async (url, init) => {
+      uploads.push(JSON.parse(init.body));
+      assert.equal(init.credentials, 'omit');
+    },
+  };
+  scope.window = scope;
+  vm.runInNewContext(code, scope);
+  scope.studioBehaviorV1({
+    allowed: () => allowed,
+    sid,
+    path: scope.location.pathname,
+    shop: '10000000000',
+    pid: 'page-000001',
+    install: 'demo-install',
+    endpoint: 'https://studio.example.org/api/behavior',
+  });
+  return {
+    events,
+    uploads,
+    scope,
+    reads,
+    fire(ms) {
+      t = ms;
+      timers.find((x) => x.ms === ms)?.fn();
+    },
+    deny() {
+      allowed = false;
+      events.visitorConsentCollected?.();
+    },
+  };
+}
+test('No consent, no recording or interactions. Stop and discard on withdrawal.', () => {
+  const sample = Array.from({ length: 20 }, (_, i) => 'sample-session-' + i).find(
+    (s) => [...s].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 0) % 5 === 0,
+  );
+  const disabled = simulate(sample, false);
+  assert.equal(disabled.reads, 0);
+  assert.deepEqual(disabled.events, {});
+  const s = simulate(sample);
+  assert.equal(s.reads, 2); // media and headings first, then supporting text
+  const e = {
+    isTrusted: true,
+    target: { closest: () => false },
+    pageX: 230,
+    pageY: 200,
+    clientX: 230,
+    clientY: 200,
+  };
+  s.events.click({ ...e, target: { closest: () => true } });
+  s.events.click(e);
+  s.scope.scrollY = 1000;
+  s.fire(5500);
+  assert.equal(s.uploads.length, 1);
+  assert.deepEqual(s.uploads[0].clicks, [[500, 100]]);
+  assert.equal(s.uploads[0].depth, 800);
+  assert.ok(s.uploads[0].events.some((e) => e[1] === 2));
+  s.deny();
+  s.events.click(e);
+  s.events.pagehide();
+  assert.equal(s.uploads.length, 1);
+});
+test('Unsampled sessions have no layout reads, motion listeners or replay payload', () => {
+  const s = simulate('session-unsampled-002');
+  assert.equal(s.reads, 0);
+  assert.equal(s.events.pointermove, undefined);
+  s.fire(5500);
+  assert.deepEqual(s.uploads[0].layout, []);
+  assert.deepEqual(s.uploads[0].events, []);
+});

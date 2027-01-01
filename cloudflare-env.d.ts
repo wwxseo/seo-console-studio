@@ -16,7 +16,11 @@ declare namespace Cloudflare {
   }
 }
 
-type R2Bucket = never;
+interface R2Bucket {
+  get(key:string):Promise<{text():Promise<string>}|null>;
+  put(key:string,value:string):Promise<unknown>;
+  delete(key:string|string[]):Promise<unknown>;
+}
 type SqlResult<T = Record<string, unknown>> = { results: T[]; meta: { changes: number } };
 interface D1PreparedStatement {
   bind(...args: any[]): D1PreparedStatement;

@@ -9,6 +9,7 @@ import { Insights } from './visit-insights';
 import { analyze,suspect,confidence } from './visit-analysis';
 import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
+import { BehaviorTabs } from './behavior';
 import { Btn, TotalStrip } from './ui';
 import { countryName } from './filter-model';
 function VisitorIP({ ip }: { ip: string }) {
@@ -74,7 +75,7 @@ function summarize(r: Obj) {
 }
 export function Visitors() {
   const { site } = useWork();
-  return <Report key={site} site={site} />;
+  return <BehaviorTabs key={site} site={site}><Report site={site} /></BehaviorTabs>;
 }
 function Report({ site }: { site: string }) {
   const shop = /^https:\/\/[a-z0-9.-]+\/?$/i.test(site)

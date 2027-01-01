@@ -1,3 +1,4 @@
+import {behaviorReport,ingestBehavior} from './behavior';
 import { classify } from './traffic';
 import {locate, type EdgeLocation} from './visit-location';
 import { encrypt, decrypt } from './accounts';
@@ -75,6 +76,7 @@ export function mergeVisit(old: Item | null, b: Item, now: number, edge:EdgeLoca
   };
 }
 async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
+  const behavior=new URL(req.url).pathname==='/api/behavior';
   const origin = req.headers.get('origin');
   if (
     req.method !== 'POST' ||
@@ -91,7 +93,7 @@ async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((bytes += value.length) > 2048) {
+    if ((bytes += value.length) > (behavior ? 40960 : 2048)) {
       await reader.cancel();
       return;
     }
@@ -105,6 +107,7 @@ async function accept(req: Request, env: Cloudflare.Env, edge:EdgeLocation) {
   if (!entry.value) return;
   const { user, site } = await decrypt(env, directory, b.install, entry.value);
   if (new URL(site).origin !== origin) return;
+  if(behavior){if(!b.automatedClient)await ingestBehavior(env,user,site,b);return;}
   const start = prefix(site, dateAt()),
     key = start + b.sid;
   for (let i = 0; i < 3; i++) {
@@ -164,6 +167,7 @@ export async function visitorControl(env: Cloudflare.Env, user: string, b: Item)
     );
   }
   const enabled = !!install && !!(await read(env, directory, install, '')).value;
+  if(b.action==='behavior'||b.action==='replay')return behaviorReport(env,user,site,day,b,enabled);
   const start = prefix(site, day);
   const rows = await needDB(env)
     .prepare(

@@ -212,7 +212,7 @@ async function eventList() {
 export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeLocation) {
   const url = new URL(req.url);
   try {
-    if (url.pathname === '/api/visit') return collectVisit(req, env, location);
+    if (url.pathname === '/api/visit' || url.pathname === '/api/behavior') return collectVisit(req, env, location);
     if (url.pathname.startsWith('/api/v1/')) {
       const path = url.pathname.slice(8);
       if (req.method === 'GET') {
