@@ -65,7 +65,9 @@ async function decode(frame: RecorderFrame, map: boolean) {
 export function RecordedPage({
   frame,
   anchors,
+  onRestore,
 }: {
+  onRestore?: (ok: boolean) => void;
   frame: RecorderFrame;
   anchors?: (bounds: Bounds) => void;
 }) {
@@ -173,12 +175,16 @@ export function RecordedPage({
       if (anchors && iframe.contentDocument?.body) observer.observe(iframe.contentDocument.body);
       setDuration(duration);
       fit();
+      onRestore?.(!!iframe.contentDocument?.body?.childElementCount);
       if (!map)
         interval = setInterval(() => {
           if (player.isPlaying()) seek(Math.min(duration, Math.max(0, player.getCurrentTime())));
         }, 90);
     })().catch(() => {
-      if (active) fail(true);
+      if (active) {
+        fail(true);
+        onRestore?.(false);
+      }
     });
     return () => {
       active = false;
@@ -188,7 +194,7 @@ export function RecordedPage({
       instance.current = null;
       host.replaceChildren();
     };
-  }, [frame, map, anchors]);
+  }, [frame, map, anchors, onRestore]);
   const view = <div ref={root} className={'bv-rr' + (map ? ' bv-static' : '')} aria-hidden="true" />;
   if (error)
     return (

@@ -75,6 +75,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
       path,
       ...dims,
       format: 2,
+      capture,
       seq: ++seq,
       clicks,
       targets,
@@ -191,31 +192,53 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
     options,
   );
   measure();
+  // Classify locally. Only the reason travels with the ordinary heatmap batch.
   const network = navigator.connection;
-  if (
-    !sample ||
-    !recorder ||
-    network?.saveData ||
-    /2g/.test(network?.effectiveType) ||
-    !window.CompressionStream ||
-    navigator.deviceMemory < 2
-  )
-    return;
+  const handheld =
+    navigator.maxTouchPoints > 0 && (innerWidth <= 1024 || window.matchMedia?.('(pointer: coarse)').matches);
+  const weak =
+    navigator.deviceMemory < 2 ||
+    (handheld &&
+      (navigator.deviceMemory <= 4 ||
+        navigator.hardwareConcurrency <= 4 ||
+        (!navigator.deviceMemory && !navigator.hardwareConcurrency)));
+  let capture = !sample
+    ? 'out'
+    : !recorder || !window.CompressionStream
+      ? 'unsupported'
+      : network?.saveData || /2g/.test(network?.effectiveType)
+        ? 'network'
+        : weak
+          ? 'device'
+          : 'pending';
+  if (capture !== 'pending') return;
+  function skip(reason) {
+    capture = reason;
+    dirty = true;
+  }
+  function large() {
+    return document.getElementsByTagName?.('*').length > (handheld ? 5000 : 9000);
+  }
   function idle(fn) {
     if (window.requestIdleCallback) requestIdleCallback(fn);
     else setTimeout(fn, 350);
   }
   function load() {
     if (!ok() || document.hidden) return;
+    if (large()) return skip('large');
     function run() {
       idle(() => {
-        if (!ok() || document.hidden || document.getElementsByTagName('*').length > 9000) return;
+        if (!ok() || document.hidden) return;
+        if (large()) return skip('large');
+        if (!window.studioRecorderV2) return skip('error');
+        capture = 'started';
         window.studioRecorderV2?.({
           shop,
           ok,
           signal,
           ready: (encoded, number, getPatch) => {
             if (!ok()) return;
+            capture = 'ready';
             rr = encoded;
             cdn = number;
             patch = getPatch;
@@ -236,6 +259,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
     script.async = true;
     script.fetchPriority = 'low';
     script.onload = run;
+    script.onerror = () => skip('error');
     document.head.appendChild(script);
   }
   idle(load);

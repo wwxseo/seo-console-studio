@@ -74,11 +74,13 @@ function pageUrl(site: string, path: string) {
 }
 export function Journey({
   visit: r,
+  behavior,
   site,
   close,
   online,
 }: {
   visit: Obj;
+  behavior?: (sid:string,pid:string,close:()=>void)=>import("react").ReactNode;
   site: string;
   close: () => void;
   online: boolean;
@@ -152,6 +154,7 @@ export function Journey({
                   可见 {elapsed(p.seconds)}
                   {i === 0 ? ' · 首个记录页' : ''}
                 </div>
+                {behavior?.(r.sid,p.id,close)}
                 {p.events.length > 0 && (
                   <div className="journey-event">本页事件 · {p.events.join(' · ')}</div>
                 )}

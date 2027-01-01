@@ -93,6 +93,20 @@ export function validateBehavior(b: Item) {
 
   if (b.format === 2) {
     if (
+      (b.capture !== undefined &&
+        (![
+          'out',
+          'unsupported',
+          'network',
+          'device',
+          'pending',
+          'large',
+          'error',
+          'started',
+          'ready',
+        ].includes(b.capture) ||
+          (b.capture === 'out') === sampled)) ||
+      (b.limited !== undefined && typeof b.limited !== 'boolean') ||
       layout.length ||
       updates.length ||
       events.length ||
@@ -214,7 +228,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
     if (b.tail !== undefined)
       recording.tail = b.tail.map((e: any) => cleanEvent(e, recording.cdn)).filter(Boolean);
     else if (b.changes !== undefined) recording.tail = [];
-    recording.limited = !!b.limited;
+    recording.limited = !!(b.limited || recording.limited);
   }
   const row: Item = {
     sid,
@@ -227,7 +241,20 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
     depth,
     seq,
     clicks,
-    ...(b.format === 2 ? { format: 2, targets: b.targets, rrweb } : {}),
+    ...(b.format === 2
+      ? {
+          format: 2,
+          targets: b.targets,
+          rrweb,
+          ...(b.capture ? { capture: b.capture } : {}),
+          ...(rrweb
+            ? {
+                limited: recording.limited,
+                encodedBytes: recording.rr.length + (recording.changes?.length || 0),
+              }
+            : {}),
+        }
+      : {}),
     at: page.at,
     source: session.source,
     device: session.device,

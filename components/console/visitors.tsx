@@ -9,7 +9,7 @@ import { Insights } from './visit-insights';
 import { analyze,suspect,confidence } from './visit-analysis';
 import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
-import { BehaviorTabs } from './behavior';
+import { BehaviorPanel, useBehavior } from './behavior';
 import { Btn, TotalStrip } from './ui';
 import { countryName } from './filter-model';
 function VisitorIP({ ip }: { ip: string }) {
@@ -75,12 +75,13 @@ function summarize(r: Obj) {
 }
 export function Visitors() {
   const { site } = useWork();
-  return <BehaviorTabs key={site} site={site}><Report site={site} /></BehaviorTabs>;
+  return <Report key={site} site={site} />;
 }
 function Report({ site }: { site: string }) {
   const shop = /^https:\/\/[a-z0-9.-]+\/?$/i.test(site)
     ? new URL('/#studio-browser', site).href
     : /^sc-domain:[a-z0-9.-]+$/i.test(site) ? 'https://' + site.slice(10) + '/#studio-browser' : '';
+  const { user } = useWork();
   const columns = useVisitWidths();
   const [date, setDate] = useState(''),
     [data, setData] = useState<Obj>(),
@@ -137,7 +138,11 @@ function Report({ site }: { site: string }) {
       setBusy(false);
     }
   }
-  const original:Obj[]=data?.rows||[];
+  const behavior = useBehavior(site,data?.day || '',refresh,!!user && !user.reader);
+  const available = behavior.enabled && behavior.recent;
+  const original:Obj[]=useMemo(()=>(data?.rows||[]).map((r:Obj)=>
+    behavior.quotes.has(r.sid) ? {...r,intent:true} : r
+  ),[data?.rows,behavior.quotes]);
   const rows:Obj[]=useMemo(()=>filters.hideBots?original.filter(r=>!r.warning):original,[original,filters.hideBots]),
     online = (r: Obj) => Date.now() - r.last < 120000;
   const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
@@ -147,9 +152,11 @@ function Report({ site }: { site: string }) {
     (r) =>
       Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
       r.pages.length >= Number(filters.min || 1) &&
+      (!filters.video || !available || behavior.videos.has(r.sid)) &&
+      (!filters.quote || !available || behavior.quotes.has(r.sid)) &&
       (!filters.intent || r.intent) &&
       (!filters.online || online(r)),
-  ),[pool,filters]);
+  ),[pool,filters,available,behavior.videos,behavior.quotes]);
   const stats = useMemo(()=>analyze(base as Parameters<typeof analyze>[0]),[base]);
   const filtered=focus.key ? base.filter(r=>stats.groups.get(focus.key)?.has(r.sid)) : base;
   function choose(key:string,label:string){
@@ -163,7 +170,7 @@ function Report({ site }: { site: string }) {
   }
   return (
     <div className="stack ga-report visits220">
-      {selected && <Journey visit={selected} site={site} online={online(selected)} close={()=>setDetail('')} />}
+      {selected && <Journey behavior={behavior.links} visit={selected} site={site} online={online(selected)} close={()=>setDetail('')} />}
       <div className="panel p20 stack">
         <div className="ga-bar">
           <strong>实时访客明细</strong>
@@ -242,7 +249,10 @@ function Report({ site }: { site: string }) {
             ]}
           />
           <VisitorHistory site={site} day={data.day} key={data.day}/>
-          <Insights stats={stats} total={base.length} day={data.day} active={focus.key} pick={choose}/>
+          <Insights key={data.day} jump={behavior.jump}
+            videoCount={available && !behavior.status ? filtered.filter(r=>behavior.videos.has(r.sid)).length : undefined}
+            behavior={behavior.enabled ? <BehaviorPanel key={data.day} site={site} data={behavior} day={data.day} visits={filtered}/> : undefined}
+            stats={stats} total={base.length} day={data.day} active={focus.key} pick={choose}/>
           <div className="panel ga-details">
             {focus.key && <div className="vi-active">分析筛选 · {focus.label}（{filtered.length} 条） <button type="button" onClick={()=>choose('','')}>清除分析筛选</button></div>}
             {filters.wa && (
@@ -309,7 +319,7 @@ function Report({ site }: { site: string }) {
                 <label title="仅影响当前统计、列表和导出，取消勾选恢复">
                   <input type="checkbox" checked={!!filters.hideBots} onChange={e=>filter('hideBots',e.target.checked)}/> 隐藏疑似机器人{filters.hideBots?'（已隐藏 '+(original.length-rows.length)+'）':''}
                 </label>
-                <label title="有联系事件、浏览两款产品或可见满三分钟">
+                <label title="有联系事件、询价点击、浏览两款产品或可见满三分钟">
                   <input
                     type="checkbox"
                     checked={!!filters.intent}
@@ -317,6 +327,10 @@ function Report({ site }: { site: string }) {
                   />{' '}
                   高意向
                 </label>
+                {available && <>
+                  <label><input type="checkbox" disabled={!!behavior.status && !filters.video} checked={!!filters.video} onChange={e=>filter('video',e.target.checked)} /> 仅有回放</label>
+                  <label><input type="checkbox" disabled={!!behavior.status && !filters.quote} checked={!!filters.quote} onChange={e=>filter('quote',e.target.checked)} /> 仅看询价点击</label>
+                </>}
                 <WhatsAppCheck checked={!!filters.wa} onChange={checked => filter('wa', checked)} />
               </div>
               {columns.widths && <button type="button" className="bare visit-reset" onClick={() => columns.save(null)}>恢复默认列宽</button>}
@@ -390,13 +404,15 @@ function Report({ site }: { site: string }) {
                         </td>
                         <td>
                           <JourneyButton visit={r} show={()=>setDetail(r.sid)} />
+                          {behavior.links(r.sid)}
                         </td>
                         <td>
                           {r.pages.length} 页 {r.intent && <span className="ga-tag">高意向</span>}
                           <div className="fine">{duration(r.seconds)}</div>
                           {r.warning&&<span className="ga-tag" title={r.warning}>疑似机器人</span>}
                         </td>
-                        <td>{r.contacts || '—'}
+                        <td>{r.contacts || (behavior.quotes.has(r.sid)?null:'—')}
+                          {behavior.quotes.has(r.sid) && <div className="fine">询价点击 {behavior.quotes.get(r.sid)} 次</div>}
                           {filters.wa && <div className="fine">点击 {r.waMinimum ? '≥' : ''}{r.waCount} 次<br/>首次在第 {r.pages.indexOf(r.waPages[0])+1} 页</div>}
                         </td>
                         <td>
@@ -415,6 +431,7 @@ function Report({ site }: { site: string }) {
                                 {i + 1}　{time(p.at)}　{p.path}　{duration(p.seconds)}　{filters.wa && r.waPages.includes(p)
                                   ? <strong style={{background:'#dcfce7',color:'#166534',padding:'2px 6px',borderRadius:4}}>{p.events.map((event:string) => event === 'WhatsApp' ? event + ' ' + (p.waClicks || '≥1') + ' 次' : event).join(' · ')}</strong>
                                   : p.events.join(' · ')}
+                                {behavior.links(r.sid,p.id)}
                               </p>
                             ))}
                           </td>

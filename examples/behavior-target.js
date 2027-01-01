@@ -36,14 +36,27 @@ export function describe(el) {
     /^(?:whatsapp:|(?:https?:)?\/\/(?:wa\.me|(?:[a-z]+\.)?whatsapp\.com)(?:\/|$))/i.test(link) ||
     el.matches('[data-whatsapp],.frq-whatsapp,.frq-wa,.fqi-chat,[class*="--whatsapp"]') ||
     /^whats\s?app\b/i.test(label);
+  // Accept localized storefront URLs including absolute links, never send the URL or its query.
+  let quotePath = false;
+  if (link) {
+    try {
+      const url = new URL(link, location.href);
+      quotePath =
+        url.origin === location.origin &&
+        (/^\/(?:[a-z]{2,3}(?:-[a-z0-9]+)*\/)?pages\/(?:rfq|request-(?:a-|for-(?:a-)?)?quote|get-a-quote|inquiry)\/?$/i.test(
+          url.pathname,
+        ) ||
+          /^#(?:rfq|request-a-quote|request-for-quote|get-a-quote|inquiry)$/i.test(url.hash));
+    } catch {}
+  }
   const quote =
     action === 'quote' ||
     el.getAttributeNames().some((n) => n.startsWith('data-') && n.endsWith('-rfq-open')) ||
     el.matches(
       '[data-frq-open],[data-rfq-open],[data-quote-open],.fqi-quote,.frq-trigger,.frq-mobile-quote',
     ) ||
-    /^(?:#|\/(?:[a-z-]+\/)?pages\/)(?:rfq|request-a-quote|get-a-quote|inquiry)(?:[?#/]|$)/i.test(link) ||
-    /^(?:get (?:a |your )?(?:free )?quote|request (?:a )?quot(?:e|ation)|send (?:an? )?inquiry|询价|获取报价)$/i.test(
+    quotePath ||
+    /^(?:get (?:a |your )?(?:free )?quote|request (?:for )?(?:a )?quot(?:e|ation)|send (?:an? )?inquiry|询价|获取报价)$/i.test(
       label,
     );
   const safe = label && !/[<>@]|https?:|www\.|\d[\d ()+-]{6,}\d|password|token/i.test(label) ? label : '';

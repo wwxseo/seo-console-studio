@@ -1,12 +1,12 @@
 import { useSlide } from './ui';
 import {Rank,Flow,Switch,Visual} from './visitor-charts'
 import {SourceIcon} from './visitor-icons';
-import {useState} from 'react';
+import {useState,useEffect,useRef,type ReactNode} from 'react';
 import {analyze,depthNames} from './visit-analysis';
 type Stats=ReturnType<typeof analyze>;
 const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源','来源诊断','活跃时段'];
 const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
-export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
+export function Insights({stats:s,total,pick,active,day,behavior,jump,videoCount}:{behavior?:ReactNode;jump?:object;videoCount?:number;stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
   const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
   const [chart,setChart]=useState(true)
   const n=s.count;
@@ -21,12 +21,23 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
       <span>{chart&&<span className="vi-track" style={{display:'block'}}><i style={{width:pct(n(key),total)}} /></span>}</span>
       <b>{n(key)} <small>{pct(n(key),total)}</small></b>
     </button>);
-  const tabsRef = useSlide(tab, tabs.length);
-  return <details className="panel vi-panel">
-    <summary>访客分析 <span className="fine">{day}　跨路径 {n('cross')}　国家未知 {n('unknown')}　疑似机器人 {n('bot')}</span></summary>
+  const panel = useRef<HTMLDetailsElement>(null);
+  const sections = behavior ? [...tabs,'页面行为'] : tabs;
+  const tabsRef = useSlide(tab, sections.length);
+  const [opened,show] = useState(false);
+  useEffect(()=>{
+    if(!jump || !panel.current) return;
+    panel.current.open = true;
+    show(true); setTab(tabs.length);
+    const job = requestAnimationFrame(()=>panel.current?.scrollIntoView({block:'start'}));
+    return ()=>cancelAnimationFrame(job);
+  },[jump]);
+  return <details className="panel vi-panel" ref={panel} onToggle={e=>show(e.currentTarget.open)}>
+    <summary>访客分析 <span className="fine">{day}　跨路径 {n('cross')}　国家未知 {n('unknown')}　疑似机器人 {n('bot')}{behavior && <>　页面行为 {videoCount===undefined?'':'· 可回放 '+videoCount+' 条'}</>}</span></summary>
     <div className="vi-body">
-      <div ref={tabsRef} className="row wrap motion-tabs">{tabs.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
+      <div ref={tabsRef} className="row wrap motion-tabs">{sections.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
         onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
+      {tab===tabs.length ? (opened && behavior) : <>
       <Switch chart={chart} set={setChart}/>
       <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
       {!total?<p>暂无匹配会话</p>:<>
@@ -88,6 +99,7 @@ export function Insights({stats:s,total,pick,active,day}:{stats:Stats;total:numb
           {s.eligible?metric('split','疑似会话断开','同 IP 和终端在 2 分钟内以新会话访问另一页，统计涉及的会话'):<p className="fine">缺少完整 IP，无法核对跨会话连续性。</p>}
           <p className="fine">连续性可比 {s.eligible} 条。共享网络可能误判，不自动合并。各项可重叠。仅检查已收到的记录，无法判断从未上报的访问。</p>
         </>}
+      </>}
       </>}
     </div>
   </details>
