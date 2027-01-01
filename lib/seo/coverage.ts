@@ -137,7 +137,7 @@ function safeMap(site: string, input: string) {
 export async function readMap(site: string, src: string) {
   const data = await fetch(safeMap(site, src), {
     redirect: 'error',
-    headers: { accept: 'application/xml,text/xml' },
+    headers: { accept: 'application/xml,text/xml', 'User-Agent': 'SearchConsoleStudio/2.34 (Sitemap)' },
     signal: AbortSignal.timeout(14000),
   });
   if (!data.ok || !data.body) throw new Issue(502, '无法读取站点地图，请检查地址与权限。');

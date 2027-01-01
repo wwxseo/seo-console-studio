@@ -40,13 +40,21 @@ function provision(env: Cloudflare.Env, site: string) {
     if (v.site === site && valid(v.key)) return v.key as string;
   } catch {}
 }
-async function verify(site: string, key: string) {
+async function verify(site: string, key: string, onResponse: (status: number) => void) {
   const file = site + key + '.txt';
-  const get = (url: string) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(9000) });
+  const get = async (url: string) => {
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'SearchConsoleStudio/2.34 (IndexNow verification)', Accept: 'text/plain' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(9000),
+    });
+    onResponse(response.status);
+    return response;
+  };
   let r = await get(file);
   if ([301, 302, 307, 308].includes(r.status)) {
     const target = new URL(r.headers.get('location') || '', site);
-    await r.body?.cancel();
+    await r.body?.cancel().catch(() => {});
     if (
       target.origin !== new URL(site).origin ||
       target.username ||
@@ -128,7 +136,12 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
     await save();
     return status();
   }
-  if (!['enable', 'scan'].includes(action)) throw new Issue(400, '无效的操作。');
+  if (!['enable', 'scan', 'baseline'].includes(action)) throw new Issue(400, '无效的操作。');
+  // A stale first-run button must never submit changes, even if the scheduler just seeded the site.
+  if (action === 'baseline') {
+    if (s.known) return status();
+    if (s.checked && now - s.checked < 60000) throw new Issue(429, '暂缓重试，请稍后再试。');
+  }
   if (automatic && (!status().enabled || (s.next || 0) > now)) return status();
   if (s.errors && (s.next || 0) > now && action === 'scan') throw new Issue(429, '暂缓重试，请稍后再试。');
   const binding = await boundSecret(env, user, site, 'bing');
@@ -153,8 +166,14 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
     return status();
   };
   let failure = 'verify';
+  let verifyStatus: number | undefined;
   try {
-    if (!(await verify(site, key))) throw Error('verification');
+    if (
+      !(await verify(site, key, (code) => {
+        verifyStatus = code;
+      }))
+    )
+      throw Error('verification');
     s.verified = now;
     if (action === 'enable') {
       if (input.key) s.sealed = await encrypt(env, user, k, key);
@@ -189,7 +208,10 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
     const result = await fetch('https://api.indexnow.org/indexnow', {
       method: 'POST',
       redirect: 'error',
-      headers: { 'content-type': 'application/json; charset=utf-8' },
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'User-Agent': 'SearchConsoleStudio/2.34',
+      },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         host: new URL(site).hostname,
@@ -227,7 +249,13 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
     s.next = now + hour * Math.min(24, 2 ** Math.min(s.errors, 5));
     const paths = Object.keys(s.sending || {});
     delete s.sending;
-    log({ at: now, state: failure, count: paths.length, paths: paths.slice(0, 3) });
+    log({
+      at: now,
+      state: failure,
+      count: paths.length,
+      paths: paths.slice(0, 3),
+      status: failure === 'verify' ? verifyStatus : undefined,
+    });
     return finish();
   }
 }

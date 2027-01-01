@@ -155,8 +155,14 @@ test('Integration: verified root, first-run silence, manual/cron CAS, pending, b
   const original = global.fetch;
   t.after(() => (global.fetch = original));
   global.fetch = async (url, o) => {
-    if (url === site + key + '.txt') return Response.redirect(site + 'cdn/shop/files/' + key + '.txt', 301);
-    if (url === site + 'cdn/shop/files/' + key + '.txt') return new Response(key);
+    if (!new Headers(o.headers).get('User-Agent')?.includes('SearchConsoleStudio'))
+      return new Response(null, { status: 403 });
+    if (url === site + key + '.txt')
+      return new Response(null, {
+        status: 301,
+        headers: { Location: '/cdn/shop/files/' + key + '.txt?v=1' },
+      });
+    if (url === site + 'cdn/shop/files/' + key + '.txt?v=1') return new Response(key);
     if (url === site + 'sitemap.xml')
       return new Response(
         '<sitemapindex><sitemap><loc>' + site + 'sitemap_articles_1.xml</loc></sitemap></sitemapindex>',
@@ -175,10 +181,20 @@ test('Integration: verified root, first-run silence, manual/cron CAS, pending, b
   const run = (action = 'scan') => indexNow(env, 'owner', { site, action, confirmed: true });
   await assert.rejects(() => indexNow(env, 'owner::sub', { site, action: 'scan', confirmed: true }));
   await assert.rejects(() => indexNow(env, 'owner', { site, action: 'scan' }));
+  const good = global.fetch;
+  global.fetch = async () => new Response(null, { status: 403 });
   await runIndexNow(env, 'owner');
-  assert.equal((await run('status')).total, 2);
+  assert.equal((await run('status')).history[0].status, 403);
+  assert.equal((await run('status')).baseline, false);
+  await assert.rejects(() => run('baseline'));
+  const storageKey = '@indexnow:' + site;
+  put(storageKey, { ...JSON.parse(table.get(storageKey).value), checked: Date.now() - 61000 });
+  global.fetch = good;
+  assert.equal((await run('baseline')).total, 2);
   assert.deepEqual(posts, []);
   pages.push('es/pages/new', 'ja/products/a');
+  await run('baseline');
+  assert.equal(posts.length, 0);
   await runIndexNow(env, 'owner');
   assert.equal(posts.length, 0);
   await Promise.allSettled([run(), run()]);

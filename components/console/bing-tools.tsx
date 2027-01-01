@@ -427,7 +427,7 @@ export function IndexNowPanel() {
             </Btn>
           )}
           {status.configured && (
-            <Btn sm disabled={locked} onClick={() => run('scan')}>
+            <Btn sm disabled={locked} onClick={() => run(status.baseline ? 'scan' : 'baseline')}>
               {tx(status.baseline ? (status.enabled ? '扫描并推送增量' : '预览增量') : '建立基线')}
             </Btn>
           )}
