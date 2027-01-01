@@ -1,3 +1,5 @@
+import {pollBing} from '../lib/seo/bing-sources';
+import {checkReceipts} from '../lib/seo/indexnow-center';
 import { runIndexNow } from '../lib/seo/indexnow';
 import {runReviews} from '../lib/seo/journal';
 import { runIndexRotation } from '../lib/seo/index-rotation';
@@ -53,6 +55,8 @@ export function startBackground(env: Cloudflare.Env) {
     try {
       await runReviews(env,'owner').catch(()=>console.warn('Note reviews deferred'))
       await runIndexNow(env,'owner').catch(()=>console.warn('IndexNow deferred'))
+      await pollBing(env,'owner').catch(()=>console.warn('Cloud report deferred'))
+      await checkReceipts(env,'owner').catch(()=>console.warn('IndexNow checks deferred'))
       await runIndexRotation(env, 'owner');
     } catch {
       console.warn('Index rotation deferred');

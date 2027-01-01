@@ -1,3 +1,4 @@
+import {reserve,acknowledge,center} from './indexnow-center';
 import { read, put, siteArg, type Item } from './store';
 import { Issue } from './provider';
 import { boundSecret } from './connections';
@@ -107,6 +108,7 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
   )
     throw new Issue(403, '仅支持主账号已连接的 HTTPS 根站点。');
   const { action } = input;
+  if(action==='center'||action==='track')return center(env,user,site,input);
   const saved = await read<State>(env, user, k, {});
   const s = saved.value,
     preset = provision(env, site);
@@ -201,6 +203,7 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
     // Reject oversized ledgers before sending anything.
     const reserved = { ...next, ...batch };
     if (new TextEncoder().encode(JSON.stringify(reserved)).length > 960000) throw Error('ledger');
+    await reserve(env,user,site,now,batch);
     s.sending = batch;
     s.known = reserved;
     await save();
@@ -232,6 +235,7 @@ export async function indexNow(env: Cloudflare.Env, user: string, input: Item, a
       s.errors = 0;
       s.pending = pending - urls.length;
     }
+    await acknowledge(env,user,site,now,code,ok||s.enabled===false?0:s.next).catch(()=>console.warn('IndexNow receipt unavailable'));
     delete s.sending;
     log({
       at: now,

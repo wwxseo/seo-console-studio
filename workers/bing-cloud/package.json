@@ -1,0 +1,8 @@
+{
+  "name": "studio-bing-cloud",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cloudflare/playwright": "1.5.0"
+  }
+}

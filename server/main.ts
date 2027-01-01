@@ -21,6 +21,7 @@ async function boot() {
     DB: store,
     SITE_OWNER_EMAIL: config.admin,
     SITE_VAULT_KEY: config.vault,
+    ...(!demo && {BING_CLOUD_URL:process.env.BING_CLOUD_URL,BING_CLOUD_KEY:process.env.BING_CLOUD_KEY}),
     SITE_BOOTSTRAP: JSON.stringify({ demo }),
   };
   const networkClient = network(demo);

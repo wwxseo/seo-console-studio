@@ -1,4 +1,5 @@
 'use client';
+import {IndexCenter} from './indexnow-center';
 import React, { useState, useEffect } from 'react';
 import { ArrowLeftRight, Calendar, ChevronDown, RefreshCw, Upload, ExternalLink, Send } from 'lucide-react';
 import {
@@ -490,6 +491,7 @@ export function IndexNowPanel() {
         )}
         {error && <div role="alert">{error}</div>}
       </section>
+      <IndexCenter enabled={status.enabled} refresh={status.history} scan={()=>run('scan')} locked={locked}/>
       <section className="panel p20 stack">
         <h3>{tx('扫描与推送记录')}</h3>
         <div className="fine">{tx('已接收或待验证不代表已收录。')}</div>

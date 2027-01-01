@@ -1,3 +1,4 @@
+import { cloudStatus,manageCloud,runBingCloud } from './bing-cloud';
 import { boundSecret } from './connections';
 import { decrypt, encrypt } from './accounts';
 import { read, put, siteArg, localDate, dateAt, type Item } from './store';
@@ -207,16 +208,17 @@ async function related(token: string, host: string, b: Item) {
   })).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
   return { dates: [...dates].sort(), rows: rows.slice(0, 500), total: rows.length };
 }
-export async function bingSources(env: Cloudflare.Env, user: string, b: Item) {
+export async function bingSources(env: Cloudflare.Env, user: string, b: Item):Promise<Item> {
   const site = siteArg(b.site_url),
     c = await boundSecret(env, user, site, 'bing');
   const host = b.bing_site || c?.sites[0];
   if (!c || !host || !c.sites.includes(host)) throw new Issue(403, '请先连接 Bing Webmaster。');
+  if(b.kind==='cloud' && b.confirmed===true) return manageCloud(env,user,site,host,b.op,(v)=>bingSources(env,user,v));
   if (b.kind === 'related') return related(c.token, host, b);
   const key = '@bing:sources:' + JSON.stringify([site, host]);
   const saved = await read<string>(env, user, key, '');
   const previous: Snapshot | undefined = saved.value ? await decrypt(env, user, key, saved.value) : undefined;
-  if (b.kind === 'read') return { host, snapshot: previous ?? null };
+  if (b.kind === 'read') return { host, snapshot: previous ?? null, cloud:await cloudStatus(env,user,site,host) };
   if (b.kind !== 'sync' || user === 'demo') throw new Issue(403, '不支持此操作。');
   const batch = readBatch(b.files, host);
   if (batch.exportDate < dateAt(-3) || batch.channels.web.at(-1)!.date < dateAt(-10))
@@ -226,3 +228,5 @@ export async function bingSources(env: Cloudflare.Env, user: string, b: Item) {
   const { channels, ...result } = snapshot;
   return result;
 }
+
+export const pollBing=(env:Cloudflare.Env,user:string)=>runBingCloud(env,user,b=>bingSources(env,user,b));

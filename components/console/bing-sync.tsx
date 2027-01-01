@@ -1,4 +1,5 @@
 'use client';
+import {CloudReport} from './bing-cloud';
 import React, { useRef, useState } from 'react';
 import { CloudDownload, RefreshCw, Upload } from 'lucide-react';
 import { type Obj, type State, useWork, request, day, num, errorText, aggregate } from './data';
@@ -111,6 +112,7 @@ export function BingSync({
           }}
         />
       </div>
+      {state.data?.cloud && <CloudReport host={host} status={state.data.cloud} reload={state.retry}/>}
       {(error || state.error) && (
         <Problem message={error || state.error} retry={state.error ? state.retry : undefined} />
       )}
@@ -138,7 +140,7 @@ export function BingSync({
           <details className="fine" open={!!stale || !!snap.skipped.length}>
             <summary>
               {stale
-                ? tx('同步延迟，请检查本机任务与登录状态')
+                ? tx('同步延迟，请检查采集与登录状态')
                 : tx('上次同步') +
                   ' ' +
                   new Date(snap.checked).toLocaleString(w.profile.lang === 'en' ? 'en-US' : 'zh-CN', {

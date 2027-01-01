@@ -119,8 +119,16 @@ test('Integration: verified root, first-run silence, manual/cron CAS, pending, b
   const { encrypt } = require('../lib/seo/accounts.ts');
   const { randomSecret } = require('../lib/seo/seal.ts');
   const table = new Map();
+  const ledger = new (require('node:sqlite').DatabaseSync)(':memory:');
+  ledger.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../drizzle/0002_loose_rattler.sql'),'utf8'));
+  t.after(()=>ledger.close());
   const db = {
+    async batch(stmts) {return Promise.all(stmts.map(stmt=>stmt.run()))},
     prepare(sql) {
+      if (sql.includes('indexnow_receipts')) {
+        const run=(...args)=>({meta:ledger.prepare(sql).run(...args)});
+        return {run, bind:(...args)=>({run:()=>run(...args)})}
+      }
       return {
         bind(...values) {
           return {
@@ -214,5 +222,6 @@ test('Integration: verified root, first-run silence, manual/cron CAS, pending, b
   assert.equal(limited.pending, 1);
   await assert.rejects(() => run());
   assert.equal(posts.length, 2);
+  assert.deepEqual(ledger.prepare('SELECT state FROM indexnow_receipts ORDER BY at').all().map(x=>x.state),['pending','failed']);
   assert.ok(!JSON.stringify(await run('status')).includes(key));
 });
