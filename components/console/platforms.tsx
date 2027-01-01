@@ -5,6 +5,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { aggregatePair, collectBing } from './bing-analysis';
 import { Flow } from './search-panels';
 import { PlatformTiles } from './platform-tiles';
+import { BingTools, IndexNowPanel, VerticalReport } from './bing-tools';
 import { BingCrawl } from './bing-crawl';
 import {
   Globe,
@@ -70,15 +71,16 @@ export function Bing() {
   const tx = useText();
   const w = useWork(),
     [source, choose] = useState(''),
+    [channel, setChannel] = useState('all'),
     m = useMetrics();
   const shared = {
     site_url: w.site,
     ...(source ? { bing_site: source } : {}),
-    days: Math.min(w.days, 480),
+    days: Math.min(w.days, 732),
     limit: 100,
     include_daily: true,
   };
-  const data = useRead('get_bing_search', { ...shared, ...(w.end ? { end_date: w.end } : {}) });
+  const data = useRead('get_bing_search', { ...shared, ...(w.end ? { end_date: w.end } : {}) },channel!=='indexnow');
   const d = data.data,
     compare = w.compare !== 'off';
   const range = d?.period ? previous(w, d.period.end) : null;
@@ -88,7 +90,7 @@ export function Bing() {
       ...shared,
       ...(range ? { end_date: range.end_date, days: countDays(range.start_date, range.end_date) } : {}),
     },
-    !!range && compare,
+    !!range && compare && channel==='all',
   );
   const fullKey = keyOf('bing-summary', {
     site: w.site,
@@ -117,7 +119,7 @@ export function Bing() {
         () => round !== generation.current,
       );
     },
-    !!d && d.source !== 'history' && (!compare || !!prev.data) && !grantId(),
+    !!d && channel==='all' && !d.position_source && d.source !== 'history' && (!compare || !!prev.data) && !grantId(),
   );
   const bundle = complete.data;
   const custom = w.compare === 'custom' || w.compare === 'year';
@@ -129,13 +131,16 @@ export function Bing() {
   const performance = (v: Obj) => ({
     ...v.summary,
     ctr: v.summary.impressions ? (100 * v.summary.clicks) / v.summary.impressions : v.summary.ctr,
-    position: aggregate(v.daily || []).position ?? v.summary.position,
+    position: v.summary.position ?? aggregate(v.daily || []).position,
   });
+  const incomplete = d?.traffic_days!=null && (d.traffic_days<w.days || (compare && prev.data?.traffic_days<prev.data?.period?.days));
+  const comparableRank = !prev.data || !d?.position_source || d.position_source===prev.data.position_source;
+  const sampled = ['pages','queries'].includes(d?.position_source)||d?.daily?.some((r:Obj)=>r.position_impressions>0)&&d?.position_source!=='traffic';
   const summary = d
     ? pair(
         performance(d),
         prev.data
-          ? performance(prev.data)
+          ? {...performance(prev.data),...(!comparableRank?{position:null}:{})}
           : custom
             ? {}
             : {
@@ -150,16 +155,23 @@ export function Bing() {
     : {};
   const priorDates = new Map<string, Obj>((prev.data?.daily || []).map((r: Obj) => [r.date, r]));
   const calendar = reportDays(d);
-  const rows = calendar.map((r: Obj) => {
+  const rows:Obj[] = calendar.map((r: Obj) => {
     const priorDate = prev.data?.period?.start
       ? day(countDays(d!.period.start, r.date) - 1, prev.data.period.start)
       : '';
-    const before = priorDates.get(priorDate);
+    const old = priorDates.get(priorDate);
+    const before = old && !comparableRank?{...old,position:null}:old;
     return { ...pair(r, before), prev_date: before?.date };
   });
+  const header=<BingTools channel={channel} setChannel={setChannel} rows={rows} end={d?.period?.end}>
+    {channel!=='indexnow' && d?.bing_sites?.length>1&&
+      <Select value={source||d?.bing_site} options={d.bing_sites} onChange={choose}/>}
+  </BingTools>;
+  if(channel!=='all')return <>{header}{channel==='crawl'?<BingCrawl source={source}/>:channel==='indexnow'?
+    <IndexNowPanel key={w.site}/>:<VerticalReport key={[w.site,source||d?.bing_site,channel].join('|')} channel={channel} host={source||d?.bing_site||w.site}/>}</>;
   return (
     <>
-      <FilterBar basic />
+      {header}
       {data.error ? (
         <ConnectionError label="Bing Webmaster Tools" message={data.error} retry={data.retry} />
       ) : (
@@ -172,13 +184,14 @@ export function Bing() {
                 {d.truncated && ' · ' + tx('部分明细未载入')}
               </div>
             )}
-            {d?.bing_sites?.length > 1 && (
-              <div className="row">
-                <Select value={source || d?.bing_site} options={d.bing_sites} onChange={choose} />
-              </div>
-            )}
             <div className="stack platform-search">
-              <KPIs trendRows={rows} data={summary} active={m.active} toggle={m.toggle} compare={compare} />
+              <KPIs positionLabel={sampled?tx('样本排名'):undefined} trendRows={rows} data={summary} active={m.active} toggle={m.toggle} compare={compare && !incomplete} />
+              <div className="fine bing-scope">
+                <span>{d?.period?.start} – {d?.period?.end} · {rows.filter(r=>r.impressions!=null).length} / {w.days} {tx('天')}</span>
+                {incomplete&&<span>{tx('仅汇总有记录的日期，已隐藏不完整周期的变化。')}</span>}
+                {sampled?<span>{tx(d?.position_source==='queries'?'查询词样本':'页面样本')} · {d?.position_days??rows.filter(r=>r.position!=null).length} {tx('个报告日')} · {tx('按样本展示加权，非全站排名')}{!comparableRank&&' · '+tx('两期来源不同，排名不比较')}</span>:
+                  d?.summary?.position==null&&<span>{tx('所选区间没有有效排名记录')}</span>}
+              </div>
               <section className="panel gsc-plot">
                 <h3>{tx('必应搜索表现')}</h3>
                 <Chart
@@ -222,7 +235,7 @@ export function Bing() {
               !grantId() &&
               !prev.error &&
               !complete.error &&
-              !bundle?.partial && (
+              !d?.position_source && !bundle?.partial && (
                 <div className="grid2 report-pair movement-pair">
                   {[true, false].map((gain) => (
                     <div className="panel movement" key={String(gain)}>
@@ -286,7 +299,7 @@ export function Bing() {
             bing
             key={JSON.stringify([w.site, source, w.start, w.end, w.days, w.compare, w.prevStart, w.prevEnd])}
             site={{ site_url: w.site, bing_site: source || undefined }}
-            start={w.start || d?.period?.start || day(1 - Math.min(w.days, 480), w.end || day(-2))}
+            start={w.start || d?.period?.start || day(1 - Math.min(w.days, 732), w.end || day(-2))}
             end={w.end || d?.period?.end || day(-2)}
             prior={compare && range ? { start: range.start_date, end: range.end_date } : undefined}
           />
@@ -332,7 +345,13 @@ const diagnostics: Obj = {
 function reportDays(report?: Obj | null): Obj[] {
   const rows = report?.daily || [];
   const period = report?.period;
-  if (!rows.length || !period?.start || !period.end || countDays(period.start, period.end) > 490) return rows;
+  if (!rows.length || !period?.start || !period.end) return rows;
+  const length=countDays(period.start,period.end);
+  if (length>490) {
+    if(length>732)return rows;
+    const byDate=new Map(rows.map((r:Obj)=>[r.date,r]));
+    return Array.from({length},(_,i)=>{const date=day(i,period.start);return byDate.get(date)||{date,missing:true,clicks:null,impressions:null,ctr:null,position:null}});
+  }
   return byDay(rows, period.start, period.end);
 }
 

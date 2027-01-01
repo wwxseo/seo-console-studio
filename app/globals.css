@@ -14791,3 +14791,25 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
 .visits220 .bv-actions > div { display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;padding:9px 12px }
 .visits220 .bv-actions strong { font-size:18px }
 .visits220 .v3-list, .visits220 .v3-section { scroll-margin-top:78px }
+
+/* Bing report controls use the console's date, comparison and ink tile controls. */
+.filter-space .bing-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.bing-bar .bing-presets { max-width:100%; min-width:0; overflow-x:auto; scrollbar-width:thin; }
+.bing-bar .bing-presets .seg { width:max-content; white-space:nowrap; }
+.bing-bar .bing-presets .seg button { white-space:nowrap; padding-inline:9px; }
+.bing-bar .select { min-width:103px; }
+.bing-bar .bing-comparison { min-width:148px; }
+.bing-scope,.bing-job { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; }
+.bing-scope { justify-content:space-between; padding-inline:3px; }
+.bing-job { border-top:1px solid var(--border,#e5e7eb); padding-block:11px; font-size:13px; overflow-wrap:anywhere; }
+.bing-job strong { font-weight:500; }
+.bing-report summary { cursor:pointer; }
+.bing-report .bing-upload { position:relative; cursor:pointer; overflow:hidden; }
+.bing-upload input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+.bing-upload:focus-within { outline:2px solid currentColor; }
+.bing-report .row { flex-wrap:wrap; }
+@media(max-width:680px) {
+  .bing-bar .bing-presets {width:100%}
+  .bing-bar .bing-presets .seg button {padding-inline:7px; flex:none}
+  .bing-bar .right { display:none; }
+}

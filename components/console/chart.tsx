@@ -204,6 +204,7 @@ export function KPIs({
   active,
   toggle,
   compare = true,
+  positionLabel,
   disabled = [],
   unavailable = false,
   trendRows,
@@ -217,6 +218,7 @@ export function KPIs({
   disabled?: string[];
   unavailable?: boolean;
   trendRows?: Obj[];
+  positionLabel?:string;
 }) {
   const tx = useText();
   const cursor = useTileCursor(trendRows);
@@ -241,7 +243,7 @@ export function KPIs({
           >
             <div className="flex gap6 metric-name" title={trendRows ? num(value) : undefined}>
               <Icon size={14} color={inks[i]} />
-              {tx(labels[key])}
+              {key==='position' && positionLabel ? positionLabel : tx(labels[key])}
             </div>
             <Rolling value={fmt(value)} from={from ? fmt(from[key]) : undefined} />
             {unavailable && !compare && (
@@ -404,7 +406,7 @@ export function Chart({
       : international
         ? 40
         : bing
-          ? 22
+          ? 39
           : seriesLayout
             ? seriesLayout !== 'links'
               ? 46
@@ -791,6 +793,10 @@ export function Chart({
             {s.provisional && (
               <path d={s.provisional} fill="none" stroke={s.color} strokeWidth={1.8}
                 strokeDasharray="2 4" strokeLinecap="round" />
+            )}
+            {bing && s.key==='position' && s.prev.map((v,k) =>
+              v != null && s.prev[k-1]==null && s.prev[k+1]==null &&
+              <circle key={'prev'+k} r={3.25} cx={x(k)} cy={top+h*v/s.cap} fill="var(--bg)" stroke={s.pcolor} strokeWidth={1.75} />
             )}
             {len > 1 && s.current.map((v, k) =>
               v != null && s.current[k - 1] == null && s.current[k + 1] == null &&

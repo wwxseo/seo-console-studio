@@ -117,8 +117,9 @@ export function MonthCalendar({ start, end = start, minimum, maximum, onPick, to
   );
 }
 
-export function RangeCalendar({ title, applyLabel, initialStart, initialEnd, onBack, onApply }: {
+export function RangeCalendar({ limit=486, title, applyLabel, initialStart, initialEnd, onBack, onApply }: {
   title: string;
+  limit?: number;
   applyLabel?: string;
   initialStart: string;
   initialEnd: string;
@@ -126,10 +127,10 @@ export function RangeCalendar({ title, applyLabel, initialStart, initialEnd, onB
   onApply: (start: string, end: string) => void;
 }) {
   const tx = useText(), en = tx<string>('今天') === 'Today';
-  const min = day(-486), max = day(0);
+  const min = day(-limit), max = day(0);
   const [{ start, end, anchor }, setPeriod] = useState({ start: initialStart, end: initialEnd, anchor: '' });
   const [reveal, jump] = useState('');
-  const days = spanDays(start, end, min, max);
+  const days = spanDays(start, end, min, max, limit);
   const field = (key: 'start' | 'end', label: string, value: string) => (
     <label>
       {label}
@@ -159,7 +160,7 @@ export function RangeCalendar({ title, applyLabel, initialStart, initialEnd, onB
         onPick={date => { jump(''); setPeriod(pickInterval(anchor, date)); }} />
       <div className="cal-footer">
         <span role="status" className={days ? '' : 'cal-error'}>
-          {!days ? (en ? 'Choose 1–486 valid days' : '请选择有效的 1–486 天')
+          {!days ? (en ? 'Choose 1–'+limit+' valid days' : '请选择有效的 1–'+limit+' 天')
             : anchor ? (en ? 'Select end or apply one day' : '选结束日，或直接应用单日')
             : days + (en ? (days === 1 ? ' day' : ' days') : ' 天')}
         </span>

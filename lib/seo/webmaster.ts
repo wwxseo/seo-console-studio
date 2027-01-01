@@ -1,3 +1,4 @@
+import {rankSample,rankedTraffic} from './bing-rank';
 import { fetchJSON, hostname } from './cloud-data';
 import { Issue } from './provider';
 import { type Item, dateAt } from './store';
@@ -174,11 +175,21 @@ export async function bingData(c: Item, name: string, a: Item) {
     .map((v) => ({ date: iso(v.Date), ...bingMetric([v]) }))
     .sort((x, y) => x.date.localeCompare(y.date));
   const range = dates(a.end_date || data.at(-1)?.date || dateAt(-2), a.days || 28);
+  const now=rankSample(daily,p,q,range.period,iso);
+  const old=rankSample(daily,p,q,range.previous_period,iso);
+  const prior=old.source===now.source?old.position:null;
   return {
     ...meta,
     ...range,
-    summary: compared(daily, range),
-    daily: a.include_daily ? data.filter((d) => inside(d.date, range.period)) : undefined,
+    traffic_days:data.filter(r=>inside(r.date,range.period)).length,
+    position_source:now.source, position_days:now.points.size, position_samples:now.count,
+    position_impressions:now.weight, prev_position_source:old.source,
+    summary: {...compared(daily, range),
+        ...(!data.some(r=>inside(r.date,range.period))?{clicks:null,impressions:null,ctr:null,click_change_pct:null,impression_change_pct:null}:{}),
+        ...(!data.some(r=>inside(r.date,range.previous_period))?{prev_clicks:null,prev_impressions:null,prev_ctr:null,click_change_pct:null,impression_change_pct:null}:{}),
+        position:now.position,prev_position:prior,
+        position_change:now.position&&prior?now.position-prior:null},
+    daily: a.include_daily ? rankedTraffic(data, now, range.period) : undefined,
     ...subsets(q, 'query', range, limit),
     ...subsets(p, 'page', range, limit),
   };

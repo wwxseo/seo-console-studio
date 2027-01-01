@@ -1,3 +1,4 @@
+import { indexNow } from './indexnow';
 import {cloudTools,cloudView} from './cloud-ops';
 import type { EdgeLocation } from './visit-location';
 import {historyTools,visitorHistory} from './visitor-history';
@@ -311,6 +312,7 @@ export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeL
       return json(await refreshSearchHistory(env, user.id, rest));
     }
     if (url.pathname === '/api/warehouse') return json(await dataCenter(env, user.id, b));
+    if (url.pathname === '/api/indexnow') return json(await indexNow(env,user.id,b));
     if (url.pathname === '/api/connect') return json(await connections(env, user.id, b));
     if (url.pathname === '/api/visitors' && b.action==='history')
       return json(await visitorHistory(env,user.id,b.report,b.filters));

@@ -121,6 +121,8 @@ export function InkTrend({ rows, metric, ink, cursor, unit }: {
   const id = 'ink' + useId().replace(/[^a-z0-9]/gi, '');
   const tx = useText();
   const plot = useMemo(() => tileTrend(rows, metric), [rows, metric]);
+  const fill = metric==='position' && rows.some(r=>r.position_impressions)
+    ? plot.fill + plot.dots.map(d=>'M'+(d.x-3)+' '+d.y+'h6V'+plotHeight+'h-6Z').join('') : plot.fill;
   const index = cursor.index, row = rows[index], v = plot.values[index];
   const dx = plot.x(index);
   const label = v == null ? tx('未返回数据') : metric === 'ctr' ? pct(v, 2) : num(v) + (unit || '');
@@ -142,7 +144,7 @@ export function InkTrend({ rows, metric, ink, cursor, unit }: {
               <stop offset="1" stopColor={ink} stopOpacity=".015" />
             </linearGradient>
           </defs>
-          <path d={plot.fill} fill={'url(#' + id + 'wash)'} />
+          <path d={fill} fill={'url(#' + id + 'wash)'} />
           <g stroke={ink} strokeWidth="1.3" strokeLinecap="round" fill="none">
             <path d={plot.solid} strokeWidth="3.6" opacity=".16" vectorEffect="non-scaling-stroke" />
             <path d={plot.solid} vectorEffect="non-scaling-stroke" opacity=".8" />
@@ -150,7 +152,7 @@ export function InkTrend({ rows, metric, ink, cursor, unit }: {
             {plot.dots.map(d => <circle key={d.x} cx={d.x} cy={d.y} r="1.9" fill={d.partial ? 'var(--bg)' : ink} />)}
           </g>
         </svg>
-        <InkCanvas fill={plot.fill} metric={metric} />
+        <InkCanvas fill={fill} metric={metric} />
       </span>
       <svg className="ink-cursor" viewBox={'0 0 ' + plotWidth + ' ' + plotHeight} preserveAspectRatio="none" aria-hidden="true">
         {row && <g>

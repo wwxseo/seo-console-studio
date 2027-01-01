@@ -26,6 +26,8 @@ export function officialEndpoint(u: URL) {
       return p.startsWith('/webmasters/v3/sites/');
     case 'searchconsole.googleapis.com':
       return p === '/v1/urlInspection/index:inspect';
+    case 'api.indexnow.org':
+      return p === '/indexnow' && !u.search;
     case 'ssl.bing.com':
       return p.startsWith('/webmaster/api.svc/json/');
     case 'api.webmaster.yandex.net':

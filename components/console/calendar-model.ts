@@ -22,8 +22,8 @@ export function pickInterval(anchor: string, date: string) {
   return { start: anchor < date ? anchor : date, end: anchor < date ? date : anchor, anchor: '' };
 }
 
-export function spanDays(start: string, end: string, minimum: string, maximum: string) {
+export function spanDays(start: string, end: string, minimum: string, maximum: string, limit=486) {
   if (!validDate(start) || !validDate(end) || start < minimum || end > maximum || start > end) return 0;
   const days = (Date.parse(end) - Date.parse(start)) / 86400000 + 1;
-  return days <= 486 ? days : 0;
+  return days <= limit ? days : 0;
 }

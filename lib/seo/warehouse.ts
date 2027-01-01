@@ -84,6 +84,7 @@ export function dayRows(rows: Item[], window: Slice) {
         Number.isFinite(v)
       )
         fields[k] = v;
+    if (window.dataset==='bingSearch' && row.position_impressions>0 && clicks==null && impressions==null) continue;
     if (
       ['performance', 'bingSearch', 'yandexSearch'].includes(window.dataset) &&
       (clicks == null || impressions == null)
@@ -327,8 +328,9 @@ export function summarize(rows: Item[]) {
     clicks += Number(r.clicks) || 0;
     impressions += Number(r.impressions) || 0;
     if (r.position != null && Number.isFinite(r.position) && r.impressions > 0) {
-      weighted += r.position * r.impressions;
-      positionWeight += r.impressions;
+      const weight = r.position_impressions > 0 ? r.position_impressions : r.impressions;
+      weighted += r.position * weight;
+      positionWeight += weight;
     }
   }
   return {

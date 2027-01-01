@@ -1,7 +1,7 @@
 'use client';
 import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { type Obj, useWork, useRead, grantId, num, dateZH } from './data';
+import { type Obj, useWork, useRead, grantId, num, dateZH, day } from './data';
 import { Seg, Table, Wait, Export, Problem, Busy } from './ui';
 import { PlatformTiles } from './platform-tiles';
 import { InkStamp } from './ink-stamp';
@@ -288,9 +288,10 @@ export function BingCrawl({ source }: { source: string }) {
     limit: 100,
     include_daily: true,
   });
-  const d = res.data,
-    latest = d?.latest_day;
-  const { points, max } = useMemo(() => crawlSeries(d?.daily || [], metric), [d, metric]);
+  const d = res.data, end=w.end||d?.latest_day?.date||day(-2), start=w.start||day(1-w.days,end);
+  const dates=useMemo(()=>(d?.daily||[]).filter((r:Obj)=>r.date>=start&&r.date<=end),[d,start,end]);
+  const latest=dates.at(-1);
+  const { points, max } = useMemo(() => crawlSeries(dates, metric), [dates, metric]);
   const tones: Record<string, string> = {
     crawled: '#4285f4', in_index: '#16a34a', errors: '#ef4444', robots: '#f59e0b', malware: '#8059c8',
   };
@@ -300,6 +301,7 @@ export function BingCrawl({ source }: { source: string }) {
       <div className="stack bing-bot">
         <section className="panel p20">
           <h3>{tx('必应爬虫（Bingbot）的抓取')}</h3>
+          <div className="fine">{dates.length?dates[0].date+' – '+latest.date+' · '+tx('最近报告日'):tx('所选日期暂无抓取记录')}</div>
           <PlatformTiles rows={points} items={[...metrics, ['malware', '含恶意软件']].map(([key, label]) => ({
             metric: key, title: tx(key === 'robots' ? '被 robots.txt 拦截' : label),
             value: num(latest?.[key]), color: tones[key],

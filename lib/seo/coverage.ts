@@ -134,7 +134,7 @@ function safeMap(site: string, input: string) {
     throw new Issue(400, '请使用当前站点的 HTTPS XML 站点地图。');
   return x.href;
 }
-async function readMap(site: string, src: string) {
+export async function readMap(site: string, src: string) {
   const data = await fetch(safeMap(site, src), {
     redirect: 'error',
     headers: { accept: 'application/xml,text/xml' },
@@ -157,7 +157,7 @@ async function readMap(site: string, src: string) {
   const urls = Array.from(raw.matchAll(/<loc\b[^>]*>\s*([^<]+)\s*<\/loc>/gi), (m) =>
     m[1].trim().replaceAll('&amp;', '&'),
   ).filter((u) => within(site, u));
-  return { urls, index: /<sitemapindex\b/i.test(raw) };
+  return { urls, raw, index: /<sitemapindex\b/i.test(raw) };
 }
 async function mapPages(env: Cloudflare.Env, site: string, source: string) {
   await checkedSite(env, site);

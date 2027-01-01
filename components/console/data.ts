@@ -155,7 +155,7 @@ export function readView(search = location.search): View {
     tab: p.has('report')
       ? 'report'
       : p.get('tab') || (['teams', 'changelog'].includes(p.get('view') || '') ? p.get('view')! : ''),
-    days: Math.min(486, Math.max(1, Number(p.get('days')) || 28)),
+    days: Math.min(p.get('tab')==='bing'?732:486, Math.max(1, Number(p.get('days')) || 28)),
     type: Object.hasOwn(searchTypes, p.get('type') || '') ? p.get('type')! : 'web',
     ...(hourly ? { live: hourly } : !p.get('tab') && p.get('finalOnly') === '1' ? { finalOnly: '1' as const } : {}),
     compare,

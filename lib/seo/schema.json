@@ -1111,7 +1111,7 @@
           "type": "integer",
           "description": "分析窗口的天数。",
           "minimum": 1,
-          "maximum": 480,
+          "maximum": 732,
           "default": 28
         },
         "end_date": {
