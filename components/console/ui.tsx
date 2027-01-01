@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   RefreshCw,
   Check,
+  Funnel,
   Link2,
   Maximize2,
   ExternalLink,
@@ -554,18 +555,40 @@ export function Favicon({site}:{site:string}) {
  const host=domain(site).split('/')[0];
  return <span className="favicon">{host.charAt(0).toUpperCase()}</span>
 }
-export function TotalStrip({ items }: { items: [Node, Node, string?, Node?][] }) {
+type TotalToggle = { pressed: boolean; onClick: () => void };
+export function TotalStrip({ items }: { items: [Node, Node, (string | TotalToggle)?, Node?][] }) {
   const tx = useText();
   return (
     <div className="panel totals" style={{ '--n': items.length } as React.CSSProperties}>
-      {items.map(([label, value, c, sub], i) => (
-        <div key={i}>
-          <strong className={c}>{typeof value === 'number' || typeof value === 'string'
-            ? <span className="motion-figure" key={value}>{value}</span> : value}</strong>
-          <div>{tx(label)}</div>
-          {sub && <div>{sub}</div>}
-        </div>
-      ))}
+      {items.map(([label, value, style, sub], i) => {
+        const toggle = typeof style === 'object' ? style : undefined;
+        const number = (
+          <strong className={typeof style === 'string' ? style : undefined}>
+            {typeof value === 'number' || typeof value === 'string'
+              ? <span className="motion-figure" key={value}>{value}</span> : value}
+          </strong>
+        );
+        if (toggle) {
+          const Icon = toggle.pressed ? Check : Funnel;
+          return (
+            <div key={i} className="total-toggle" data-active={toggle.pressed}>
+              <button type="button" aria-pressed={toggle.pressed}
+                onClick={toggle.onClick} title={tx(toggle.pressed ? '取消筛选' : '点击筛选')}>
+                {number}
+                <span>{tx(label)}</span>
+                <Icon aria-hidden="true" size={15} strokeWidth={toggle.pressed ? 2.5 : 1.75} />
+              </button>
+            </div>
+          );
+        }
+        return (
+          <div key={i}>
+            {number}
+            <div>{tx(label)}</div>
+            {sub && <div>{sub}</div>}
+          </div>
+        );
+      })}
     </div>
   );
 }

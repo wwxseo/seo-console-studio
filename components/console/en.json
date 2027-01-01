@@ -1,4 +1,7 @@
 {
+  "高意向": "High intent",
+  "点击筛选": "Click to filter",
+  "取消筛选": "Clear filter",
   "2027年1月1日 · v2.37.1": "Jan 1, 2027 · v2.37.1",
   "修复云端 Bing 已配置但连接入口未显示的问题，统一校验采集地址。": "Restore the cloud Bing connection control and validate the collector address consistently.",
   "2027年1月1日 · v2.37.0": "Jan 1, 2027 · v2.37.0",

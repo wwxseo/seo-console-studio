@@ -263,6 +263,7 @@ function Report({ site }: { site: string }) {
               : filters.email === 'copy' ? r.emailEvents.has('复制邮箱')
               : filters.email === 'click' ? r.emailEvents.has('点击邮箱')
               : r.pages.some((p: Obj) => p.emailActions?.[filters.email]))) &&
+          (!filters.ai || r.ai) &&
           (!filters.intent || r.intent) &&
           (!filters.online || online(r)),
       ),
@@ -305,6 +306,9 @@ function Report({ site }: { site: string }) {
       : 0;
   const contactCount = stats.sources.reduce((sum, g) => sum + g.contacts, 0);
   const selected = filtered.find((r) => r.sid === detail);
+  function quickFilter(key: 'ai' | 'intent') {
+    return { pressed: !!filters[key], onClick: () => filter(key, !filters[key]) };
+  }
   function filter(k: string, v: any) {
     resetDrill();
     selectGroup('');
@@ -574,6 +578,12 @@ function Report({ site }: { site: string }) {
                   {listOnly ? ' · 仅有回放只筛选明细' : ''}
                 </span>
                 <span className="row wrap">
+                  {filters.ai && (
+                    <button type="button" className="bare v3-link vi-ai-clear"
+                      aria-label="取消 AI 来源筛选" onClick={() => filter('ai', false)}>
+                      AI 来源 <span aria-hidden="true">×</span>
+                    </button>
+                  )}
                   {live && bots + short > 0 && (
                     <button
                       type="button"
@@ -609,7 +619,7 @@ function Report({ site }: { site: string }) {
                     ['会话', base.length],
                     ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
                     ['跨路径会话', stats.count('cross')],
-                    ['高意向', base.filter((r) => r.intent).length],
+                    ['高意向', base.filter((r) => r.intent).length, quickFilter('intent')],
                     ['联系会话', contactCount],
                   ]
                 : module === 2
@@ -648,8 +658,8 @@ function Report({ site }: { site: string }) {
                             ? duration(Math.round(base.reduce((n, r) => n + r.seconds, 0) / base.length))
                             : '—',
                         ],
-                        ['AI 来源', base.filter((r) => r.ai).length],
-                        ['高意向', base.filter((r) => r.intent).length],
+                        ['AI 来源', base.filter((r) => r.ai).length, quickFilter('ai')],
+                        ['高意向', base.filter((r) => r.intent).length, quickFilter('intent')],
                       ]
             }
           />

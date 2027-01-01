@@ -14943,3 +14943,54 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
   .bing-insights .bs-tabs {flex-basis:100%;}
   .bs-tabs .seg button {flex:none;}
 }
+
+
+/* A visitor total can switch the same filter used by the list and export. */
+.totals > .total-toggle {
+  position: relative;
+}
+.total-toggle > button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.total-toggle > button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.total-toggle > button > svg {
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-end: 12px;
+  color: var(--muted);
+}
+.total-toggle > button:focus-visible {
+  outline: none;
+}
+.total-toggle > button:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .totals .total-toggle:hover {
+    background: var(--hover);
+  }
+}
+.totals > .total-toggle[data-active='true'] {
+  color: var(--ink);
+  background: var(--bluebg);
+  box-shadow: inset 0 -2px var(--blue);
+}
+.total-toggle[data-active='true'] > button > svg {
+  color: var(--blue);
+}
+.visits220 .vi-ai-clear {
+  background: var(--bluebg);
+  color: var(--ink);
+  padding: 3px 8px;
+  border-radius: var(--round);
+}
