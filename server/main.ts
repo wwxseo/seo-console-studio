@@ -1,3 +1,4 @@
+import { bingCloudBindings } from '../lib/seo/bing-cloud-bindings';
 import {cron} from '../lib/seo/cron';
 import { proxyLocation } from '../lib/seo/visit-location';
 import { startBackground } from './background';
@@ -21,7 +22,7 @@ async function boot() {
     DB: store,
     SITE_OWNER_EMAIL: config.admin,
     SITE_VAULT_KEY: config.vault,
-    ...(!demo && {BING_CLOUD_URL:process.env.BING_CLOUD_URL,BING_CLOUD_KEY:process.env.BING_CLOUD_KEY}),
+    ...(!demo && bingCloudBindings(process.env)),
     SITE_BOOTSTRAP: JSON.stringify({ demo }),
   };
   const networkClient = network(demo);

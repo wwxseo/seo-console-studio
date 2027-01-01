@@ -1,4 +1,6 @@
 {
+  "2027年1月1日 · v2.37.1": "Jan 1, 2027 · v2.37.1",
+  "修复云端 Bing 已配置但连接入口未显示的问题，统一校验采集地址。": "Restore the cloud Bing connection control and validate the collector address consistently.",
   "2027年1月1日 · v2.37.0": "Jan 1, 2027 · v2.37.0",
   "Bing 五来源支持独立云端采集，首次登录后每天自动同步。": "Collect five Bing sources daily in the cloud after signing in.",
   "新增 IndexNow 逐条回执、退避重试、多语言收录复查和外部追踪。": "Track IndexNow receipts, retries, external submissions and index checks by language.",

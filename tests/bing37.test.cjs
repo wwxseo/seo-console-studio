@@ -194,3 +194,18 @@ test('Scheduled source collection authenticates owner, validates signed connecti
   assert.equal((await call()).snapshot.impressions, 98);
   assert.deepEqual(calls, ['start', 'finish', 'read', 'disconnect']);
 });
+
+test('Cloud collector bindings survive the API boundary without unrelated settings or client disclosure', async (t) => {
+  const { bingCloudBindings } = require('../lib/seo/bing-cloud-bindings.ts');
+  const { env } = await setup(t);
+  const input = { BING_CLOUD_KEY: randomSecret(), BING_CLOUD_URL: 'https://cloud.example.org/v1/', unrelated: 'private' };
+  assert.deepEqual(bingCloudBindings({ BING_CLOUD_KEY: input.BING_CLOUD_KEY }), {});
+  assert.deepEqual(bingCloudBindings({ ...input, BING_CLOUD_URL: 'http://cloud.example.org/v1' }), {});
+  const api = { ...env, ...bingCloudBindings(input) };
+  assert.equal(api.unrelated, undefined);
+  assert.equal(api.BING_CLOUD_URL, 'https://cloud.example.org/v1');
+  const status = await bingSources(api, 'u', { kind: 'read', site_url: site });
+  assert.deepEqual(status.cloud, { state: 'off' });
+  assert.ok(!JSON.stringify(status).includes(input.BING_CLOUD_KEY));
+  assert.equal((await bingSources({ ...api, profileRef: 'secondary' }, 'u', { kind: 'read', site_url: site })).cloud, null);
+});
