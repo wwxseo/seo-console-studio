@@ -49,7 +49,7 @@ export const dimensions: Record<string, string> = {
   events: 'eventName',
   aiPages: 'landingPage',
 };
-export const events = ['whatsapp_click', 'generate_lead', 'email_copy', 'form_start', 'form_submit'];
+export const events = ['whatsapp_click', 'generate_lead', 'email_click', 'email_copy', 'form_start', 'form_submit'];
 const metrics =
   'sessions engagedSessions activeUsers totalUsers newUsers userEngagementDuration screenPageViews keyEvents sessionKeyEventRate'.split(
     ' ',

@@ -2108,3 +2108,18 @@ test('V2 allowlist strips navigations, script execution, user input and contact 
  assert.doesNotMatch(JSON.stringify(snapshot),/private value|bad|example|onclick|srcdoc/);
  assert.equal(cleanEvent({type:3,timestamp:101,data:{source:5,text:'private value'}},''),undefined);
 });
+
+test('email slots follow contact events and merge by page without double counting', () => {
+  const {mergeVisit} = require('../lib/seo/visitors.ts');
+  const at = 10000;
+  const payload = {sid:'sid-example-1',pid:'page-sample-1',path:'/es/pages/contact',at,events:['点击邮箱','复制邮箱']};
+  let visit = mergeVisit(null, payload, at);
+  assert.equal(visit.pages[0].emailActions, undefined);
+  for (const n of [2, 1, 2, 0, -1, 121, 1.2, '9']) {
+    visit = mergeVisit(visit, {...payload, emailActions:{contact_copy:n,contact_click:1,footer_click:1,unknown:8}}, at);
+  }
+  assert.deepEqual(visit.pages[0].emailActions, {contact_copy:2,contact_click:1,footer_click:1});
+  visit = mergeVisit(visit,{...payload,pid:'page-sample-2',path:'/',events:['点击邮箱'],emailActions:{contact_copy:1,footer_click:2}},at+1);
+  assert.deepEqual(visit.pages[1].emailActions, {footer_click:2});
+  assert.equal(visit.pages[1].waClicks,undefined);
+});

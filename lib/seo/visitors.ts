@@ -53,6 +53,13 @@ export function mergeVisit(old: Item | null, b: Item, now: number, edge:EdgeLoca
   // Snapshots are cumulative per page. Retries and older reports must not add clicks.
   if (p.events.includes('WhatsApp') && Number.isInteger(b.waClicks) && b.waClicks > 0 && b.waClicks <= 120)
     p.waClicks = Math.max(p.waClicks || 0, b.waClicks);
+  // The client resends cumulative counts. Ignore stale snapshots and unknown fields.
+  for (const key of ['contact_copy', 'contact_click', 'footer_click']) {
+    const value = b.emailActions?.[key];
+    if (!Number.isInteger(value) || value < 1 || value > 120) continue;
+    if (!p.events.includes(key === 'contact_copy' ? '复制邮箱' : '点击邮箱')) continue;
+    (p.emailActions ??= {})[key] = Math.max(p.emailActions?.[key] || 0, value);
+  }
   if (!page) pages.push(p);
   pages.sort((a, b) => a.at - b.at);
   return {

@@ -72,6 +72,17 @@ function VisitorIP({ ip }: { ip: string }) {
 const today = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
 const time = (n: number) => new Date(n + 28800000).toISOString().slice(11, 19);
 const duration = (n: number) => Math.floor(n / 60) + '分' + (n % 60) + '秒';
+const emailSlots = {
+  contact_copy: '联系页复制',
+  contact_click: '联系页点击',
+  footer_click: '页脚点击',
+};
+function emailSummary(pages: Obj[]) {
+  return Object.entries(emailSlots).flatMap(([key, label]) => {
+    const n = pages.reduce((sum, p) => sum + (p.emailActions?.[key] || 0), 0);
+    return n ? [label + ' ×' + n] : [];
+  }).join(' · ');
+}
 function summarize(r: Obj) {
   const pages: Obj[] = r.pages,
     seconds = pages.reduce((s, p) => s + p.seconds, 0),
@@ -82,6 +93,8 @@ function summarize(r: Obj) {
     pages,
     seconds,
     waPages,
+    email: emailSummary(pages),
+    emailEvents: new Set(pages.flatMap(p => p.events)),
     waCount: waPages.reduce((sum, p) => sum + (p.waClicks || 1), 0),
     waMinimum: waPages.some((p) => !p.waClicks),
     contacts,
@@ -244,6 +257,12 @@ function Report({ site }: { site: string }) {
           Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
           r.pages.length >= Number(filters.min || 1) &&
           (!filters.quote || !available || behavior.quotes.has(r.sid)) &&
+          (!filters.email ||
+            (filters.email === 'any'
+              ? r.emailEvents.has('点击邮箱') || r.emailEvents.has('复制邮箱')
+              : filters.email === 'copy' ? r.emailEvents.has('复制邮箱')
+              : filters.email === 'click' ? r.emailEvents.has('点击邮箱')
+              : r.pages.some((p: Obj) => p.emailActions?.[filters.email]))) &&
           (!filters.intent || r.intent) &&
           (!filters.online || online(r)),
       ),
@@ -526,6 +545,13 @@ function Report({ site }: { site: string }) {
                     </label>
                   </>
                 )}
+                <select className="textctl" aria-label="邮箱操作" value={filters.email || ''} onChange={e => filter('email', e.target.value)}>
+                  <option value="">邮箱操作不限</option>
+                  <option value="any">有邮箱操作</option>
+                  <option value="copy">所有复制邮箱</option>
+                  <option value="click">所有点击邮箱</option>
+                  {Object.entries(emailSlots).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
                 <WhatsAppCheck checked={!!filters.wa} onChange={(checked) => filter('wa', checked)} />
               </div>
               <div className="v3-scope fine">
@@ -533,6 +559,7 @@ function Report({ site }: { site: string }) {
                   <span style={{ display: 'inline-block' }}>
                     {data.day} · 当日 {original.length} 条会话 · 基础筛选 {base.length} 条
                   </span>{' '}
+                  {filters.email && <span> · 仅新记录标注邮箱入口，操作不代表已发邮件。 </span>}
                   {live && (hideBots || hideShort) && (
                     <span style={{ display: 'inline-block' }}>
                       {pending ? (
@@ -803,6 +830,7 @@ function Report({ site }: { site: string }) {
                       浏览量: r.pages.length,
                       秒数: r.seconds,
                       事件: r.contacts,
+                      邮箱入口及次数: r.email,
                       询价点击:
                         behavior.byPage.size &&
                         r.pages.some((p: Obj) => behavior.byPage.get(r.sid + ':' + p.id)?.targets)
@@ -915,6 +943,7 @@ function Report({ site }: { site: string }) {
                         </td>
                         <td>
                           {r.contacts || (behavior.quotes.has(r.sid) ? null : '—')}
+                          {r.email && <div className="fine">{r.email}</div>}
                           {behavior.quotes.has(r.sid) && (
                             <div className="fine">询价点击 {behavior.quotes.get(r.sid)} 次</div>
                           )}
@@ -960,6 +989,7 @@ function Report({ site }: { site: string }) {
                                 ) : (
                                   p.events.join(' · ')
                                 )}
+                                {p.emailActions && <span className="fine"> · {emailSummary([p])}</span>}
                                 {behavior.links(r.sid, p.id)}
                               </p>
                             ))}

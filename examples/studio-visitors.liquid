@@ -118,6 +118,7 @@
       if(!p||p.path!==location.pathname||Date.now()-p.at>1800000)return
       if(p.actions.includes('whatsapp_click'))events.add('WhatsApp')
       if(p.actions.includes('email_click'))events.add('点击邮箱')
+      if(p.actions.includes('email_copy'))events.add('复制邮箱')
       if(!entry) entry=context(p)
       const layer = window.dataLayer || [];
       for (const entry of layer.slice(index)) {
@@ -132,7 +133,7 @@
       index = layer.length;
       const geo=p.geo||{}
       const ip=String(geo.ip||'').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.)\d{1,3}$/)?.[1]||String(geo.ip||'').match(/^((?:[a-f\d]{1,4}:){3})/i)?.[1]
-      const body=JSON.stringify({install,...entry,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],events:[...events],waClicks:p.actions.filter(a=>a==='whatsapp_click').length||undefined})
+      const body=JSON.stringify({install,...entry,pid:p.pid,path:cleanPath,at:p.at,seconds:p.seconds,country:geo.countryCode,city:geo.city,ip:ip?ip+'*':'',device:({Tablet:'平板',Mobile:'手机',Desktop:'电脑'})[p.device],events:[...events],emailActions:p.emailActions,waClicks:p.actions.filter(a=>a==='whatsapp_click').length||undefined})
       if ('{% unless customer %}guest{% endunless %}' === 'guest')try{behavior(JSON.parse(body))}catch{}
       if (body === last || body.length > 1500) return;
       last = body;
