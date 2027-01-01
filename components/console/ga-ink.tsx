@@ -86,12 +86,19 @@ export function AnalyticsTrend({ days, prior, priorStart, compare, metric, fmt }
   const id = 'gaInk' + useId().replace(/[^a-z0-9]/gi, '');
   const ink = metricColor(metric);
   const series = gaSeries(days, metric, compare ? prior : [], priorStart);
+  const reported=series.filter(p=>p.now!=null).length;
+  const continuous=/Rate$|^ctr$|^position$|^avgSeconds$/.test(metric);
   const isolated = (key: 'now' | 'before', color: string) =>
     ({ index, cx, cy }: { index: number; cx?: number; cy?: number }) =>
       series[index]?.[key] != null && series[index-1]?.[key] == null && series[index+1]?.[key] == null
         ? <circle key={index} cx={cx} cy={cy} r={3} fill={color} />
         : <g key={index} />;
   return (
+    <>
+    <div className="sc-scales fine">{tx('本期有记录')} {reported} / {series.length} {tx('天')}
+      {reported<series.length&&<span>{tx('缺失日期留空')}</span>}
+      {compare&&<span>{tx('对比期')} {series.filter(p=>p.before!=null).length} / {series.length} {tx('天')}</span>}
+    </div>
     <ResponsiveContainer width="100%" height={232}>
       <ComposedChart data={series} margin={{ top: 12, right: 22, left: 0, bottom: 6 }}>
         <PlotInk id={id} ink={ink} />
@@ -100,7 +107,7 @@ export function AnalyticsTrend({ days, prior, priorStart, compare, metric, fmt }
           tickMargin={9} dataKey="date" tickFormatter={s => s.slice(5)} minTickGap={28}
           padding={{ left: 4, right: 4 }} />
         <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--muted)' }}
-          width={64} tickFormatter={v => fmt(metric, v)} />
+          reversed={metric==="position"} allowDecimals={continuous} width={72} tickFormatter={v => fmt(metric, v)} />
         <Tooltip isAnimationActive={false} cursor={{ stroke: 'var(--muted)', strokeDasharray: '3 3' }}
           contentStyle={{ background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 6 }}
           formatter={(v, name, item) => [fmt(metric, Number(v)),
@@ -112,7 +119,7 @@ export function AnalyticsTrend({ days, prior, priorStart, compare, metric, fmt }
           strokeWidth={1.65} strokeDasharray="4 4" isAnimationActive={false} connectNulls={false}
           dot={isolated('before', mutedLine)} activeDot={{ r: 3, fill: mutedLine, stroke: 'var(--bg)' }} />}
       </ComposedChart>
-    </ResponsiveContainer>
+    </ResponsiveContainer></>
   );
 }
 

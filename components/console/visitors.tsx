@@ -232,7 +232,7 @@ function Report({ site }: { site: string }) {
       ),
     [pool, filters, available, behavior.quotes],
   );
-  const stats = useMemo(() => analyze(base as Parameters<typeof analyze>[0]), [base]);
+  const stats = useMemo(() => analyze(base as Parameters<typeof analyze>[0], data?.day), [base, data?.day]);
   const listOnly = !!filters.video && available && module === 0;
   const filtered = base.filter(
     (r) =>
@@ -263,6 +263,11 @@ function Report({ site }: { site: string }) {
     setFocus(key === focus.key ? { key: '', label: '' } : { key, label });
     setLimit(100);
   }
+  const measuredCount =
+    module === 3 && behavior.enabled && !behavior.status
+      ? base.filter((r) => r.pages.some((p: Obj) => behavior.byPage.get(r.sid + ':' + p.id)?.targets)).length
+      : 0;
+  const contactCount = stats.sources.reduce((sum, g) => sum + g.contacts, 0);
   const selected = filtered.find((r) => r.sid === detail);
   function filter(k: string, v: any) {
     resetDrill();
@@ -333,7 +338,13 @@ function Report({ site }: { site: string }) {
             >
               {date ? '返回今天' : '刷新'}
             </Btn>
-            <button className="ga-manage" onClick={() => setManage(!manage)}>
+            <button
+              className="ga-manage"
+              onClick={() => {
+                resetDrill();
+                setManage(!manage);
+              }}
+            >
               {manage ? '收起设置 ▴' : '采集设置 ▾'}
             </button>
           </div>
@@ -500,26 +511,68 @@ function Report({ site }: { site: string }) {
             </div>
           </div>
           <TotalStrip
-            items={[
-              [
-                date ? '有联系事件' : '当前在线',
-                base.filter(date ? (r) => r.contacts || behavior.quotes.has(r.sid) : online).length,
-              ],
-              ['筛选会话', base.length],
-              ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
-              [
-                '平均可见时长',
-                base.length
-                  ? duration(Math.round(base.reduce((n, r) => n + r.seconds, 0) / base.length))
-                  : '—',
-              ],
-              ['AI 来源', base.filter((r) => r.ai).length],
-              ['高意向', base.filter((r) => r.intent).length],
-            ]}
+            items={
+              module === 1
+                ? [
+                    ['进站来源', stats.sources.length],
+                    ['会话', base.length],
+                    ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
+                    ['跨路径会话', stats.count('cross')],
+                    ['高意向', base.filter((r) => r.intent).length],
+                    ['联系会话', contactCount],
+                  ]
+                : module === 2
+                  ? [
+                      ['入口页面', stats.entries.length],
+                      ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
+                      ['多次浏览会话', base.length - stats.count('depth:0')],
+                      ['跨路径会话', stats.count('cross')],
+                      ['仅重复同页', stats.count('repeat')],
+                      ['联系会话', contactCount],
+                    ]
+                  : module === 3
+                    ? [
+                        ['会话', base.length],
+                        ['WhatsApp 会话', base.filter((r) => r.waCount).length],
+                        [
+                          '询价点击 / 已采集',
+                          measuredCount
+                            ? base.filter((r) => behavior.quotes.has(r.sid)).length + ' / ' + measuredCount
+                            : '—',
+                        ],
+                        ['开始填表', base.filter((r) => r.contacts.includes('开始填表')).length],
+                        ['提交表单', base.filter((r) => r.contacts.includes('提交表单')).length],
+                        ['联系会话', contactCount],
+                      ]
+                    : [
+                        [
+                          date ? '有联系事件' : '当前在线',
+                          base.filter(date ? (r) => r.contacts || behavior.quotes.has(r.sid) : online).length,
+                        ],
+                        ['筛选会话', base.length],
+                        ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
+                        [
+                          '平均可见时长',
+                          base.length
+                            ? duration(Math.round(base.reduce((n, r) => n + r.seconds, 0) / base.length))
+                            : '—',
+                        ],
+                        ['AI 来源', base.filter((r) => r.ai).length],
+                        ['高意向', base.filter((r) => r.intent).length],
+                      ]
+            }
           />
 
           {module > 0 && (
             <div className="v3-section stack" key={module + data.day}>
+              {(linked || focus.key) && (
+                <div className="vi-active" role="status">
+                  明细筛选 · {linked?.label || focus.label}（{filtered.length} 条）{' '}
+                  <button type="button" onClick={resetDrill}>
+                    清除
+                  </button>
+                </div>
+              )}
               {module === 1 && (
                 <div className="panel p20">
                   <Insights
@@ -567,7 +620,9 @@ function Report({ site }: { site: string }) {
                   )}
                 </div>
               )}
-              {module === 3 && <VisitorConversion visits={base} behavior={behavior} drill={drill} />}
+              {module === 3 && (
+                <VisitorConversion reset={resetDrill} visits={base} behavior={behavior} drill={drill} />
+              )}
               <VisitorHistory
                 site={site}
                 day={data.day}
@@ -742,7 +797,20 @@ function Report({ site }: { site: string }) {
                           {behavior.links(r.sid)}
                         </td>
                         <td>
-                          {r.pages.length} 页 {r.intent && <span className="ga-tag">高意向</span>}
+                          {r.pages.length} 页{' '}
+                          {r.intent && (
+                            <span className="ga-tag" title="高意向判定依据">
+                              {r.contacts || behavior.quotes.has(r.sid)
+                                ? '有联系'
+                                : new Set(
+                                      r.pages
+                                        .filter((p: Obj) => p.path.includes('/products/'))
+                                        .map((p: Obj) => p.path),
+                                    ).size >= 2
+                                  ? '浏览多款'
+                                  : '可见 ≥3 分钟'}
+                            </span>
+                          )}
                           <div className="fine">{duration(r.seconds)}</div>
                           {r.warning && (
                             <span className="ga-tag" title={r.warning}>

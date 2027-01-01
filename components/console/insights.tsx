@@ -909,6 +909,8 @@ function RankPanel(){
             ['all', '全部'],
             ['improved', '排名上升'],
             ['declined', '排名下降'],
+            ['stable','持平'],
+            ['unavailable','无对比'],
           ]}
           value={view}
           onChange={desk.setView}

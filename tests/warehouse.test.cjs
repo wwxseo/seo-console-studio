@@ -1688,6 +1688,11 @@ test('Visitor MCP authenticated reports, pagination, period comparison and priva
  }
  const history=async(report,extra)=> (await call(env,'/api/visitors',{action:'history',report,filters:{...args,country:'FR',...extra}})).json()
  assert.equal((await history('get_visitor_sessions',{wa_only:false})).total.sessions,2)
+ assert.equal((await history('get_visitor_sessions',{segment:'quality:有联系'})).total.sessions,2)
+ const carryDay=await history('get_visitor_hours',{country:'CN',end_date:dateAt(-2)})
+ assert.equal(carryDay.carry,1)
+ assert.equal(carryDay.total.sessions,0)
+ assert.equal((await history('get_visitor_sessions',{country:'CN',end_date:dateAt(-2),segment:'hour:19:00'})).total.sessions,0)
  for(const t of list){
   const result=await history(t.name,{wa_only:true,days:28})
   assert.equal(result.total.sessions,1,t.name)

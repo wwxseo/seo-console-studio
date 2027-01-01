@@ -11,6 +11,8 @@ function segment(label: string) {
     intent: new Set<string>(),
     wa: new Set<string>(),
     quote: new Set<string>(),
+    start: new Set<string>(),
+    email: new Set<string>(),
     form: new Set<string>(),
     contact: new Set<string>(),
     measured: new Set<string>(),
@@ -33,7 +35,8 @@ export function conversionGroups(
       quote = false,
       form = false,
       measured = false,
-      other = false;
+      start = false,
+      email = false;
     for (let i = r.pages.length - 1; i >= 0; i--) {
       const page = r.pages[i],
         targets = events.get(r.sid + ':' + page.id)?.targets;
@@ -41,18 +44,18 @@ export function conversionGroups(
       quote ||= !!targets?.some((t) => t[2] === 2);
       form ||= page.events.includes('提交表单');
       measured ||= !!targets;
-      other ||=
-        page.events.includes('开始填表') ||
-        page.events.includes('点击邮箱') ||
-        page.events.includes('复制邮箱');
+      start ||= page.events.includes('开始填表');
+      email ||= page.events.includes('点击邮箱') || page.events.includes('复制邮箱');
       const add = (g: ReturnType<typeof segment>) => {
         g.sessions.add(r.sid);
         if (r.intent) g.intent.add(r.sid);
         if (wa) g.wa.add(r.sid);
         if (quote) g.quote.add(r.sid);
+        if (start) g.start.add(r.sid);
+        if (email) g.email.add(r.sid);
         if (form) g.form.add(r.sid);
         if (measured) g.measured.add(r.sid);
-        if (wa || form || quote || other) g.contact.add(r.sid);
+        if (wa || form || quote || start || email) g.contact.add(r.sid);
       };
       if (!i) add(all);
       if (

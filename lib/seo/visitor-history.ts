@@ -136,6 +136,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
   async function query(range: ReturnType<typeof period>) {
     const daily = new Map<string, Counts>();
     if (compare) for (let i = 0; i < range.days; i++) daily.set(dateAt(i, range.start), blank());
+    let carry = 0;
     const slotCounts = new Map<string, Counts>();
     const slots: Record<string, number> = {},
       funnel = [0, 0, 0];
@@ -215,7 +216,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
                 hour: hour === v,
                 slot: slot === v,
                 event: events.has(v),
-                quality: quality.includes(v),
+                quality: v === '有联系' ? events.size > 0 : quality.includes(v),
                 step: ['0', '1', '2'].includes(v) && step >= Number(v),
                 flow: steps.has(v),
               } as Record<string, boolean>
@@ -223,11 +224,19 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
           )
             continue;
         }
-        seen.add(day);
         if (input.hide_bots && bot) {
           excluded++;
           continue;
         }
+        // A report can arrive after midnight. Never project yesterday's entry into today's hours.
+        if (
+          (name === 'get_visitor_hours' || segment?.startsWith('hour:') || segment?.startsWith('slot:')) &&
+          stamp(entry.at).slice(0, 10) !== day
+        ) {
+          carry++;
+          continue;
+        }
+        seen.add(day);
         if (name === 'get_visitor_hours') slots[slot] = (slots[slot] || 0) + 1;
         if (name === 'get_visitor_conversions') for (let j = 0; j <= step; j++) funnel[j]++;
         const wa = pages.filter((p) => p.events.includes('WhatsApp')),
@@ -272,14 +281,15 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
                 events: [...events],
                 wa_clicks: clicks,
                 wa_minimum: minimum,
-                pages: pages
-                  .slice(0, pageLimit)
-                  .map((p) => ({
-                    path: p.path, at: stamp(p.at), seconds: p.seconds, events: p.events,
-                    ...(input.wa_only && p.events.includes('WhatsApp')
-                      ? { wa_clicks: p.waClicks || 1, wa_minimum: !p.waClicks }
-                      : {}),
-                  })),
+                pages: pages.slice(0, pageLimit).map((p) => ({
+                  path: p.path,
+                  at: stamp(p.at),
+                  seconds: p.seconds,
+                  events: p.events,
+                  ...(input.wa_only && p.events.includes('WhatsApp')
+                    ? { wa_clicks: p.waClicks || 1, wa_minimum: !p.waClicks }
+                    : {}),
+                })),
                 more_pages: pages.length > pageLimit,
               });
             break;
@@ -328,7 +338,11 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
       ...range,
       ...(compare ? { daily: Array.from(daily, ([key, c]) => ({ key, ...stats(c) })) } : {}),
       ...(name === 'get_visitor_hours'
-        ? { slots, slot_metrics: Object.fromEntries(Array.from(slotCounts, ([k, c]) => [k, stats(c)])) }
+        ? {
+            carry,
+            slots,
+            slot_metrics: Object.fromEntries(Array.from(slotCounts, ([k, c]) => [k, stats(c)])),
+          }
         : {}),
       ...(name === 'get_visitor_conversions' ? { funnel } : {}),
       days_with_records: seen.size,

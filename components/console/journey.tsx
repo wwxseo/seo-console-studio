@@ -36,8 +36,11 @@ export function evidence(r: Obj) {
 }
 export function JourneyButton({ visit: r, show }: { visit: Obj; show: () => void }) {
   const paths: string[] = r.pages.map((p: Obj) => p.path);
-  const first = describe(paths[0]),
-    last = describe(paths[paths.length - 1]);
+  const name=(path:string)=>{
+    const lang=path.match(/^\/([a-z]{2}(?:-[a-z]{2})?)(?:\/|$)/i)?.[1];
+    return (lang?lang.toUpperCase()+' · ':'')+describe(path).label
+  };
+  const first = describe(paths[0]);
   return (
     <button
       type="button"
@@ -50,15 +53,9 @@ export function JourneyButton({ visit: r, show }: { visit: Obj; show: () => void
       }}
     >
       <first.Icon size={15} aria-hidden="true" />
-      <span>
-        {paths.length === 1 ? (
-          first.label
-        ) : (
-          <>
-            {first.type}
-            {paths.length > 2 ? ' +' + (paths.length - 2) : ''} <ArrowRight size={12} /> {last.type}
-          </>
-        )}
+      <span className="vi-journey">
+        <span>{name(paths[0])}</span>
+        {paths.length>1&&<span className="fine"><ArrowRight size={12} /> {paths.length>2?'+'+(paths.length-2)+' · ':''}{paths.every(p=>p===paths[0])?'同页重复 ×'+paths.length:name(paths[paths.length-1])}</span>}
       </span>
       <ChevronRight size={14} aria-hidden="true" />
     </button>

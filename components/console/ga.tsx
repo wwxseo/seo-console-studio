@@ -408,12 +408,14 @@ function Panel({ site }: { site: string }) {
               <>
                 <div className="ga-bar">
                   <AnalyticsLegend metric={metric} compare={comparing} />
-                  <Select
-                    aria-label="趋势指标"
-                    value={metric}
-                    onChange={T}
-                    options={Object.fromEntries(keys.map((k) => [k, names[k]]))}
-                  />
+                  <select className="textctl" aria-label="趋势指标" value={metric} onChange={e=>T(e.target.value)}>
+                    {Object.entries(keys.reduce<Record<string,string[]>>((out,k)=>{
+                      const g=['sessions','totalUsers','newUsers','activeUsers','screenPageViews'].includes(k)?'流量':
+                        ['engagedSessions','bounceRate','avgSeconds'].includes(k)?'互动':
+                        ['clicks','impressions','position','ctr','opportunity'].includes(k)?'搜索表现':'转化与事件';
+                      (out[g]??=[]).push(k);return out
+                    },{})).map(([g,items])=><optgroup key={g} label={g}>{items.map(k=><option key={k} value={k}>{names[k]||k}</option>)}</optgroup>)}
+                  </select>
                   {view === 'archive' && (
                     <span>
                       {all.length} 天 · {all[0]?.date} — {all.at(-1)?.date}

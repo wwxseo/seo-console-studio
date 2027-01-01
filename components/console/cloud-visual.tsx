@@ -35,10 +35,11 @@ export function Trend({
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
-  const max = Math.max(1, ...points.flatMap((p) => p.values).filter(Number.isFinite));
+  const values=points.flatMap(p=>p.values).filter(Number.isFinite);
+  const max = Math.max(0,...values)||(!values.some(v=>v<0)?1:0);
   const index = focus >= 0 && focus < points.length ? focus : points.length - 1;
   const x = (i: number) => (points.length === 1 ? 50 : 4 + (92 * i) / (points.length - 1));
-  const min = Math.min(0, ...points.flatMap((p) => p.values).filter(Number.isFinite));
+  const min = Math.min(0,...values);
   const y = (v: number) => 95 - (86 * (v - min)) / (max - min);
   const label = (p: Obj) =>
     p.label +
@@ -49,7 +50,7 @@ export function Trend({
   return (
     <section className="panel cvBox" ref={host}>
       <h3>{title}</h3>
-      {!points.length ? (
+      {!values.length ? (
         <div className="cvBlank muted">{t('暂无记录', 'No observations')}</div>
       ) : (
         <>
@@ -63,6 +64,7 @@ export function Trend({
               </span>
             ))}
           </div>
+          <div className="fine">{t('纵轴范围','Vertical scale')} {fmt(min)}{unit} – {fmt(max)}{unit} · {points.filter(p=>p.values.some(Number.isFinite)).length} / {points.length} {t('个采样点有记录','points recorded')}</div>
           <div className="cvPlot" onMouseLeave={() => set(-1)}>
             <svg
               width="100%"
@@ -94,7 +96,7 @@ export function Trend({
                   const w = Math.min(22, width * .04, width * .34 / points.length);
                   return <g key={l}>{points.map((p, i) => {
                     const v = p.values[j];
-                    return Number.isFinite(v) && <rect key={i} x={px(i) + (j - .95) * w}
+                    return Number.isFinite(v) && <rect key={i} x={px(i) + (j - (labels.length - 1) / 2 - .44) * w}
                       y={Math.min(py(0), py(v))} width={w * .88} height={Math.abs(py(0) - py(v))}
                       fill={paint} opacity={index === i ? 1 : .78} />;
                   })}</g>;
@@ -124,6 +126,12 @@ export function Trend({
                 key={i}
                 aria-label={label(p)}
                 onFocus={() => set(i)}
+                onKeyDown={e=>{
+                  if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+                  e.preventDefault();
+                  const n=e.key==='Home'?0:e.key==='End'?points.length-1:i+(e.key==='ArrowLeft'?-1:1);
+                  e.currentTarget.parentElement?.querySelectorAll('button')[n]?.focus()
+                }}
                 onClick={() => set(i)}
                 onMouseEnter={() => set(i)}
                 style={{ left: x(i) + '%', width: Math.min(8, 92 / points.length) + '%' }}

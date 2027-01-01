@@ -706,12 +706,14 @@ function Maps({
     [rows, bounds, key],
   );
   const count = mapped.reduce((n, r) => n + r.clicks.length, 0);
+  const sample = clickSample(mapped);
   const exact = mapped.reduce(
     (n, r) => n + (r.targets || []).filter((t) => (!key || key === t[0]) && bounds.has(t[0])).length,
     0,
   );
   const [opacity, change] = useState(72);
-  const reach = (n: number) => rows.filter((v) => v.depth >= n * 10).length / rows.length;
+  const reached = (n:number)=>rows.filter(v=>v.depth>=n*10).length;
+  const reach = (n: number) => reached(n) / rows.length;
   const max = rows.reduce((n, v) => n + v.depth, 0) / rows.length / 1000;
   const gradient =
     'linear-gradient(to bottom,' +
@@ -768,11 +770,11 @@ function Maps({
         </div>
       )}
       {!click && (
-        <div className="bv-bar bv-depths">
+        <div className="bv-bar bv-depths">{rows.length<10&&<small>样本少</small>}
           {[25, 50, 75, 90, 100].map((n) => (
             <span key={n} className="bv-flex">
               <span className="fine">{n}% 深度　</span>
-              <b>{pct(reach(n))}</b>
+              <b>{pct(reach(n))}</b> <span className="fine">{reached(n)}/{rows.length} 次浏览</span>
             </span>
           ))}
         </div>
@@ -798,7 +800,7 @@ function Maps({
           <>
             {' '}
             · 元素定位 {exact} 次 · 坐标估算 {count - exact} 次
-            {count > 0 && count < 5 ? ' · 样本少，仅显示点击点位' : ''}
+            {count > 0 ? ' · '+sample.participants+' 条点击会话'+(sample.sparse?' · 少于 5 次点击或 3 条点击会话，仅显示点位':'') : ''}
           </>
         )}
       </div>
@@ -836,6 +838,10 @@ function Maps({
     </>
   );
 }
+function clickSample(rows:Row[]) {
+  const participants=new Set(rows.filter(r=>r.clicks.length).map(r=>r.sid)).size;
+  return {participants,sparse:participants<3||rows.reduce((n,r)=>n+r.clicks.length,0)<5};
+}
 function Density({ rows, ratio, opacity }: { rows: Row[]; ratio: number; opacity: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -844,7 +850,7 @@ function Density({ rows, ratio, opacity }: { rows: Row[]; ratio: number; opacity
     if (!ctx || !canvas) return;
     const w = (canvas.width = 320),
       h = (canvas.height = Math.max(10, Math.min(6000, Math.round(w * ratio))));
-    if (rows.reduce((n, r) => n + r.clicks.length, 0) < 5) {
+    if (clickSample(rows).sparse) {
       for (const row of rows)
         for (const [x, y] of row.clicks) {
           ctx.beginPath();

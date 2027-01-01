@@ -148,9 +148,21 @@ export function useRankDesk(term: string, view: string, mode: (v: string) => voi
     (r) => (!group || r.groups?.includes(group)) && r.keyword.toLowerCase().includes(search),
   );
   const slice = pool.filter((r) => rankBand(r, band));
-  const filtered = slice.filter(
-    (r) => view === 'all' || (view === 'improved' ? r.position_change < 0 : r.position_change > 0),
-  );
+  const movement = (r: Obj) =>
+    r.position_change == null
+      ? 'unavailable'
+      : r.position_change < 0
+        ? 'improved'
+        : r.position_change > 0
+          ? 'declined'
+          : 'stable';
+  const distribution = [
+    ['improved', t('上升', 'Improved'), '#119369'],
+    ['declined', t('下降', 'Declined'), '#d05c6b'],
+    ['stable', t('持平', 'Unchanged'), '#3974df'],
+    ['unavailable', t('无对比', 'Unavailable'), '#97a5b8'],
+  ].map(([key, label, color]) => ({ key, label, color, total: count(slice, (r) => movement(r) === key) }));
+  const filtered = slice.filter((r) => view === 'all' || movement(r) === view);
   const rows = filtered.filter((r) => !flag || r.flags.includes(flag));
   const countries = useMemo(
     () =>
@@ -336,6 +348,29 @@ export function useRankDesk(term: string, view: string, mode: (v: string) => voi
               </button>
             );
           })}
+        </div>
+      )}
+      {prev && !incomplete && slice.length > 0 && (
+        <div className="rd-distribution">
+          <div aria-hidden="true">
+            {distribution.map((d) => (
+              <i key={d.key} style={{ background: d.color, width: (100 * d.total) / slice.length + '%' }} />
+            ))}
+          </div>
+          <div className="rd-alerts">
+            {distribution.map((d) => (
+              <button
+                type="button"
+                key={d.key}
+                disabled={!d.total && view !== d.key}
+                aria-pressed={view === d.key}
+                onClick={() => setView(view === d.key ? 'all' : d.key)}
+              >
+                <i style={{ background: d.color }} />
+                {d.label} {num(d.total)}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </>

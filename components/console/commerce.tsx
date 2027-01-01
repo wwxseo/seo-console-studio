@@ -57,11 +57,9 @@ export function Crawler() {
   const set = rows.filter(
     (x) => (!focus || x.date === focus) && (status === 'all' || statusKey(x.status) === status),
   );
-  const daily = state.data
-    ? crawlerCalendar(rows, state.data.end, +n, state.data.missing, status)
-    : [];
-  const cardDays = focus ? daily.filter(r => r.date === focus) : daily;
-  const total = cardDays.some(r => !r.missing) ? crawlerSummary(set) : null;
+  const daily = state.data ? crawlerCalendar(rows, state.data.end, +n, state.data.missing, status) : [];
+  const cardDays = focus ? daily.filter((r) => r.date === focus) : daily;
+  const total = cardDays.some((r) => !r.missing) ? crawlerSummary(set) : null;
   return (
     <div className="stack">
       <div className="toolsbar wrap">
@@ -117,12 +115,25 @@ export function Crawler() {
               <h3>{tx('每日访问次数')}</h3>
               <Seg small options={Object.entries(groups)} value={status} onChange={pick} />
             </div>
-            <PlatformTiles rows={cardDays} items={[
-              { title: tx('访问次数'), value: num(total?.visits), metric: 'visits' },
-              { title: tx('网址数'), value: num(total?.urls), metric: 'urls' },
-              { title: '4xx', value: num(total?.clientError), metric: 'filtered4xx', color: channels.clientError.color },
-              { title: '5xx', value: num(total?.error), metric: 'filtered5xx', color: channels.error.color },
-            ]} />
+            <PlatformTiles
+              rows={cardDays}
+              items={[
+                { title: tx('访问次数'), value: num(total?.visits), metric: 'visits' },
+                { title: tx('网址数'), value: num(total?.urls), metric: 'urls' },
+                {
+                  title: '4xx',
+                  value: num(total?.clientError),
+                  metric: 'filtered4xx',
+                  color: channels.clientError.color,
+                },
+                {
+                  title: '5xx',
+                  value: num(total?.error),
+                  metric: 'filtered5xx',
+                  color: channels.error.color,
+                },
+              ]}
+            />
             <Chart
               rows={daily}
               dither
@@ -217,6 +228,13 @@ export function Merchant() {
     ),
     q,
   );
+  const methodRows = view === 'performance' ? search(rows, q) : [];
+  const channels = [...new Set(methodRows.map((r) => r.method).filter(Boolean))]
+    .map((key) => {
+      const list = methodRows.filter((r) => r.method === key);
+      return { key, clicks: count(list, 'clicks'), views: count(list, 'impressions') };
+    })
+    .sort((a, b) => b.clicks - a.clicks);
   const uniquePages =
     view === 'priority' ? Array.from(new Map(visible.map((x) => [canonical(x.url), x])).values()) : visible;
   const metrics: [string, string][] =
@@ -331,6 +349,34 @@ export function Merchant() {
           {view === 'priority' && gsc.error && <Problem message={gsc.error} retry={gsc.retry} />}
           <div className="panel p16">
             <TotalStrip items={metrics} />
+            {channels.length > 0 && (
+              <div className="sc-channel">
+                <p className="fine">{tx('渠道对比 · 按搜索条件统计，点击渠道筛选明细')}</p>
+                {channels.map((r) => (
+                  <button
+                    type="button"
+                    key={r.key}
+                    className="bare"
+                    aria-pressed={method === r.key}
+                    onClick={() => choose(method === r.key ? 'all' : r.key)}
+                  >
+                    <span>
+                      {r.key === 'ORGANIC' ? tx('免费商品列表') : r.key === 'ADS' ? tx('购物广告') : r.key}
+                    </span>
+                    <i className="va-meter">
+                      <i style={{ width: (100 * r.clicks) / (channels[0].clicks || 1) + '%' }} />
+                    </i>
+                    <span>
+                      {num(r.clicks)} {tx('点击')}
+                    </span>
+                    <span>
+                      {num(r.views)} {tx('展示')}
+                    </span>
+                    <span>{r.views ? pct((100 * r.clicks) / r.views, 2) : '—'} CTR</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <section className="panel">
             <div className="headrow wrap">

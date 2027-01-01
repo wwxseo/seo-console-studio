@@ -400,8 +400,10 @@ export function Chart({
         {tx('暂无可绘制的数据')}
       </div>
     );
-  const primaryAxis = timeline ? searchAxis(rows, compare) : null;
-  const left = primaryAxis
+  const searchPlot=!mini&&!shared&&!seriesLayout&&!rollout&&!segment&&!portfolio&&keys.length>0&&keys.every(k=>metrics.includes(k));
+  const dual=searchPlot&&keys.length>1;
+  const primaryAxis = timeline && keys[0]==='clicks' ? searchAxis(rows, compare) : null;
+  const left = searchPlot ? Math.max(primaryAxis?.left||0,keys[0]==="ctr"?54:48) : primaryAxis
       ? primaryAxis.left
       : international
         ? 40
@@ -416,7 +418,7 @@ export function Chart({
               : width < 425 && !timeline
                 ? 28
                 : 36,
-    right = seriesLayout ? (seriesLayout === 'events' ? 12 : 8) : mini ? 0 : 5,
+    right = dual ? (keys[1]==="ctr"?54:48) : seriesLayout ? (seriesLayout === 'events' ? 12 : 8) : mini ? 0 : 5,
     top = international ? 5 : seriesLayout ? 8 : rollout ? 14 : portfolio ? 4 : mini ? 2 : markers ? 30 : 7,
     bottom = seriesLayout ? 30 : portfolio || segment ? 0 : mini ? 2 : 35;
   const w = Math.max(30, width - left - right),
@@ -435,6 +437,7 @@ export function Chart({
     const i = Math.max(0, metrics.indexOf(key)),
       reverse = key === 'position';
     let cap = mini && !segment ? max[j] || 1 : axisMax(shared ? Math.max(...max) : max[j]);
+    if(searchPlot && (key==='clicks'||key==='impressions'))cap=Math.ceil(cap/4)*4;
     const current = rows.map((r) => r[key]),
       prev = compare ? rows.map((r) => r['prev_' + key]) : [];
     if (mini && max[j] === 0) cap = 1;
@@ -485,7 +488,13 @@ export function Chart({
         Math.round(((e.clientX - e.currentTarget.getBoundingClientRect().left - left) / w) * (len - 1)),
       ),
     );
-  return (
+  function tick(s:typeof series[number],i:number) {
+    const n=s.cap*(s.reverse?i:4-i)/4;
+    return s.key==='ctr'?Number(n.toPrecision(3))+'%':s.reverse?Number(n.toFixed(2)):compact(n);
+  }
+  return (<>
+    {searchPlot&&<div className="sc-scales fine">{series.map((s,i)=>
+      <span key={s.key}><i style={{background:s.color}}/>{s.label} · {i===0?tx('左轴'):i===1?tx('右轴'):tx('独立刻度')} {tick(s,4)}–{tick(s,0)}{s.reverse?' ↑':''}</span>)}</div>}
     <div
       ref={ref}
       className={'plot ' + (mini ? 'mini ' : '') + (onPoint || timeline ? 'interactive' : '')}
@@ -596,13 +605,14 @@ export function Chart({
                   (i * h) / 4
                 }
                 textAnchor="end"
-              >
-                {primaryAxis
+                style={searchPlot?{fill:'color-mix(in srgb, '+series[0].color+' 60%, currentColor)'}:undefined}>
+                {searchPlot?tick(series[0],i):primaryAxis
                   ? compact((primaryAxis.cap * (4 - i)) / 4)
                   : (seriesLayout ? num : compact)(
                       ((series[0]?.cap || 0) * (series[0]?.reverse ? i : 4 - i)) / 4,
                     )}
               </text>
+              {dual&&<text x={left+w+7} y={top+i*h/4+4} textAnchor="start" style={{fill:'color-mix(in srgb, '+series[1].color+' 60%, currentColor)'}}>{tick(series[1],i)}</text>}
             </g>
           ))}
         {ticks.map(({ index, position }) => {
@@ -1012,5 +1022,5 @@ export function Chart({
           </div>
         )}
     </div>
-  );
+  </>);
 }

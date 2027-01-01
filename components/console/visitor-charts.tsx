@@ -373,6 +373,7 @@ export function HistoryCharts({
     return (
       <Visual
         mode={m}
+        contactPick={m===2?r=>drill({source:r.key,segment:'quality:有联系'}):undefined}
         data={d}
         filters={f}
         drill={drill}

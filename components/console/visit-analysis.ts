@@ -31,7 +31,7 @@ export function suspect(pages:Page[],automatedClient=false){
   }
   return '';
 }
-export function analyze(rows:Session[]){
+export function analyze(rows:Session[],day?:string){
   const hours=Array.from({length:24},(_,hour)=>({hour,total:0,intent:0,contacts:0,wa:0,clicks:0,legacy:false,forms:0}));
   const groups=new Map<string,Set<string>>();
   function add(key:string,sid:string){
@@ -53,21 +53,23 @@ export function analyze(rows:Session[]){
     const events=pages.reduce((sum,p)=>sum+p.events.length,0);
     const hour=(new Date(first.at).getUTCHours()+8)%24;
     const bucket=hours[hour];
-    if(bucket){
+    if(day && new Date(first.at+28800000).toISOString().slice(0,10)!==day){
+      add('carry',sid)
+    }else if(bucket){
       bucket.total++;
       add('hour:'+hour,sid);
       if(events||r.intent){bucket.intent++;add('intentHour:'+hour,sid)}
       if(events){bucket.contacts++;add('contactsHour:'+hour,sid)}
       if(pages.some(p=>p.events.includes('提交表单')))bucket.forms++;
       const wa=pages.filter(p=>p.events.includes('WhatsApp'));
-      if(wa.length)bucket.wa++;
+      if(wa.length){bucket.wa++;add('waHour:'+hour,sid)}
       for(const p of wa){
         if(!p.waClicks)bucket.legacy=true;
         bucket.clicks+=p.waClicks||1;
       }
     }
     group.events+=events;
-    if(events)group.contacts++;
+    if(events){group.contacts++;add('contact:'+group.key,sid)}
     sources.set(label,group);
     add(group.key,sid);
     add('depth:'+depth(pages.length),sid);
@@ -124,6 +126,6 @@ export function analyze(rows:Session[]){
     }
   }
   const count=(k:string)=>groups.get(k)?.size||0;
-  return {hours,sources:[...sources.values()].sort((a,b)=>b.n-a.n),groups,count,eligible,transitions,actions:[...actions.values()].sort((a,b)=>b.n-a.n),entries:[...entries.values()].sort((a,b)=>b.n-a.n),
+  return {day,hours,sources:[...sources.values()].sort((a,b)=>b.n-a.n),groups,count,eligible,transitions,actions:[...actions.values()].sort((a,b)=>b.n-a.n),entries:[...entries.values()].sort((a,b)=>b.n-a.n),
     edges:[...edges.values()].sort((a,b)=>b.n-a.n)};
 }

@@ -6,6 +6,8 @@ type Input = {
   data: Obj;
   rows: Row[];
   mode: number;
+  contactPick?: (r: Row) => void;
+  table?: boolean;
   pick: (r: Row) => void;
   active?: string;
   filters?: Obj;
@@ -49,9 +51,16 @@ function Tabs({
     </div>
   );
 }
-function Sources({ data: d, rows, pick, active }: Input) {
+function Sources({ data: d, rows, pick, active, contactPick, table }: Input) {
+  const [ring, toggle] = useState(false);
+  const [sort, order] = useState('sessions');
+  const list = rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) =>
+      sort === 'contacts' ? (b.r.contacts || 0) - (a.r.contacts || 0) || b.r.n - a.r.n : b.r.n - a.r.n,
+    );
   const [hover, set] = useState('');
-  const selected = hover || active;
+  const selected = hover || active?.replace(/^contact:source:/, 'source:');
   const hint = (r: Row) =>
     [
       r.label,
@@ -66,86 +75,128 @@ function Sources({ data: d, rows, pick, active }: Input) {
   const show = rows.find((r) => r.key === selected);
   return (
     <>
-      <div className="va-rings">
-        {['会话', '联系会话'].map((title, j) => {
-          const total = j ? d.total.contacts : d.total.sessions;
-          const amount = (r: Row) => (j ? r.contacts || 0 : r.n);
-          let start = 0;
-          return (
-            <div key={title} className="va-ring">
-              <svg viewBox="0 0 128 128" aria-hidden="true">
-                <circle cx="64" cy="64" r="51" fill="none" stroke="#8395af24" strokeWidth="15" />
-                {rows.map((r, i) => {
-                  const n = amount(r);
-                  if (!n || !total) return null;
-                  const length = (100 * n) / total,
-                    offset = start;
-                  start += length;
-                  return (
-                    <circle
-                      key={r.key}
-                      cx="64"
-                      cy="64"
-                      r="51"
-                      pathLength="100"
-                      transform="rotate(-90 64 64)"
-                      fill="none"
-                      stroke={sourceColor(i)}
-                      strokeWidth={selected === r.key ? 19 : 15}
-                      strokeDasharray={length + ' ' + (100 - length)}
-                      strokeDashoffset={-offset}
-                      opacity={show && r.key !== selected ? 0.22 : 1}
-                      onMouseEnter={() => set(r.key)}
-                      onMouseLeave={() => set('')}
-                      onClick={() => pick(r)}
-                    >
-                      <title>{hint(r)}</title>
-                    </circle>
-                  );
-                })}
-              </svg>
-              <div>
-                <b>{show ? amount(show) : total}</b>
-                {show ? pct(amount(show), total) : title}
-              </div>
-            </div>
-          );
-        })}
+      <div className="vi-tools">
+        <Tabs items={{ sessions: '按会话量', contacts: '按联系会话' }} current={sort} set={order} />
+        {!table && (
+          <button type="button" aria-pressed={ring} onClick={() => toggle(!ring)}>
+            {ring ? '收起双环图' : '查看双环图'}
+          </button>
+        )}
       </div>
-      <p className="fine va-note">
-        {show
-          ? hint(show)
-          : '左环为会话，右环为联系会话。相同颜色对应同一来源，灰色为无数据或当前页以外的来源。'}
+      {ring && !table && (
+        <>
+          <div className="va-rings">
+            {['会话', '联系会话'].map((title, j) => {
+              const total = j ? d.total.contacts : d.total.sessions;
+              const amount = (r: Row) => (j ? r.contacts || 0 : r.n);
+              let start = 0;
+              return (
+                <div key={title} className="va-ring">
+                  <svg viewBox="0 0 128 128" aria-hidden="true">
+                    <circle cx="64" cy="64" r="51" fill="none" stroke="#8395af24" strokeWidth="15" />
+                    {rows.map((r, i) => {
+                      const n = amount(r);
+                      if (!n || !total) return null;
+                      const length = (100 * n) / total,
+                        offset = start;
+                      start += length;
+                      return (
+                        <circle
+                          key={r.key}
+                          cx="64"
+                          cy="64"
+                          r="51"
+                          pathLength="100"
+                          transform="rotate(-90 64 64)"
+                          fill="none"
+                          stroke={sourceColor(i)}
+                          strokeWidth={selected === r.key ? 19 : 15}
+                          strokeDasharray={length + ' ' + (100 - length)}
+                          strokeDashoffset={-offset}
+                          opacity={show && r.key !== selected ? 0.22 : 1}
+                          onMouseEnter={() => set(r.key)}
+                          onMouseLeave={() => set('')}
+                          onClick={() => (j && contactPick ? contactPick : pick)(r)}
+                        >
+                          <title>{hint(r)}</title>
+                        </circle>
+                      );
+                    })}
+                  </svg>
+                  <div>
+                    <b>{show ? amount(show) : total}</b>
+                    {show ? pct(amount(show), total) : title}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="fine va-note">
+            {show
+              ? hint(show)
+              : '左环为会话，右环为联系会话。相同颜色对应同一来源，灰色为无数据或当前页以外的来源。'}
+          </p>
+        </>
+      )}
+      <div className="vi-sources">
+        <div className="vi-src-head fine">
+          <span>进站来源</span>
+          <span>会话</span>
+          <span>流量占比</span>
+          <span>联系会话</span>
+          <span>联系率</span>
+        </div>
+        {list.map(({ r, i }) => (
+          <div
+            key={r.key}
+            className="vi-src"
+            data-on={selected === r.key}
+            onMouseEnter={() => set(r.key)}
+            onMouseLeave={() => set('')}
+          >
+            <button
+              type="button"
+              title={hint(r)}
+              aria-pressed={active === r.key}
+              onFocus={() => set(r.key)}
+              onBlur={() => set('')}
+              onClick={() => pick(r)}
+            >
+              <span className="vi-channel">
+                <SourceIcon source={r.label} />
+                {r.label}
+              </span>
+              {!table && (
+                <i className="va-meter">
+                  <i
+                    style={{ width: pct(r.n, d.total.sessions), background: ring ? sourceColor(i) : blue }}
+                  />
+                </i>
+              )}
+              <span>{r.n}</span>
+              <span>{pct(r.n, d.total.sessions)}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!r.contacts || !contactPick}
+              className="vi-contact"
+              aria-pressed={active === 'contact:' + r.key}
+              aria-label={r.label + ' · 联系会话 ' + (r.contacts || 0)}
+              onClick={() => contactPick?.(r)}
+            >
+              {r.contacts || 0}
+            </button>
+            <span>
+              {r.n < 10 && <small title="少于 10 条会话">样本少</small>} {pct(r.contacts || 0, r.n)}
+            </span>
+            {table && <small className="fine">{r.info}</small>}
+          </div>
+        ))}
+      </div>
+      <p className="fine">
+        联系率 = 该来源的联系会话 ÷ 该来源的全部会话。少于 10
+        条会话时，建议结合数量判断。点联系会话数查看明细。
       </p>
-      {rows.map((r, i) => (
-        <button
-          className="va-line"
-          type="button"
-          key={r.key}
-          title={hint(r)}
-          aria-pressed={active === r.key}
-          data-lit={hover === r.key}
-          onMouseEnter={() => set(r.key)}
-          onMouseLeave={() => set('')}
-          onFocus={() => set(r.key)}
-          onBlur={() => set('')}
-          onClick={() => pick(r)}
-        >
-          <span>
-            <i className="va-dot" style={{ background: sourceColor(i) }} />
-            <SourceIcon source={r.label} /> {r.label}
-          </span>
-          <i className="va-meter">
-            <i style={{ width: pct(r.n, d.total.sessions), background: sourceColor(i) }} />
-          </i>
-          <span>
-            {r.n} · {pct(r.n, d.total.sessions)}
-          </span>
-          <strong>
-            联系 {r.contacts} · {pct(r.contacts || 0, r.n)}
-          </strong>
-        </button>
-      ))}
     </>
   );
 }
@@ -283,7 +334,10 @@ function Landing({ rows, pick, active }: Input) {
   return (
     <>
       <Tabs items={{ rank: '页面排名', plot: '转化散点图' }} current={tab} set={set} />
-      {tab === 'plot' && (
+      {tab === 'plot' && !points.some((p) => p.c) && (
+        <p role="status">当前列表没有联系记录。可扩大展示范围或查看页面排名。</p>
+      )}
+      {tab === 'plot' && points.some((p) => p.c > 0) && (
         <>
           <div className="vc-scroll">
             <svg className="va-plot" viewBox="0 0 780 246">
@@ -363,9 +417,7 @@ function Landing({ rows, pick, active }: Input) {
         </>
       )}
       <p className="fine va-note">
-        {selected
-          ? hint(selected)
-          : '仅展示当前列表，按会话量排序，少于 10 个会话标为样本少，联系率仅供参考。'}
+        {selected ? hint(selected) : '仅展示当前列表，少于 10 个会话标为样本少，联系率仅供参考。'}
       </p>
       {(subset || points).map((r) => (
         <button
@@ -401,12 +453,16 @@ function Trend({ data: d, drill }: Input) {
   const periods: Obj[][] = [d.rows, ...(d.previous ? [d.previous.daily] : [])];
   const count = d.rows.length,
     width = Math.max(800, count * 17 + 110);
-  const max = Math.max(
-    1,
-    ...periods.flatMap((rows) =>
-      rows.flatMap((r) => keys.filter((k) => k !== 'contact_pct').map((k) => r[k] || 0)),
-    ),
-  );
+  const max =
+    2 *
+    Math.ceil(
+      Math.max(
+        1,
+        ...periods.flatMap((rows) =>
+          rows.flatMap((r) => keys.filter((k) => k !== 'contact_pct').map((k) => r[k] || 0)),
+        ),
+      ) / 2,
+    );
   const step = (width - 110) / Math.max(1, count - 1);
   const x = (i: number) => (count === 1 ? width / 2 : 55 + i * step);
   const y = (r: Obj, k: string) => 206 - (180 * r[k]) / (k === 'contact_pct' ? 100 : max);
@@ -452,7 +508,7 @@ function Trend({ data: d, drill }: Input) {
             <g key={t}>
               <path d={'M55 ' + (206 - 180 * t) + ' H' + (width - 55)} stroke="currentColor" opacity=".14" />
               <text x="45" y={210 - 180 * t} textAnchor="end">
-                {+(max * t).toFixed(1)}
+                {keys.some((k) => k !== 'contact_pct') ? +(max * t).toFixed(1) : ''}
               </text>
               {keys.includes('contact_pct') && (
                 <text x={width - 48} y={210 - 180 * t}>

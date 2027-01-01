@@ -135,3 +135,42 @@ test('Responsive article marker keeps only presence on public articles', () => {
   );
   assert.deepEqual(frame.data.node.childNodes[0].attributes, { 'data-article-studio': '' });
 });
+
+test('Entry hours keep carryovers in totals, drill to unique visitors and separate reloads', () => {
+  const { analyze } = require('../components/console/visit-analysis.ts');
+  const midnight = Date.parse('2026-05-02T00:00:00+08:00');
+  const page = (at, path, events = []) => ({ at, path, seconds: 1, events, waClicks: 3 });
+  const visit = (sid, pages) => ({ sid, source: 'Test', pages });
+  const a = visit('a', [page(midnight - 1, '/'), page(midnight, '/b')]);
+  const b = visit('b', [page(midnight, '/', ['WhatsApp']), page(midnight + 100, '/', ['WhatsApp'])]);
+  const c = visit('c', [page(midnight + 300, '/')]);
+  const report = analyze([a, b, c], '2026-05-02');
+  assert.equal(report.count('carry'), 1);
+  assert.equal(report.hours[23].total, 0);
+  assert.equal(report.hours[0].total, 2);
+  assert.equal(report.hours[0].clicks, 6);
+  assert.equal(report.count('waHour:0'), 1);
+  assert.equal(report.count('contact:source:Test'), 1);
+  assert.equal(report.count('repeat') + report.count('cross'), 2);
+  assert.equal(report.sources[0].n, 3);
+  assert.equal(analyze([a]).hours[23].total, 1);
+});
+
+test('Form starts and mail remain distinct from submissions and deduplicate per session', () => {
+  const a = {
+    sid: 'a',
+    source: 'Test',
+    pages: [
+      { path: '/', events: ['开始填表', '点击邮箱'] },
+      { path: '/products/sample', events: ['复制邮箱'] },
+    ],
+  };
+  const { all, rows } = conversionGroups([a], '产品页', new Map());
+  assert.equal(all.contact.size, 1);
+  assert.equal(all.start.size, 1);
+  assert.equal(all.email.size, 1);
+  assert.equal(all.form.size, 0);
+  assert.equal(rows[0].start.size, 0);
+  assert.equal(rows[0].email.size, 1);
+  assert.equal(all.measured.size, 0);
+});

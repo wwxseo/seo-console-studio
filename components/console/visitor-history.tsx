@@ -13,7 +13,7 @@ const reports = [
   ['落地页', 'get_landing_page_performance', '入口路径'],
   ['页面流向', 'get_visitor_paths', '相邻页面'],
   ['联系事件', 'get_visitor_conversions', '事件'],
-  ['活跃时段', 'get_visitor_hours', '进站时间'],
+  ['进站时段', 'get_visitor_hours', '进站时间'],
   ['访客质量', 'get_visitor_quality', '分类'],
   ['会话明细', 'get_visitor_sessions', '进站时间'],
 ];
@@ -129,7 +129,7 @@ function HistoryBody({site,day,indices,scope}:HistoryProps) {
         ];
   return (
     <div className="vi-body">
-      <div ref={tabsRef} className="row wrap motion-tabs">
+      <div className="vi-tools"><div ref={tabsRef} className="row wrap motion-tabs">
         {indices.map(i => (
           <button
             key={i}
@@ -145,13 +145,13 @@ function HistoryBody({site,day,indices,scope}:HistoryProps) {
           </button>
         ))}
       </div>
+      <Switch chart={chart} set={setChart} /></div>
       {mode === 0 && chart && (
         <label>
           <input type="checkbox" checked={compareTrend} onChange={(e) => setCompareTrend(e.target.checked)} />{' '}
           对比上个等长周期
         </label>
       )}
-      <Switch chart={chart} set={setChart} />
       {!!back.length && (
         <button
           type="button"

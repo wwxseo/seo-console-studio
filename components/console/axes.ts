@@ -8,7 +8,7 @@ export function axisMax(peak: number) {
   return top && Number.isFinite(top) && top >= peak ? top : peak;
 }
 
-// The visible scale belongs to clicks even when the clicks line is hidden.
+// Reserve space for the visible click axis when clicks lead the selection.
 // Tick labels use the same 11px tabular figures as the chart.
 export function searchAxis(rows: { clicks?: number; prev_clicks?: number }[], compare: boolean) {
   const peak = rows.reduce((n, r) => Math.max(n, r.clicks || 0, compare ? r.prev_clicks || 0 : 0), 0);
