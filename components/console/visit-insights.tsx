@@ -1,13 +1,13 @@
 import { useSlide } from './ui';
 import {Rank,Flow,Switch,Visual} from './visitor-charts'
 import {SourceIcon} from './visitor-icons';
-import {useState,useEffect,useRef,type ReactNode} from 'react';
+import {useState} from 'react';
 import {analyze,depthNames} from './visit-analysis';
 type Stats=ReturnType<typeof analyze>;
 const tabs=['访问深度','入口页面','页面流向','疑似机器人','采集健康','进站来源','来源诊断','活跃时段'];
 const pct=(n:number,total:number)=>total?(100*n/total).toFixed(1)+'%':'—';
-export function Insights({stats:s,total,pick,active,day,behavior,jump,videoCount}:{behavior?:ReactNode;jump?:object;videoCount?:number;stats:Stats;total:number;day:string;active:string;pick:(key:string,label:string)=>void}){
-  const [tab,setTab]=useState(0),[limit,more]=useState(10),[query,search]=useState('');
+export function Insights({stats:s,total,pick,active,indices}:{indices:number[];stats:Stats;total:number;active:string;pick:(key:string,label:string)=>void}){
+  const [tab,setTab]=useState(indices[0]),[limit,more]=useState(10),[query,search]=useState('');
   const [chart,setChart]=useState(true)
   const n=s.count;
   const has=(path:string)=>path.toLowerCase().includes(query.trim().toLowerCase());
@@ -21,25 +21,12 @@ export function Insights({stats:s,total,pick,active,day,behavior,jump,videoCount
       <span>{chart&&<span className="vi-track" style={{display:'block'}}><i style={{width:pct(n(key),total)}} /></span>}</span>
       <b>{n(key)} <small>{pct(n(key),total)}</small></b>
     </button>);
-  const panel = useRef<HTMLDetailsElement>(null);
-  const sections = behavior ? [...tabs,'页面行为'] : tabs;
-  const tabsRef = useSlide(tab, sections.length);
-  const [opened,show] = useState(false);
-  useEffect(()=>{
-    if(!jump || !panel.current) return;
-    panel.current.open = true;
-    show(true); setTab(tabs.length);
-    const job = requestAnimationFrame(()=>panel.current?.scrollIntoView({block:'start'}));
-    return ()=>cancelAnimationFrame(job);
-  },[jump]);
-  return <details className="panel vi-panel" ref={panel} onToggle={e=>show(e.currentTarget.open)}>
-    <summary>访客分析 <span className="fine">{day}　跨路径 {n('cross')}　国家未知 {n('unknown')}　疑似机器人 {n('bot')}{behavior && <>　页面行为 {videoCount===undefined?'':'· 可回放 '+videoCount+' 条'}</>}</span></summary>
-    <div className="vi-body">
-      <div ref={tabsRef} className="row wrap motion-tabs">{sections.map((t,i)=><button type="button" key={t} aria-pressed={tab===i}
-        onClick={()=>{setTab(i);more(10);search('')}}>{t}</button>)}</div>
-      {tab===tabs.length ? (opened && behavior) : <>
+  const tabsRef = useSlide(tab, indices.length);
+  return <div className="vi-body">
+      <div ref={tabsRef} className="row wrap motion-tabs">{indices.map(i=><button type="button" key={i} aria-pressed={tab===i}
+        onClick={()=>{setTab(i);more(10);search('')}}>{tabs[i]}</button>)}</div>
       <Switch chart={chart} set={setChart}/>
-      <p className="fine">按当日基础筛选统计，共 {total} 条会话。点击有数据的项目筛选下方明细，再点一次取消。</p>
+      <p className="fine">按当日基础筛选统计，共 {total} 条会话。点选项目查看对应访客。</p>
       {!total?<p>暂无匹配会话</p>:<>
         {tab===7&&<Hours chart={chart} stats={s} active={active} pick={pick}/>}
         {tab===6&&<>
@@ -100,9 +87,7 @@ export function Insights({stats:s,total,pick,active,day,behavior,jump,videoCount
           <p className="fine">连续性可比 {s.eligible} 条。共享网络可能误判，不自动合并。各项可重叠。仅检查已收到的记录，无法判断从未上报的访问。</p>
         </>}
       </>}
-      </>}
     </div>
-  </details>
 }
 
 function Hours({stats,active,pick,chart}:{chart:boolean;stats:Stats;active:string;pick:(k:string,l:string)=>void}){

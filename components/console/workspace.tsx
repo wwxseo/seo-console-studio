@@ -100,7 +100,7 @@ export const sections: [string, Section[]][] = [
       ['bing', 'Bing', Search],
       ['yandex', 'Yandex', Compass],
       ['ga4', 'Google Analytics', ChartSpline],
-      ['visitors', '实时访客明细', Activity],
+      ['visitors', '访客分析', Activity],
       ['cloudflare', 'Cloudflare', Cloud],
       ['gmc', 'Merchant Center', ShoppingBag],
     ],

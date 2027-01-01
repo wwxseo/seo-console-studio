@@ -35,31 +35,32 @@ function value(r: Obj, k: string) {
   if (r[k] == null) return '—';
   return (k === 'wa_clicks' && r.wa_minimum ? '≥' : '') + r[k] + (k === 'contact_pct' ? '%' : '');
 }
-export function VisitorHistory({ site, day }: { site: string; day: string }) {
+type HistoryProps = { site: string; day: string; indices: number[]; scope: Obj };
+export function VisitorHistory({ site, day, indices,scope }: HistoryProps) {
   const [open, setOpen] = useState(false);
   return (
     <details className="panel vi-panel vhistory" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        历史分析中心 <span className="fine">趋势 · 周期对比 · 落地页 · 联系表现</span>
+        多日分析 <span className="fine">近 7 天 · 28 天 · 自定义区间，独立设置筛选</span>
       </summary>
-      {open && <HistoryBody site={site} day={day} />}
+      {open && <HistoryBody site={site} day={day} indices={indices} scope={scope} />}
     </details>
   );
 }
-function HistoryBody({ site, day }: { site: string; day: string }) {
+function HistoryBody({site,day,indices,scope}:HistoryProps) {
   const [compareTrend, setCompareTrend] = useState(false);
-  const [mode, change] = useState(0),
+  const [mode, change] = useState(indices[0]),
     [offset, page] = useState(0);
   const [chart, setChart] = useState(true),
     [back, remember] = useState<Obj[]>([]);
   const initial = {
     start_date: shift(day, -6),
     end_date: day,
-    hide_bots: false,
-    wa_only: false,
+    hide_bots: !!scope.hideBots,
+    wa_only: !!scope.wa,
     country: '',
-    source: '',
-    device: '',
+    source: scope.source || '',
+    device: scope.device || '',
     landing_page: '',
   };
   const [draft, set] = useState<Obj>(initial),
@@ -68,7 +69,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
   const [title, baseReport, label] = reports[mode],
     size = mode === 9 ? 20 : mode === 0 ? 90 : mode === 2 || mode === 3 ? 100 : 30;
   const report = mode === 0 && compareTrend && chart ? reports[1][1] : baseReport;
-  const tabsRef = useSlide(mode, reports.length);
+  const tabsRef = useSlide(mode, indices.length);
   const key = JSON.stringify([mode, site, report, filters, offset]);
   useEffect(() => {
     let stop = false;
@@ -129,9 +130,9 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
   return (
     <div className="vi-body">
       <div ref={tabsRef} className="row wrap motion-tabs">
-        {reports.map(([t], i) => (
+        {indices.map(i => (
           <button
-            key={t}
+            key={i}
             type="button"
             aria-pressed={i === mode}
             onClick={() => {
@@ -140,7 +141,7 @@ function HistoryBody({ site, day }: { site: string; day: string }) {
               page(0);
             }}
           >
-            {t}
+            {reports[i][0]}
           </button>
         ))}
       </div>

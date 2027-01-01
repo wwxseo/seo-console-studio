@@ -66,7 +66,11 @@ export function RecordedPage({
   frame,
   anchors,
   onRestore,
+  onHealth,
+  onHeight,
 }: {
+  onHeight?: (height: number) => void;
+  onHealth?: (info: string) => void;
   onRestore?: (ok: boolean) => void;
   frame: RecorderFrame;
   anchors?: (bounds: Bounds) => void;
@@ -80,9 +84,11 @@ export function RecordedPage({
     [t, seek] = useState(0),
     [duration, setDuration] = useState(0),
     [error, fail] = useState(false);
+  const [health, status] = useState('');
   const map = !!anchors;
   useEffect(() => {
     const host = root.current!;
+    const timers: number[] = [];
     let active = true,
       observer: ResizeObserver | undefined,
       interval: ReturnType<typeof setInterval> | undefined;
@@ -100,12 +106,16 @@ export function RecordedPage({
         skipInactive: true,
         UNSAFE_replayCanvas: false,
         loadTimeout: 0,
-        insertStyleRules: ['html{scroll-behavior:auto!important}'],
+        insertStyleRules: [
+          'html{scroll-behavior:auto!important}',
+          ...(map ? ['*{content-visibility:visible!important}'] : []),
+        ],
       }));
       const iframe = player.iframe;
       iframe.title = map ? '页面底图' : '访客回放';
       iframe.setAttribute('tabindex', '-1');
       let mapDoc: HTMLElement | undefined;
+      let changes = 0;
       const fit = () => {
         if (!active) return;
         const w = Number(iframe.getAttribute('width')) || frame.w,
@@ -140,18 +150,23 @@ export function RecordedPage({
               item.style.setProperty('bottom', 'auto', 'important');
             });
           }
-          iframe.style.height = h + 'px';
-          const bounds: Bounds = new Map();
+          // Expand lazy sections on the static copy only. Bound height and iteration to avoid resize loops.
+          const rendered = Math.max(doc.body.scrollHeight, doc.body.offsetHeight);
+          if (rendered >= v && rendered <= Math.min(150000, h * 1.5) && rendered > h * 0.6) h = rendered;
+          if (iframe.style.height !== h + 'px' && changes++ < 6) iframe.style.height = h + 'px';
+          h = parseInt(iframe.style.height, 10) || h;
+          onHeight?.(h);
+          const bounds: Bounds = new Map(),
+            ambiguous = new Set<string>();
           for (const element of doc.querySelectorAll('[data-studio-key]')) {
             const r = element.getBoundingClientRect();
-            if (r.width && r.height && r.left < w && r.top < h && r.right > 0 && r.bottom > 0)
-              bounds.set(element.getAttribute('data-studio-key')!, [
-                r.left / w,
-                r.top / h,
-                r.width / w,
-                r.height / h,
-              ]);
+            const id = element.getAttribute('data-studio-key')!;
+            if (r.width && r.height && r.left < w && r.top < h && r.right > 0 && r.bottom > 0) {
+              if (bounds.has(id)) ambiguous.add(id);
+              bounds.set(id, [r.left / w, r.top / h, r.width / w, r.height / h]);
+            }
           }
+          for (const id of ambiguous) bounds.delete(id);
           anchors(bounds);
         } else if (!map) resize([w, v]);
         host.style.transform =
@@ -175,7 +190,36 @@ export function RecordedPage({
       if (anchors && iframe.contentDocument?.body) observer.observe(iframe.contentDocument.body);
       setDuration(duration);
       fit();
-      onRestore?.(!!iframe.contentDocument?.body?.childElementCount);
+      // Assess only the rendered copy. No extra storefront requests or recording events.
+      const inspect = () => {
+        if (!active) return;
+        const doc = iframe.contentDocument;
+        if (!doc?.body?.childElementCount) {
+          onRestore?.(false);
+          fail(true);
+          onHealth?.('快照内容为空，仅供参考');
+          return;
+        }
+        fit();
+        const messages: string[] = [];
+        const total = [...doc.querySelectorAll('style')].reduce(
+          (n, style) => n + (style.textContent?.length || 0),
+          0,
+        );
+        if (total < 500) messages.push('页面样式不完整');
+        const failed = [...doc.images].filter(
+          (img) => img.getAttribute('src') && img.complete && !img.naturalWidth,
+        ).length;
+        if (failed) messages.push(failed + ' 张图片未加载');
+        const height = doc.body.scrollHeight;
+        if (frame.h > 0 && height > 0 && Math.abs(height - frame.h) / frame.h > 0.1)
+          messages.push('页面高度有偏差');
+        const info = messages.join(' · ');
+        if (onHealth) onHealth(info);
+        else status(info);
+        onRestore?.(true);
+      };
+      for (const ms of [600, 2500]) timers.push(window.setTimeout(inspect, ms));
       if (!map)
         interval = setInterval(() => {
           if (player.isPlaying()) seek(Math.min(duration, Math.max(0, player.getCurrentTime())));
@@ -183,18 +227,20 @@ export function RecordedPage({
     })().catch(() => {
       if (active) {
         fail(true);
+        onHealth?.('快照还原失败');
         onRestore?.(false);
       }
     });
     return () => {
       active = false;
+      timers.forEach((t) => window.clearTimeout(t));
       clearInterval(interval);
       observer?.disconnect();
       instance.current?.destroy();
       instance.current = null;
       host.replaceChildren();
     };
-  }, [frame, map, anchors, onRestore]);
+  }, [frame, map, anchors, onRestore, onHealth, onHeight]);
   const view = <div ref={root} className={'bv-rr' + (map ? ' bv-static' : '')} aria-hidden="true" />;
   if (error)
     return (
@@ -209,6 +255,7 @@ export function RecordedPage({
         rrweb · {size[0]} × {size[1]}
         {frame.limited ? ' · 仅回放已记录片段' : ''}
       </div>
+      {health && <div className="v3-warning">{health} · 画面仅供参考</div>}
       <div className="bv-stage">
         <div
           className="bv-window"

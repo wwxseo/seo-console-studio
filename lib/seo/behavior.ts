@@ -33,6 +33,7 @@ function box(a: any) {
 }
 export function validateBehavior(b: Item) {
   if (
+    (b.revision !== undefined && !int(b.revision, 4294967295)) ||
     !id(b.sid) ||
     !id(b.pid) ||
     b.consent !== true ||
@@ -245,6 +246,7 @@ export async function ingestBehavior(env: Env, user: string, site: string, b: It
       ? {
           format: 2,
           targets: b.targets,
+          ...(b.revision !== undefined ? { revision: b.revision } : {}),
           rrweb,
           ...(b.capture ? { capture: b.capture } : {}),
           ...(rrweb

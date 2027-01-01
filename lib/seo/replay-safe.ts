@@ -20,14 +20,35 @@ const publicText = (s: any) =>
           '•••',
         )
     : '';
-function css(value: any) {
+// Keep only static storefront assets. Revalidate on playback, even for historical
+// data. Paths cannot carry query parameters, tracking pixels or arbitrary origins.
+function css(value: any, shop: string) {
   if (typeof value !== 'string' || value.length > 600000) return '';
-  return value
+  const urls: string[] = [];
+  const stripped = value
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/@(?:import|charset|namespace)[^;{}]*[;]?/gi, '')
+    .replace(/__studio_asset_\d+__/g, '')
+    .replace(/url\(\s*["']?([^"'()\s]+)["']?\s*\)/gi, (_, raw: string) => {
+      if (urls.length >= 400 || !/^\d{4}\/\d{4}\/\d{4}$/.test(shop)) return 'none';
+      const file = raw
+        .split(/[?#]/)[0]
+        .replace(/^(?:(?:https:)?\/\/[a-z0-9.-]+)?\/cdn\/shop\//i, '')
+        .replace(new RegExp('^(?:https:)?//cdn\\.shopify\\.com/s/files/1/' + shop + '/'), '');
+      if (
+        !/^(?:files|articles|products|collections|t\/\d+\/assets)\/[a-zA-Z0-9_+.-]{1,160}\.(?:woff2?|jpe?g|webp|png|avif|gif)$/i.test(
+          file,
+        ) ||
+        file.includes('..')
+      )
+        return 'none';
+      urls.push('url("https://cdn.shopify.com/s/files/1/' + shop + '/' + file + '")');
+      return '__studio_asset_' + (urls.length - 1) + '__';
+    })
     .replace(/(?:url|(?:-webkit-)?image-set|expression)\s*\([^)]*\)/gi, 'none')
     .replace(/(?:https?:)?\/\/[^\s'"<>);]+/gi, '')
     .replace(/\\|[<]/g, '');
+  return stripped.replace(/__studio_asset_(\d+)__/g, (_, i) => urls[Number(i)] || 'none');
 }
 // Preserve CSS presence selectors without retaining arbitrary data values.
 const presence = (s: string) =>
@@ -39,7 +60,7 @@ function dataAttributes(a: any, tag: string, shop: string) {
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(a || {})) {
     if (key === 'style' || key === '_cssText') {
-      if (key === 'style' || tag === 'style') out[key] = css(value);
+      if (key === 'style' || tag === 'style') out[key] = css(value, shop);
     } else if (
       (key === 'src' || (/^data-(?:[a-z]+-)?src$/.test(key) && !out.src)) &&
       tag === 'img' &&
@@ -57,6 +78,9 @@ function dataAttributes(a: any, tag: string, shop: string) {
         !/\.\.|%2[ef]|%5c/i.test(name)
       )
         out.src = 'https://cdn.shopify.com/s/files/1/' + shop + '/' + name + '?width=1200';
+    } else if (key === 'data-article-studio' && tag === 'article') {
+      // This boolean theme selector affects responsive type. Never copy its value.
+      out[key] = '';
     } else if (key === 'data-studio-key' && typeof value === 'string' && /^[a-f0-9]{8}$/.test(value))
       out[key] = value;
     else if (presence(key) && !attrs.has(key)) {
@@ -99,7 +123,7 @@ export function cleanEvent(e: any, shop: string, lookup?: Lookup): any {
     if (n.type === 3)
       return {
         ...base,
-        textContent: n.isStyle ? css(n.textContent) : publicText(n.textContent),
+        textContent: n.isStyle ? css(n.textContent, shop) : publicText(n.textContent),
         ...(n.isStyle ? { isStyle: true } : {}),
       };
     if (n.type !== 2) return;
@@ -163,7 +187,7 @@ export function cleanEvent(e: any, shop: string, lookup?: Lookup): any {
           const styles: Record<string, string | false> = {};
           for (const [k, v] of Object.entries(a.attributes.style))
             if (/^(?:--)?[a-z][a-z0-9-]{0,60}$/i.test(k) && k !== 'constructor')
-              styles[k] = v === false ? false : css(Array.isArray(v) ? v[0] : v);
+              styles[k] = v === false ? false : css(Array.isArray(v) ? v[0] : v, shop);
           changes.style = styles;
         }
         return { id: a.id, attributes: changes };

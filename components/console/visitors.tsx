@@ -6,11 +6,14 @@ import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
 import { VisitorHistory } from './visitor-history';
 import { Insights } from './visit-insights';
-import { analyze,suspect,confidence } from './visit-analysis';
+import { analyze, suspect, confidence } from './visit-analysis';
 import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
-import { BehaviorPanel, useBehavior } from './behavior';
-import { Btn, TotalStrip } from './ui';
+import { BehaviorPanel, SessionReplay, Quality, useBehavior } from './behavior';
+import { Btn, TotalStrip, Seg } from './ui';
+import { VisitorConversion } from './visitor-conversion';
+import type { Drill } from './visitor-metrics';
+const modules = ['实时访客', '流量分析', '页面分析', '转化分析'];
 import { countryName } from './filter-model';
 function VisitorIP({ ip }: { ip: string }) {
   const [notice, setNotice] = useState('');
@@ -38,12 +41,28 @@ function VisitorIP({ ip }: { ip: string }) {
             }
           }}
         >
-          {notice === '已复制' ? <span className="motion-check">✓ {notice}</span> : notice || (tail ? (
-            <><span>{ip.slice(0, tail)}</span><span>{ip.slice(tail)}</span></>
-          ) : ip)}
+          {notice === '已复制' ? (
+            <span className="motion-check">✓ {notice}</span>
+          ) : (
+            notice ||
+            (tail ? (
+              <>
+                <span>{ip.slice(0, tail)}</span>
+                <span>{ip.slice(tail)}</span>
+              </>
+            ) : (
+              ip
+            ))
+          )}
         </button>
-      ) : '—'}
-      {notice && <span role="status" style={{ position: 'absolute', clipPath: 'inset(50%)' }}>{notice}</span>}
+      ) : (
+        '—'
+      )}
+      {notice && (
+        <span role="status" style={{ position: 'absolute', clipPath: 'inset(50%)' }}>
+          {notice}
+        </span>
+      )}
     </div>
   );
 }
@@ -54,7 +73,7 @@ const duration = (n: number) => Math.floor(n / 60) + '分' + (n % 60) + '秒';
 function summarize(r: Obj) {
   const pages: Obj[] = r.pages,
     seconds = pages.reduce((s, p) => s + p.seconds, 0),
-    waPages = pages.filter(p => p.events.includes('WhatsApp')),
+    waPages = pages.filter((p) => p.events.includes('WhatsApp')),
     contacts = [...new Set(pages.flatMap((p) => p.events))].join(' · ');
   return {
     ...r,
@@ -62,9 +81,9 @@ function summarize(r: Obj) {
     seconds,
     waPages,
     waCount: waPages.reduce((sum, p) => sum + (p.waClicks || 1), 0),
-    waMinimum: waPages.some(p => !p.waClicks),
+    waMinimum: waPages.some((p) => !p.waClicks),
     contacts,
-    warning: suspect(r.pages,r.automatedClient),
+    warning: suspect(r.pages, r.automatedClient),
     countryLabel: r.country ? countryName(r.country) : '未知',
     ai: aiSources.includes(r.source),
     intent:
@@ -80,7 +99,9 @@ export function Visitors() {
 function Report({ site }: { site: string }) {
   const shop = /^https:\/\/[a-z0-9.-]+\/?$/i.test(site)
     ? new URL('/#studio-browser', site).href
-    : /^sc-domain:[a-z0-9.-]+$/i.test(site) ? 'https://' + site.slice(10) + '/#studio-browser' : '';
+    : /^sc-domain:[a-z0-9.-]+$/i.test(site)
+      ? 'https://' + site.slice(10) + '/#studio-browser'
+      : '';
   const { user } = useWork();
   const columns = useVisitWidths();
   const [date, setDate] = useState(''),
@@ -138,42 +159,149 @@ function Report({ site }: { site: string }) {
       setBusy(false);
     }
   }
-  const behavior = useBehavior(site,data?.day || '',refresh,!!user && !user.reader);
-  const available = behavior.enabled && behavior.recent;
-  const original:Obj[]=useMemo(()=>(data?.rows||[]).map((r:Obj)=>
-    behavior.quotes.has(r.sid) ? {...r,intent:true} : r
-  ),[data?.rows,behavior.quotes]);
-  const rows:Obj[]=useMemo(()=>filters.hideBots?original.filter(r=>!r.warning):original,[original,filters.hideBots]),
-    online = (r: Obj) => Date.now() - r.last < 120000;
-  const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
-  const [focus,setFocus]=useState({key:'',label:''});
-  const pool = useMemo(() => filters.wa ? rows.filter(r => r.waCount) : rows, [rows, filters.wa]);
-  const base = useMemo(()=>pool.filter(
-    (r) =>
-      Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
-      r.pages.length >= Number(filters.min || 1) &&
-      (!filters.video || !available || behavior.videos.has(r.sid)) &&
-      (!filters.quote || !available || behavior.quotes.has(r.sid)) &&
-      (!filters.intent || r.intent) &&
-      (!filters.online || online(r)),
-  ),[pool,filters,available,behavior.videos,behavior.quotes]);
-  const stats = useMemo(()=>analyze(base as Parameters<typeof analyze>[0]),[base]);
-  const filtered=focus.key ? base.filter(r=>stats.groups.get(focus.key)?.has(r.sid)) : base;
-  function choose(key:string,label:string){
-    setFocus(key===focus.key?{key:'',label:''}:{key,label});
+  const [module, setModule] = useState(0);
+  const [playing, play] = useState('');
+  const [group, selectGroup] = useState('');
+  const [linked, link] = useState<{ label: string; ids: Set<string> }>();
+  const [pageMode, view] = useState('点击热力图');
+  function resetDrill() {
+    setFocus({ key: '', label: '' });
+    link(undefined);
     setLimit(100);
   }
-  const selected = filtered.find(r=>r.sid===detail);
+  function scrollTo(selector: string) {
+    requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'start' }));
+  }
+  function navigate(sid: string, pid: string, key: string) {
+    if (!key) {
+      setDetail(sid);
+      play(pid);
+      return;
+    }
+    resetDrill();
+    setDetail('');
+    play('');
+    selectGroup(key);
+    setModule(2);
+    view('点击热力图');
+    scrollTo('.v3-section');
+  }
+  const behavior = useBehavior(site, data?.day || '', refresh, !!user && !user.reader, navigate);
+  useEffect(() => {
+    setOpen('');
+    setDetail('');
+    play('');
+    resetDrill();
+    selectGroup('');
+  }, [data?.day]);
+  const available = behavior.enabled && behavior.recent;
+  const original: Obj[] = useMemo(
+    () =>
+      (data?.rows || []).map((r: Obj) =>
+        behavior.quotes.has(r.sid)
+          ? {
+              ...r,
+              intent: true,
+              pages: r.pages.map((page: Obj) =>
+                behavior.byPage.get(r.sid + ':' + page.id)?.targets?.some((t) => t[2] === 2)
+                  ? { ...page, events: [...page.events, '询价点击'] }
+                  : page,
+              ),
+            }
+          : r,
+      ),
+    [data?.rows, behavior.quotes, behavior.byPage],
+  );
+  const rows: Obj[] = useMemo(
+      () => (filters.hideBots ? original.filter((r) => !r.warning) : original),
+      [original, filters.hideBots],
+    ),
+    online = (r: Obj) => Date.now() - r.last < 120000;
+  const options: Record<string, string> = { countryLabel: '国家', device: '终端', source: '来源' };
+  const [focus, setFocus] = useState({ key: '', label: '' });
+  const pool = useMemo(() => (filters.wa ? rows.filter((r) => r.waCount) : rows), [rows, filters.wa]);
+  const base = useMemo(
+    () =>
+      pool.filter(
+        (r) =>
+          Object.keys(options).every((k) => !filters[k] || filters[k] === r[k]) &&
+          r.pages.length >= Number(filters.min || 1) &&
+          (!filters.quote || !available || behavior.quotes.has(r.sid)) &&
+          (!filters.intent || r.intent) &&
+          (!filters.online || online(r)),
+      ),
+    [pool, filters, available, behavior.quotes],
+  );
+  const stats = useMemo(() => analyze(base as Parameters<typeof analyze>[0]), [base]);
+  const listOnly = !!filters.video && available && module === 0;
+  const filtered = base.filter(
+    (r) =>
+      (!focus.key || stats.groups.get(focus.key)?.has(r.sid)) &&
+      (!linked || linked.ids.has(r.sid)) &&
+      (!listOnly || behavior.videos.has(r.sid)),
+  );
+  const drill: Drill = (label, ids) => {
+    resetDrill();
+    link({ label, ids });
+    scrollTo('.v3-list');
+  };
+  function close() {
+    setDetail('');
+    play('');
+  }
+  function changeModule(n: number) {
+    if (n === module) return;
+    setModule(n);
+    resetDrill();
+    close();
+    setManage(false);
+    selectGroup('');
+  }
+  function choose(key: string, label: string) {
+    link(undefined);
+    if (key) scrollTo('.v3-list');
+    setFocus(key === focus.key ? { key: '', label: '' } : { key, label });
+    setLimit(100);
+  }
+  const selected = filtered.find((r) => r.sid === detail);
   function filter(k: string, v: any) {
-    choose("","");
+    resetDrill();
+    selectGroup('');
     setFilters({ ...filters, [k]: v });
   }
   return (
     <div className="stack ga-report visits220">
-      {selected && <Journey behavior={behavior.links} visit={selected} site={site} online={online(selected)} close={()=>setDetail('')} />}
+      {selected && (
+        <Journey
+          replay={
+            playing ? (
+              <SessionReplay
+                key={playing}
+                site={site}
+                day={data!.day}
+                sid={detail}
+                pid={playing}
+                data={behavior}
+                close={() => play('')}
+              />
+            ) : null
+          }
+          behavior={behavior.links}
+          visit={selected}
+          site={site}
+          online={online(selected)}
+          close={close}
+        />
+      )}
       <div className="panel p20 stack">
         <div className="ga-bar">
-          <strong>实时访客明细</strong>
+          <Seg
+            options={modules}
+            value={modules[module]}
+            onChange={(v) => changeModule(modules.indexOf(v))}
+            aria="访客分析模块"
+            className="v3-nav"
+          />
           <div className="row wrap">
             <input
               className="textctl"
@@ -185,22 +313,28 @@ function Report({ site }: { site: string }) {
                 if (!e.target.value || e.target.value === (date || today())) return;
                 setDate(e.target.value === today() ? '' : e.target.value);
                 setData(undefined);
-                choose("","");
+                choose('', '');
                 setFilters({});
               }}
             />
-            <Btn disabled={refreshing} aria-busy={refreshing}
+            <Btn
+              disabled={refreshing}
+              aria-busy={refreshing}
               onClick={() => {
                 setRefreshing(true);
                 setDate('');
-                if (date) {setData(undefined); choose('','');setFilters({});}
+                if (date) {
+                  setData(undefined);
+                  choose('', '');
+                  setFilters({});
+                }
                 setRefresh((n) => n + 1);
               }}
             >
               {date ? '返回今天' : '刷新'}
             </Btn>
             <button className="ga-manage" onClick={() => setManage(!manage)}>
-              采集设置 ▾
+              {manage ? '收起设置 ▴' : '采集设置 ▾'}
             </button>
           </div>
         </div>
@@ -218,65 +352,54 @@ function Report({ site }: { site: string }) {
             </span>
             {shop && (
               <div style={{ width: '100%' }}>
-                <a href={shop} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>
+                <a
+                  href={shop}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: 'underline' }}
+                >
                   管理当前浏览器的内部访问
                 </a>
                 <div className="fine">
-                  在店铺中设置实时访客和 GA4 排除。每个浏览器单独设置，清除站点数据后需重设。已采集的历史记录保持不变。
+                  在店铺中设置实时访客和 GA4
+                  排除。每个浏览器单独设置，清除站点数据后需重设。已采集的历史记录保持不变。
                 </div>
               </div>
             )}
           </div>
         )}
+        {manage && data && (
+          <div className="v3-diagnostics stack">
+            {behavior.enabled &&
+              (behavior.status ? (
+                <div className="fine">{behavior.status}</div>
+              ) : (
+                <Quality rows={behavior.rows} checks={behavior.checks} />
+              ))}
+            <Insights
+              key={'settings' + data.day}
+              indices={[4, 3, 6]}
+              stats={stats}
+              total={base.length}
+              active={focus.key}
+              pick={choose}
+            />
+          </div>
+        )}
         {error && <div role="alert">{error}</div>}
         {data && !data.enabled && <div>尚未接收新访问。请在采集设置中启用并配置店铺脚本。</div>}
       </div>
-      {!data && !error && <div className="motion-skeleton" role="status" aria-label="正在读取访客"><i/><i/><i/></div>}
+      {!data && !error && (
+        <div className="motion-skeleton" role="status" aria-label="正在读取访客">
+          <i />
+          <i />
+          <i />
+        </div>
+      )}
       {data && (
         <>
-          <TotalStrip
-            items={[
-              [date ? '有联系事件' : '当前在线', rows.filter(date ? (r) => r.contacts : online).length],
-              [date ? '当日会话' : '今日会话', rows.length],
-              ['浏览量', rows.reduce((n, r) => n + r.pages.length, 0)],
-              [
-                '平均可见时长',
-                rows.length
-                  ? duration(Math.round(rows.reduce((n, r) => n + r.seconds, 0) / rows.length))
-                  : '—',
-              ],
-              ['AI 来源', rows.filter((r) => r.ai).length],
-            ]}
-          />
-          <VisitorHistory site={site} day={data.day} key={data.day}/>
-          <Insights key={data.day} jump={behavior.jump}
-            videoCount={available && !behavior.status ? filtered.filter(r=>behavior.videos.has(r.sid)).length : undefined}
-            behavior={behavior.enabled ? <BehaviorPanel key={data.day} site={site} data={behavior} day={data.day} visits={filtered}/> : undefined}
-            stats={stats} total={base.length} day={data.day} active={focus.key} pick={choose}/>
-          <div className="panel ga-details">
-            {focus.key && <div className="vi-active">分析筛选 · {focus.label}（{filtered.length} 条） <button type="button" onClick={()=>choose('','')}>清除分析筛选</button></div>}
-            {filters.wa && (
-              <div className="vi-active" style={{display:'grid',gap:8}}>
-                <div role="status">
-                  <strong>WhatsApp · {data.day}</strong>　{filtered.length} 条会话　点击 {filtered.some(r => r.waMinimum) ? '≥' : ''}{filtered.reduce((n,r) => n + r.waCount, 0)} 次
-                  <button type="button" style={{marginLeft:8}} onClick={() => filter('wa', false)}>取消 WhatsApp 筛选</button>
-                </div>
-                {['countryLabel','source'].map(k => {
-                  const counts = new Map<string, number>();
-                  for (const r of filtered) counts.set(r[k], (counts.get(r[k]) || 0) + 1);
-                  return counts.size > 0 && <div key={k} className="row wrap">
-                    <span>{options[k]}</span>
-                    {[...counts].sort((a,b) => b[1]-a[1]).map(([v,n]) =>
-                      <button type="button" key={v} aria-pressed={filters[k] === v} className="motion-choice"
-                        onClick={() => { setFilters({...filters, [k]: filters[k] === v ? '' : v}); setLimit(100); }}>
-                        {v}（{n}）{filters[k] === v ? ' ×' : ''}
-                      </button>)}
-                  </div>;
-                })}
-                <div className="fine">按会话统计，点击不代表询盘。≥ 表示旧记录仅能确认最低次数。展开国家查看访问顺序，绿色标记为点击所在页面。</div>
-              </div>
-            )}
-            <div className="ga-bar">
+          <div className="panel p20 stack">
+            <div className="v3-filters">
               <div className="row wrap">
                 {Object.entries(options).map(([k, label]) => (
                   <select
@@ -287,11 +410,13 @@ function Report({ site }: { site: string }) {
                     onChange={(e) => filter(k, e.target.value)}
                   >
                     <option value="">全部{label}</option>
-                    {[...new Set([...pool.map(r => r[k]), ...(filters[k] ? [filters[k]] : [])])].map((v) => (
-                      <option key={v} value={v}>
-                        {v}（{pool.filter((r) => r[k] === v).length}）
-                      </option>
-                    ))}
+                    {[...new Set([...pool.map((r) => r[k]), ...(filters[k] ? [filters[k]] : [])])].map(
+                      (v) => (
+                        <option key={v} value={v}>
+                          {v}（{pool.filter((r) => r[k] === v).length}）
+                        </option>
+                      ),
+                    )}
                   </select>
                 ))}
                 <select
@@ -317,7 +442,12 @@ function Report({ site }: { site: string }) {
                   </label>
                 )}
                 <label title="仅影响当前统计、列表和导出，取消勾选恢复">
-                  <input type="checkbox" checked={!!filters.hideBots} onChange={e=>filter('hideBots',e.target.checked)}/> 隐藏疑似机器人{filters.hideBots?'（已隐藏 '+(original.length-rows.length)+'）':''}
+                  <input
+                    type="checkbox"
+                    checked={!!filters.hideBots}
+                    onChange={(e) => filter('hideBots', e.target.checked)}
+                  />{' '}
+                  隐藏疑似机器人{filters.hideBots ? '（已隐藏 ' + (original.length - rows.length) + '）' : ''}
                 </label>
                 <label title="有联系事件、询价点击、浏览两款产品或可见满三分钟">
                   <input
@@ -327,13 +457,186 @@ function Report({ site }: { site: string }) {
                   />{' '}
                   高意向
                 </label>
-                {available && <>
-                  <label><input type="checkbox" disabled={!!behavior.status && !filters.video} checked={!!filters.video} onChange={e=>filter('video',e.target.checked)} /> 仅有回放</label>
-                  <label><input type="checkbox" disabled={!!behavior.status && !filters.quote} checked={!!filters.quote} onChange={e=>filter('quote',e.target.checked)} /> 仅看询价点击</label>
-                </>}
-                <WhatsAppCheck checked={!!filters.wa} onChange={checked => filter('wa', checked)} />
+                {available && (
+                  <>
+                    {module === 0 && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          disabled={!!behavior.status && !filters.video}
+                          checked={!!filters.video}
+                          onChange={(e) => filter('video', e.target.checked)}
+                        />{' '}
+                        仅有回放
+                      </label>
+                    )}
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={!!behavior.status && !filters.quote}
+                        checked={!!filters.quote}
+                        onChange={(e) => filter('quote', e.target.checked)}
+                      />{' '}
+                      仅看询价点击
+                    </label>
+                  </>
+                )}
+                <WhatsAppCheck checked={!!filters.wa} onChange={(checked) => filter('wa', checked)} />
               </div>
-              {columns.widths && <button type="button" className="bare visit-reset" onClick={() => columns.save(null)}>恢复默认列宽</button>}
+              <div className="v3-scope fine">
+                {data.day} · 当日 {original.length} 条会话 · 基础筛选 {base.length} 条
+                {listOnly ? ' · 仅有回放只筛选明细' : ''}
+                <button
+                  className="bare v3-link"
+                  onClick={() => {
+                    setFilters({});
+                    resetDrill();
+                    selectGroup('');
+                  }}
+                >
+                  重置筛选
+                </button>
+              </div>
+            </div>
+          </div>
+          <TotalStrip
+            items={[
+              [
+                date ? '有联系事件' : '当前在线',
+                base.filter(date ? (r) => r.contacts || behavior.quotes.has(r.sid) : online).length,
+              ],
+              ['筛选会话', base.length],
+              ['浏览量', base.reduce((n, r) => n + r.pages.length, 0)],
+              [
+                '平均可见时长',
+                base.length
+                  ? duration(Math.round(base.reduce((n, r) => n + r.seconds, 0) / base.length))
+                  : '—',
+              ],
+              ['AI 来源', base.filter((r) => r.ai).length],
+              ['高意向', base.filter((r) => r.intent).length],
+            ]}
+          />
+
+          {module > 0 && (
+            <div className="v3-section stack" key={module + data.day}>
+              {module === 1 && (
+                <div className="panel p20">
+                  <Insights
+                    indices={[5, 0, 7]}
+                    stats={stats}
+                    total={base.length}
+                    active={focus.key}
+                    pick={choose}
+                  />
+                </div>
+              )}
+              {module === 2 && (
+                <div className="panel p20 stack">
+                  {behavior.enabled && (
+                    <Seg
+                      options={['点击热力图', '滚动热力图', '入口与流向']}
+                      aria="页面分析视图"
+                      value={pageMode}
+                      onChange={(v) => {
+                        view(v);
+                        resetDrill();
+                      }}
+                    />
+                  )}
+                  {behavior.enabled && pageMode !== '入口与流向' ? (
+                    <BehaviorPanel
+                      mode={pageMode}
+                      reset={resetDrill}
+                      key={group}
+                      site={site}
+                      data={behavior}
+                      day={data.day}
+                      visits={base}
+                      initial={group}
+                      drill={drill}
+                    />
+                  ) : (
+                    <Insights
+                      indices={[1, 2]}
+                      stats={stats}
+                      total={base.length}
+                      active={focus.key}
+                      pick={choose}
+                    />
+                  )}
+                </div>
+              )}
+              {module === 3 && <VisitorConversion visits={base} behavior={behavior} drill={drill} />}
+              <VisitorHistory
+                site={site}
+                day={data.day}
+                indices={module === 1 ? [0, 1, 2, 3, 7, 8, 9] : module === 2 ? [4, 5, 9] : [6, 9]}
+                scope={filters}
+              />
+            </div>
+          )}
+          <div className="panel ga-details v3-list">
+            {(linked || focus.key) && (
+              <div className="vi-active">
+                分析筛选 · {linked?.label || focus.label}（{filtered.length} 条）{' '}
+                <button type="button" onClick={resetDrill}>
+                  清除分析筛选
+                </button>
+              </div>
+            )}
+            {filters.wa && (
+              <div className="vi-active" style={{ display: 'grid', gap: 8 }}>
+                <div role="status">
+                  <strong>WhatsApp · {data.day}</strong>　{filtered.length} 条会话　点击{' '}
+                  {filtered.some((r) => r.waMinimum) ? '≥' : ''}
+                  {filtered.reduce((n, r) => n + r.waCount, 0)} 次
+                  <button type="button" style={{ marginLeft: 8 }} onClick={() => filter('wa', false)}>
+                    取消 WhatsApp 筛选
+                  </button>
+                </div>
+                {['countryLabel', 'source'].map((k) => {
+                  const counts = new Map<string, number>();
+                  for (const r of filtered) counts.set(r[k], (counts.get(r[k]) || 0) + 1);
+                  return (
+                    counts.size > 0 && (
+                      <div key={k} className="row wrap">
+                        <span>{options[k]}</span>
+                        {[...counts]
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([v, n]) => (
+                            <button
+                              type="button"
+                              key={v}
+                              aria-pressed={filters[k] === v}
+                              className="motion-choice"
+                              onClick={() => {
+                                setFilters({ ...filters, [k]: filters[k] === v ? '' : v });
+                                setLimit(100);
+                              }}
+                            >
+                              {v}（{n}）{filters[k] === v ? ' ×' : ''}
+                            </button>
+                          ))}
+                      </div>
+                    )
+                  );
+                })}
+                <div className="fine">
+                  按会话统计，点击不代表询盘。≥
+                  表示旧记录仅能确认最低次数。展开国家查看访问顺序，绿色标记为点击所在页面。
+                </div>
+              </div>
+            )}
+            <div className="ga-bar">
+              <strong>
+                {module === 0 ? '访客明细' : '对应访客'} · {filtered.length} 条会话
+              </strong>
+              {columns.widths && (
+                <button type="button" className="bare visit-reset" onClick={() => columns.save(null)}>
+                  恢复默认列宽
+                </button>
+              )}
               <Btn
                 disabled={!filtered.length}
                 onClick={() =>
@@ -350,10 +653,17 @@ function Report({ site }: { site: string }) {
                       浏览量: r.pages.length,
                       秒数: r.seconds,
                       事件: r.contacts,
-                      ...(filters.wa ? {
-                        WhatsApp点击: (r.waMinimum ? '≥' : '') + r.waCount,
-                        点击页面: r.waPages.map((p: Obj) => p.path).join(' → '),
-                      } : {}),
+                      询价点击:
+                        behavior.byPage.size &&
+                        r.pages.some((p: Obj) => behavior.byPage.get(r.sid + ':' + p.id)?.targets)
+                          ? behavior.quotes.get(r.sid) || 0
+                          : '',
+                      ...(filters.wa
+                        ? {
+                            WhatsApp点击: (r.waMinimum ? '≥' : '') + r.waCount,
+                            点击页面: r.waPages.map((p: Obj) => p.path).join(' → '),
+                          }
+                        : {}),
                       路径: r.pages.map((p: Obj) => p.path).join(' → '),
                     })),
                   )
@@ -369,7 +679,14 @@ function Report({ site }: { site: string }) {
                     <Fragment key={r.sid}>
                       <tr style={{ cursor: 'pointer' }} onClick={() => setDetail(r.sid)}>
                         <td style={{ padding: 14 }}>
-                          <button className="bare" aria-expanded={open === r.sid} onClick={e=>{e.stopPropagation();setOpen(open===r.sid?'':r.sid)}}>
+                          <button
+                            className="bare"
+                            aria-expanded={open === r.sid}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpen(open === r.sid ? '' : r.sid);
+                            }}
+                          >
                             {open === r.sid ? '▾' : '▸'}{' '}
                             {r.country
                               ? String.fromCodePoint(
@@ -381,11 +698,15 @@ function Report({ site }: { site: string }) {
                           <VisitorIP key={r.ip} ip={r.ip} />
                         </td>
                         <td>
-                          <span className="visit-device"><DeviceIcon device={r.device} />{r.device}</span>
+                          <span className="visit-device">
+                            <DeviceIcon device={r.device} />
+                            {r.device}
+                          </span>
                           <div className="fine">{r.repeat == null ? '—' : r.repeat ? '回访' : '新访'}</div>
                         </td>
                         <td>
-                          <span title={evidence(r)}
+                          <span
+                            title={evidence(r)}
                             style={{
                               borderRadius: 5,
                               padding: '4px 8px',
@@ -398,22 +719,49 @@ function Report({ site }: { site: string }) {
                             }}
                           >
                             <SourceIcon source={r.source} />
-                            {r.source}{confidence(r)==='中'?' · 推测':r.conflict?' · 冲突':''}
+                            {r.source}
+                            {confidence(r) === '中' ? ' · 推测' : r.conflict ? ' · 冲突' : ''}
                           </span>
-                          {r.host && <div className="fine" title={evidence(r)} style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:4}}>{r.host}</div>}
+                          {r.host && (
+                            <div
+                              className="fine"
+                              title={evidence(r)}
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                marginTop: 4,
+                              }}
+                            >
+                              {r.host}
+                            </div>
+                          )}
                         </td>
                         <td>
-                          <JourneyButton visit={r} show={()=>setDetail(r.sid)} />
+                          <JourneyButton visit={r} show={() => setDetail(r.sid)} />
                           {behavior.links(r.sid)}
                         </td>
                         <td>
                           {r.pages.length} 页 {r.intent && <span className="ga-tag">高意向</span>}
                           <div className="fine">{duration(r.seconds)}</div>
-                          {r.warning&&<span className="ga-tag" title={r.warning}>疑似机器人</span>}
+                          {r.warning && (
+                            <span className="ga-tag" title={r.warning}>
+                              疑似机器人
+                            </span>
+                          )}
                         </td>
-                        <td>{r.contacts || (behavior.quotes.has(r.sid)?null:'—')}
-                          {behavior.quotes.has(r.sid) && <div className="fine">询价点击 {behavior.quotes.get(r.sid)} 次</div>}
-                          {filters.wa && <div className="fine">点击 {r.waMinimum ? '≥' : ''}{r.waCount} 次<br/>首次在第 {r.pages.indexOf(r.waPages[0])+1} 页</div>}
+                        <td>
+                          {r.contacts || (behavior.quotes.has(r.sid) ? null : '—')}
+                          {behavior.quotes.has(r.sid) && (
+                            <div className="fine">询价点击 {behavior.quotes.get(r.sid)} 次</div>
+                          )}
+                          {filters.wa && (
+                            <div className="fine">
+                              点击 {r.waMinimum ? '≥' : ''}
+                              {r.waCount} 次<br />
+                              首次在第 {r.pages.findIndex((page: Obj) => page.id === r.waPages[0].id) + 1} 页
+                            </div>
+                          )}
                         </td>
                         <td>
                           {online(r) && '🟢 '}
@@ -428,10 +776,28 @@ function Report({ site }: { site: string }) {
                           >
                             {r.pages.map((p: Obj, i: number) => (
                               <p key={p.id}>
-                                {i + 1}　{time(p.at)}　{p.path}　{duration(p.seconds)}　{filters.wa && r.waPages.includes(p)
-                                  ? <strong style={{background:'#dcfce7',color:'#166534',padding:'2px 6px',borderRadius:4}}>{p.events.map((event:string) => event === 'WhatsApp' ? event + ' ' + (p.waClicks || '≥1') + ' 次' : event).join(' · ')}</strong>
-                                  : p.events.join(' · ')}
-                                {behavior.links(r.sid,p.id)}
+                                {i + 1}　{time(p.at)}　{p.path}　{duration(p.seconds)}　
+                                {filters.wa && p.events.includes('WhatsApp') ? (
+                                  <strong
+                                    style={{
+                                      background: '#dcfce7',
+                                      color: '#166534',
+                                      padding: '2px 6px',
+                                      borderRadius: 4,
+                                    }}
+                                  >
+                                    {p.events
+                                      .map((event: string) =>
+                                        event === 'WhatsApp'
+                                          ? event + ' ' + (p.waClicks || '≥1') + ' 次'
+                                          : event,
+                                      )
+                                      .join(' · ')}
+                                  </strong>
+                                ) : (
+                                  p.events.join(' · ')
+                                )}
+                                {behavior.links(r.sid, p.id)}
                               </p>
                             ))}
                           </td>

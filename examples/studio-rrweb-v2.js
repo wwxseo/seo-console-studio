@@ -106,8 +106,8 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
           if (
             el.sheet &&
             !el.sheet.disabled &&
-            url.origin === location.origin &&
-            url.pathname.startsWith('/cdn/shop/')
+            ((url.origin === location.origin && url.pathname.startsWith('/cdn/shop/')) ||
+              (url.origin === 'https://cdn.shopify.com' && url.pathname.startsWith('/s/files/1/' + cdn + '/')))
           ) {
             const rules = el.sheet.cssRules;
             for (; j < rules.length && total < 1300000; j++) {
@@ -120,7 +120,9 @@ window.studioRecorderV2 = ({ shop, ok, signal, ready }) => {
                 return;
               }
             }
-            link.attributes._cssText = parts.join('\n');
+            const media = el.media && el.media !== 'all' ? el.media : '';
+            const text = parts.join('\n');
+            link.attributes._cssText = media ? '@media ' + media + '{' + text + '}' : text;
           }
         } catch {}
         j = 0;

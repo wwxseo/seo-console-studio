@@ -147,7 +147,7 @@ async function boot() {
   const server = createServer(async (req, res) => {
     res.setHeader(
       'content-security-policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'" +
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' https://cdn.shopify.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'" +
         (demo ? '' : ' https://*.wikipedia.org') +
         "; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );

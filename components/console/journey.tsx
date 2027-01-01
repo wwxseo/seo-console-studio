@@ -74,12 +74,14 @@ function pageUrl(site: string, path: string) {
 }
 export function Journey({
   visit: r,
+  replay,
   behavior,
   site,
   close,
   online,
 }: {
   visit: Obj;
+  replay?: import("react").ReactNode;
   behavior?: (sid:string,pid:string,close:()=>void)=>import("react").ReactNode;
   site: string;
   close: () => void;
@@ -94,7 +96,7 @@ export function Journey({
   return (
     <dialog
       ref={ref}
-      className="visit-journey"
+      className={replay ? "visit-journey v3-playing" : "visit-journey"}
       aria-labelledby="journey-title"
       onCancel={close}
       onClick={(e) => {
@@ -128,6 +130,7 @@ export function Journey({
           {r.pages.length} 页 · 累计可见 {elapsed(r.seconds)}
         </div>
       </section>
+      {replay}
       <section>
         {r.warning && <p className="fine">疑似机器人 · {r.warning}</p>}
         <strong>访问时间线</strong>

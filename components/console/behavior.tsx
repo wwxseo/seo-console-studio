@@ -1,9 +1,10 @@
 'use client';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Play, Pause, RotateCcw, RefreshCw, MousePointer2, ScanEye, Layers, Video } from 'lucide-react';
+import { Play, Pause, RotateCcw, RefreshCw, MousePointer2, ScanEye, Layers } from 'lucide-react';
 import { request } from './data';
+import { pageGroup as groupId, chooseBackdrop, participantIds, type Drill } from './visitor-metrics';
 import { RecordedPage, type RecorderFrame, type Bounds } from './behavior-replay';
-import { Btn, Seg } from './ui';
+import { Btn } from './ui';
 
 type Row = {
   sid: string;
@@ -16,6 +17,7 @@ type Row = {
   depth: number;
   clicks: number[][];
   targets?: [string, string, number, number, number, number][];
+  revision?: number;
   rrweb?: boolean;
   capture?: string;
   encodedBytes?: number;
@@ -34,16 +36,20 @@ const time = (at: number) => new Date(at + 28800000).toISOString().slice(11, 19)
 const clock = (ms: number) => new Date(ms).toISOString().slice(14, 19);
 const pct = (n: number) => Math.round(n * 100) + '%';
 const rowId = (r: Row) => r.sid + ':' + r.pid;
-type Jump = { replay: boolean; focus: string; page: string };
-const groupId = (r: Row) => r.path + '|' + r.device;
-const modes = ['点击分布', '滚动深度', '会话回放'];
+
 const empty: Row[] = [];
 
 // Join only within a site and Shanghai date. Fetch frames on demand, never on a table poll.
-export function useBehavior(site: string, day: string, refresh: number, enabled: boolean) {
+export function useBehavior(
+  site: string,
+  day: string,
+  refresh: number,
+  enabled: boolean,
+  navigate: (sid: string, pid: string, group: string) => void,
+) {
   const [snapshot, set] = useState<{ key: string; rows: Row[] }>();
   const [error, fail] = useState('');
-  const [jump, go] = useState<Jump>();
+
   const [tick, update] = useState(0);
   const [retry, reset] = useState(0);
   const [checks, check] = useState<Map<string, boolean>>(() => new Map());
@@ -51,7 +57,6 @@ export function useBehavior(site: string, day: string, refresh: number, enabled:
   const key = site + ':' + day;
   const recent = !!day && day >= today(-14) && day <= today();
   useEffect(() => {
-    go(undefined);
     check(new Map());
   }, [key]);
   useEffect(() => {
@@ -67,7 +72,7 @@ export function useBehavior(site: string, day: string, refresh: number, enabled:
         all.push(...result.rows);
         cursor = result.cursor;
       } while (cursor);
-      set({ key, rows: all.sort((a, b) => b.at - a.at) });
+      set({ key, rows: [...new Map(all.map((r) => [rowId(r), r])).values()].sort((a, b) => b.at - a.at) });
     })().catch((e) => {
       if (live) fail(e.message || '行为数据读取失败');
     });
@@ -100,8 +105,8 @@ export function useBehavior(site: string, day: string, refresh: number, enabled:
     const r = pid ? index.byPage.get(sid + ':' + pid) : index.videos.get(sid);
     if (!r) return null;
     const open = (replay: boolean) => {
-      close?.();
-      go({ replay, focus: replay ? r.sid : groupId(r), page: rowId(r) });
+      if (!replay) close?.();
+      navigate(r.sid, r.pid, replay ? '' : groupId(r));
     };
     return (
       <span className="bv-inline" onClick={(e) => e.stopPropagation()}>
@@ -129,7 +134,7 @@ export function useBehavior(site: string, day: string, refresh: number, enabled:
     links,
     rows,
     status,
-    jump,
+
     enabled,
     recent,
     checks,
@@ -143,7 +148,7 @@ export function useBehavior(site: string, day: string, refresh: number, enabled:
 }
 
 type Behavior = ReturnType<typeof useBehavior>;
-function Quality({ rows, checks }: { rows: Row[]; checks: Map<string, boolean> }) {
+export function Quality({ rows, checks }: { rows: Row[]; checks: Map<string, boolean> }) {
   const tested = rows.filter((r) => r.rrweb && checks.has(rowId(r)));
   const restored = tested.filter((r) => checks.get(rowId(r))).length;
   const tracked = rows.filter((r) => r.capture);
@@ -195,7 +200,7 @@ function Quality({ rows, checks }: { rows: Row[]; checks: Map<string, boolean> }
           {stored.length ? Math.round(bytes / stored.length / 1024) + ' KiB' : '—'}
         </p>
         <p>
-          本次查看 · rrweb 还原成功 {restored} 页 · 失败 {tested.length - restored}{' '}
+          本次查看 · rrweb 结构已加载 {restored} 页 · 失败 {tested.length - restored}{' '}
           页。按页面最近一次打开结果计算，不检查每张图片。
         </p>
         仅统计已收到状态的页面。接收率按已保存快照数除以已启动或加载失败页数计算，进行中和短访问可能尚未传回。回放时另行检查能否还原。
@@ -204,69 +209,11 @@ function Quality({ rows, checks }: { rows: Row[]; checks: Map<string, boolean> }
   );
 }
 
-export function BehaviorPanel({
-  site,
-  day,
-  data,
-  visits,
-}: {
-  site: string;
-  day: string;
-  data: Behavior;
-  visits: { sid?: string }[];
-}) {
-  const { jump, status, refresh, report } = data;
-  const [mode, setMode] = useState(jump?.replay ? modes[2] : modes[0]);
-  const [search, find] = useState('');
-  const [focus, select] = useState(jump?.focus || ''),
-    [frame, show] = useState<Frame>(),
+type FrameProps = { site: string; day: string; data: Behavior };
+function useFrame({ site, day, data }: FrameProps, selected?: Row) {
+  const [frame, show] = useState<Frame>(),
     [error, fail] = useState('');
-  const [page, step] = useState(jump?.page || '');
-  const replay = mode === modes[2],
-    click = mode === modes[0];
-  useEffect(() => {
-    if (!jump) return;
-    setMode(jump.replay ? modes[2] : modes[0]);
-    find('');
-    select(jump.focus);
-    step(jump.page);
-  }, [jump]);
-  const rows = useMemo(() => {
-    const ids = new Set(visits.map((r) => r.sid));
-    return data.rows.filter((r) => ids.has(r.sid));
-  }, [visits, data.rows]);
-  const groups = useMemo(() => {
-    const groups = new Map<string, Row[]>();
-    for (const r of rows) {
-      if ((replay && !r.replay) || !r.path.toLowerCase().includes(search.trim().toLowerCase())) continue;
-      const k = replay ? r.sid : groupId(r);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k)!.push(r);
-    }
-    return [...groups]
-      .map(([key, items]) => ({
-        key,
-        items: items.reverse(),
-        hits: items.reduce((n, r) => n + r.clicks.length, 0),
-      }))
-      .sort((a, b) => (replay ? 0 : click ? b.hits - a.hits : b.items.length - a.items.length));
-  }, [replay, click, rows, search]);
-  const [more, expand] = useState(50);
-  const group = groups.find((g) => g.key === focus) || groups[0];
-  useEffect(() => {
-    const index = groups.findIndex((g) => g.key === focus);
-    if (index >= more) expand(index + 1);
-  }, [groups, focus, more]);
-  useEffect(() => expand(50), [search, mode, jump]);
-  const items = group?.items;
-  const selected =
-    items &&
-    (replay
-      ? items.find((r) => rowId(r) === page) || items[0]
-      : items
-          .slice()
-          .reverse()
-          .find((r) => r.replay));
+  const { report } = data;
   const selectedId = selected && rowId(selected);
   const restored = useCallback(
     (ok: boolean) => {
@@ -276,6 +223,7 @@ export function BehaviorPanel({
   );
   const sid = selected?.sid,
     pid = selected?.pid;
+  const revision = selected?.revision;
   useEffect(() => {
     let live = true;
     show(undefined);
@@ -283,7 +231,10 @@ export function BehaviorPanel({
     if (sid && pid)
       request('visitors', { action: 'replay', site_url: site, day, sid, pid })
         .then((f) => {
-          if (live) show(f);
+          if (!live) return;
+          if (f.sid !== sid || f.pid !== pid || f.revision !== revision)
+            throw new Error('页面版本已变化，请刷新行为数据');
+          show(f);
         })
         .catch((e) => {
           if (live) {
@@ -294,89 +245,172 @@ export function BehaviorPanel({
     return () => {
       live = false;
     };
-  }, [site, sid, pid, day, data.retry, restored]);
-  const current = frame && frame.pid === pid && frame.sid === sid ? frame : undefined;
+  }, [site, sid, pid, day, revision, data.retry, restored]);
+  const current =
+    frame && frame.pid === pid && frame.sid === sid && frame.revision === revision ? frame : undefined;
+
+  return { current, error, restored };
+}
+export function SessionReplay({
+  sid,
+  pid,
+  close,
+  ...props
+}: FrameProps & { sid: string; pid: string; close: () => void }) {
+  const rows = props.data.rows.filter((r) => r.sid === sid && r.replay).reverse();
+  const [page, step] = useState(pid);
+  const selected = rows.find((r) => r.pid === page);
+  const { current, error, restored } = useFrame(props, selected);
+  const holder = useRef<HTMLElement>(null);
+  useEffect(() => {
+    holder.current?.scrollIntoView({ block: 'nearest' });
+  }, [pid]);
+  return (
+    <section ref={holder} className="stack bv-report">
+      <div className="bv-bar">
+        <strong>会话回放</strong>
+        <span className="bv-flex" />
+        <Btn onClick={close}>收起回放</Btn>
+      </div>
+      <select className="textctl" aria-label="回放页面" value={page} onChange={(e) => step(e.target.value)}>
+        {rows.map((r) => (
+          <option key={r.pid} value={r.pid}>
+            {time(r.at)} · {r.path}
+          </option>
+        ))}
+      </select>
+      {!selected ? (
+        <div>当前页面没有可用回放</div>
+      ) : error ? (
+        <div role="alert">{error}</div>
+      ) : !current ? (
+        <div>正在加载页面…</div>
+      ) : current.rr ? (
+        <RecordedPage key={rowId(current)} frame={current as RecorderFrame} onRestore={restored} />
+      ) : (
+        <>
+          <span className="fine">旧版图文示意 · 布局和字体仅供参考</span>
+          <Player key={rowId(current)} frame={current} />
+        </>
+      )}
+    </section>
+  );
+}
+export function BehaviorPanel({
+  visits,
+  initial,
+  drill,
+  mode,
+  reset,
+  ...props
+}: FrameProps & {
+  mode: string;
+  reset: () => void;
+  visits: { sid?: string }[];
+  initial: string;
+  drill: Drill;
+}) {
+  const { data, day } = props;
+  const { status, refresh } = data;
+  const [search, find] = useState('');
+  const [focus, select] = useState(initial),
+    [more, expand] = useState(35);
+  const click = mode === '点击热力图';
+  const rows = useMemo(() => {
+    const ids = new Set(visits.map((v) => v.sid));
+    return data.rows.filter((r) => ids.has(r.sid));
+  }, [visits, data.rows]);
+  const groups = useMemo(() => {
+    const by = new Map<string, Row[]>();
+    for (const r of rows) {
+      if (!r.path.toLowerCase().includes(search.trim().toLowerCase())) continue;
+      const id = groupId(r);
+      if (!by.has(id)) by.set(id, []);
+      by.get(id)!.push(r);
+    }
+    return [...by]
+      .map(([key, items]) => ({ key, items, hits: items.reduce((n, r) => n + r.clicks.length, 0) }))
+      .sort((a, b) => (click ? b.hits - a.hits : b.items.length - a.items.length));
+  }, [rows, search, click]);
+  const group = focus ? groups.find((g) => g.key === focus) : groups[0];
+  useEffect(() => {
+    if (group && !focus) select(group.key);
+  }, [group, focus]);
+  const selected = useMemo(() => {
+    if (!group) return;
+    const own = chooseBackdrop(group.items);
+    // Use the same day's matching public layout as a reference. Never mix its clicks into the selection.
+    if (own || !group.items[0].revision) return own;
+    return chooseBackdrop(data.rows.filter((row) => row.rrweb && groupId(row) === group.key));
+  }, [group, data.rows]);
+  const { current, error, restored } = useFrame(props, selected);
+  const active = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!initial) return;
+    select(initial);
+    find('');
+  }, [initial]);
+  useEffect(() => {
+    const i = groups.findIndex((g) => g.key === focus);
+    if (i >= more) expand(i + 1);
+  }, [groups, focus, more]);
+  useEffect(() => {
+    if (initial && active.current)
+      active.current.parentElement!.scrollTop =
+        active.current.offsetTop - active.current.parentElement!.offsetTop;
+  }, [initial, more, !!group]);
   return (
     <section className="stack bv-report">
       <div className="bv-bar">
-        <Seg
-          options={modes}
-          value={mode}
-          onChange={(v) => {
-            if (replay || v === modes[2]) {
-              select('');
-              step('');
-            }
-            setMode(v);
-          }}
-          aria="页面行为"
-        />
         <span className="fine">
-          当前筛选 · {visits.length} 条会话 · {day}
+          {day} · {visits.length} 条会话中 {new Set(rows.map((r) => r.sid)).size} 条有行为数据 ·
+          包含未录像的访问
         </span>
-        <div className="bv-flex" />
+        <span className="bv-flex" />
         <input
           type="search"
+          className="textctl"
           aria-label="页面路径"
           placeholder="搜索页面路径…"
           value={search}
           onChange={(e) => {
+            reset();
             find(e.target.value);
             select('');
-            step('');
+            expand(35);
           }}
         />
-        <Btn aria-label="刷新行为数据" title="刷新行为数据" onClick={refresh}>
+        <Btn aria-label="刷新行为数据" onClick={refresh}>
           <RefreshCw size={15} />
         </Btn>
       </div>
-      {!status && (
-        <>
-          <Quality rows={rows} checks={data.checks} />
-          {!replay && group && <Actions rows={groups.flatMap((g) => g.items)} />}
-        </>
-      )}
       {status || !group ? (
         <div className="bv-empty" role="status">
-          {replay ? <Video /> : <Layers />}
-          <strong>{status || (rows.length ? '当前条件下暂无匹配数据' : '当天暂无行为数据')}</strong>
-          <span>
-            {replay
-              ? '访客录像按会话抽样约 20%，只显示已收到的公开页面记录。'
-              : '页面有符合条件的新访问后，点击和滚动数据会在这里显示。'}
-          </span>
+          <Layers />
+          {status || (rows.length ? '当前条件下暂无匹配数据' : '当天暂无行为数据')}
+          {focus && <Btn onClick={() => select('')}>查看全部页面</Btn>}
         </div>
       ) : (
         <div className="bv-grid">
           <aside>
-            <div className="bv-bar fine">
-              {replay ? groups.length + ' 个会话' : groups.length + ' 组页面与设备'}
-            </div>
+            <div className="bv-bar fine">{groups.length} 组页面与布局</div>
             {groups.slice(0, more).map((g) => {
-              const r = g.items[0];
+              const r = g.items[0],
+                widths = g.items.map((i) => i.w);
               return (
                 <button
                   key={g.key}
                   type="button"
-                  aria-pressed={g.key === group.key}
+                  ref={group === g ? active : undefined}
+                  aria-pressed={group === g}
                   onClick={() => {
+                    reset();
                     select(g.key);
-                    step('');
                   }}
                 >
                   <span className="bv-bar">
-                    {replay ? (
-                      <>
-                        <Video size={14} />
-                        <b>{time(r.at)}</b>
-                        <span>{r.country}</span>
-                      </>
-                    ) : (
-                      <>
-                        <ScanEye size={14} />
-                        <b>{g.items.length} 次浏览</b>
-                      </>
-                    )}
+                    <ScanEye size={14} />
+                    <b>{g.items.length} 次浏览</b>
                     <span className="bv-flex" />
                     {r.device}
                   </span>
@@ -384,8 +418,13 @@ export function BehaviorPanel({
                     {r.path}
                   </span>
                   <span className="fine">
-                    {replay ? r.source + ' · ' + g.items.length + ' 页 · ' : ''}
-                    {g.hits} 次点击
+                    {g.hits} 次点击 · {Math.min(...widths)}
+                    {Math.max(...widths) !== Math.min(...widths) ? '–' + Math.max(...widths) : ''} px ·{' '}
+                    {r.revision === undefined
+                      ? '旧版'
+                      : r.revision
+                        ? '#' + r.revision.toString(16).slice(-5)
+                        : '未识别'}
                   </span>
                 </button>
               );
@@ -393,51 +432,31 @@ export function BehaviorPanel({
             {more < groups.length && <Btn onClick={() => expand(more + 50)}>显示更多</Btn>}
           </aside>
           <div className="bv-detail stack">
-            {!replay && (
-              <div className="fine">
-                页面汇总 · {items.length} 次浏览 · {new Set(items.map((r) => r.sid)).size} 条会话
-              </div>
-            )}
-            {replay && selected && (
-              <div className="bv-bar">
-                <span className="fine">访问路径</span>
-                <select
-                  className="bv-flex"
-                  aria-label="访问路径"
-                  value={rowId(selected)}
-                  onChange={(e) => step(e.target.value)}
-                >
-                  {items.map((r, i) => (
-                    <option key={rowId(r)} value={rowId(r)}>
-                      {i + 1} · {time(r.at)} · {r.path}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {error ? (
-              <div role="alert">{error}</div>
-            ) : selected && !current ? (
+            <div className="bv-bar">
+              <strong>页面汇总</strong>
+              {group.items.length} 次浏览 · {new Set(group.items.map((r) => r.sid)).size} 条会话
+              <span className="bv-flex" />
+              <Btn onClick={() => drill(group.items[0].path, participantIds(group.items, ''))}>
+                查看对应访客
+              </Btn>
+            </div>
+            {click && <Actions rows={group.items} />}
+            {error && <div role="alert">{error} · 仍可查看坐标</div>}
+            {selected && !current && !error ? (
               <div className="bv-empty">正在加载页面…</div>
-            ) : replay && current ? (
-              current.rr ? (
-                <RecordedPage onRestore={restored} key={rowId(current)} frame={current as RecorderFrame} />
-              ) : (
-                <Player key={rowId(current)} frame={current} />
-              )
             ) : (
-              !replay && (
-                <Maps key={group.key + mode} rows={items} frame={current} click={click} count={group.hits} />
-              )
+              <Maps
+                key={group.key + (current ? rowId(current) : '')}
+                rows={group.items}
+                frame={current}
+                drill={drill}
+                click={click}
+                restored={restored}
+              />
             )}
           </div>
         </div>
       )}
-      <div className="fine">
-        {replay
-          ? '新录像使用 rrweb 还原公开页面变化，旧录像按图文布局回放。表单、聊天、账户和结账内容不录制。'
-          : '按页面和设备分组。底图来自抽样快照，无法匹配的元素使用点击坐标。悬浮入口以首屏位置示意。'}
-      </div>
     </section>
   );
 }
@@ -456,8 +475,17 @@ function Sheet({ frame, boxes }: { frame: Row; boxes: Box[] }) {
             fontSize: (100 * font) / frame.w + 'cqw',
             fontWeight: k === 2 || k === 3 ? 600 : 400,
             color: ink || (k === 3 ? 'white' : '#252627'),
-            background: bg || (k === 3 ? '#222' : 'transparent'),
-            textAlign: k === 3 ? 'center' : 'start',
+            background:
+              k === 2 && bg === '#262626' ? 'transparent' : bg || (k === 3 ? '#222' : 'transparent'),
+            ...(k === 2
+              ? {
+                  lineHeight: 1.04,
+                  fontSize: (90 * font) / frame.w + 'cqw',
+                  textAlign: 'center' as const,
+                  textShadow: ink === '#ffffff' ? '0 1px 4px #111' : 'none',
+                }
+              : {}),
+            textAlign: k === 3 || k === 2 ? 'center' : 'start',
           }}
         >
           {k === 1 ? (
@@ -614,13 +642,32 @@ function Actions({ rows }: { rows: Row[] }) {
           </div>
         ))}
       </div>
-      <div className="fine">当前筛选范围 · 仅统计 V2 点击，同一会话去重。点击不代表实际询盘。</div>
+      <div className="fine">
+        本组元素覆盖 {tracked.length} / {rows.length} 次浏览 · 点击不代表实际询盘。
+      </div>
     </div>
   );
 }
-function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click: boolean; count: number }) {
+function Maps({
+  rows,
+  frame,
+  click,
+  drill,
+  restored,
+}: {
+  rows: Row[];
+  frame?: Frame;
+  click: boolean;
+  drill: Drill;
+  restored: (ok: boolean) => void;
+}) {
   const r = frame || rows[0];
-  const [key, pick] = useState('');
+  const [picked, pick] = useState('');
+  const [health, status] = useState('');
+  const [height, setHeight] = useState(r.h);
+  useEffect(() => {
+    if (!click) pick('');
+  }, [click]);
   const [bounds, anchors] = useState<Bounds>(new Map());
   const ranked = useMemo(() => {
     const by = new Map<string, { key: string; title: string; hits: number; sessions: Set<string> }>();
@@ -638,6 +685,7 @@ function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click
       }
     return [...by.values()].sort((a, b) => b.hits - a.hits);
   }, [rows]);
+  const key = click && ranked.some((e) => e.key === picked) ? picked : '';
   const mapped = useMemo(
     () =>
       rows.map((row) => ({
@@ -656,6 +704,11 @@ function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click
         }),
       })),
     [rows, bounds, key],
+  );
+  const count = mapped.reduce((n, r) => n + r.clicks.length, 0);
+  const exact = mapped.reduce(
+    (n, r) => n + (r.targets || []).filter((t) => (!key || key === t[0]) && bounds.has(t[0])).length,
+    0,
   );
   const [opacity, change] = useState(72);
   const reach = (n: number) => rows.filter((v) => v.depth >= n * 10).length / rows.length;
@@ -724,21 +777,50 @@ function Maps({ rows, frame, click, count }: { rows: Row[]; frame?: Frame; click
           ))}
         </div>
       )}
-      {!frame && <div className="fine">暂无该组页面底图，按页面比例显示分布。</div>}
+      {key && (
+        <Btn
+          onClick={() =>
+            drill(r.path + ' · ' + ranked.find((e) => e.key === key)?.title, participantIds(rows, key))
+          }
+        >
+          查看点击该元素的访客
+        </Btn>
+      )}
+      <div className="fine">
+        {frame
+          ? (rows.some((item) => rowId(item) === rowId(frame)) ? '录制底图 · ' : '同日同版参考底图 · ') +
+            time(frame.at) +
+            ' · ' +
+            frame.w +
+            ' px'
+          : '没有匹配的高清快照 · 仅展示相对坐标'}
+        {click && (
+          <>
+            {' '}
+            · 元素定位 {exact} 次 · 坐标估算 {count - exact} 次
+            {count > 0 && count < 5 ? ' · 样本少，仅显示点击点位' : ''}
+          </>
+        )}
+      </div>
       {click && !count && <div className="fine">该组尚未记录到点击。</div>}
+      {health && <div className="v3-warning">{health} · 位置仅供参考</div>}
       <div className="bv-stage bv-map">
         <div
-          className="bv-paper"
-          style={{ aspectRatio: r.w + '/' + r.h, maxWidth: Math.min(r.w, (18500 * r.w) / r.h) }}
+          className={'bv-paper' + (frame?.rr ? '' : ' v3-no-frame')}
+          style={{ aspectRatio: r.w + '/' + height, maxWidth: Math.min(r.w, (18500 * r.w) / height) }}
         >
-          {frame &&
-            (frame.rr ? (
-              <RecordedPage frame={frame as RecorderFrame} anchors={anchors} />
-            ) : (
-              <Sheet frame={frame} boxes={frame.layout} />
-            ))}
+          {frame?.rr && (
+            <RecordedPage
+              key={rowId(frame)}
+              frame={frame as RecorderFrame}
+              anchors={anchors}
+              onHealth={status}
+              onHeight={setHeight}
+              onRestore={restored}
+            />
+          )}
           {click ? (
-            <Density rows={mapped} ratio={r.h / r.w} opacity={opacity} />
+            <Density rows={mapped} ratio={height / r.w} opacity={opacity} />
           ) : (
             <div className="bv-overlay" style={{ background: gradient, opacity: opacity / 100 }} />
           )}
@@ -762,6 +844,19 @@ function Density({ rows, ratio, opacity }: { rows: Row[]; ratio: number; opacity
     if (!ctx || !canvas) return;
     const w = (canvas.width = 320),
       h = (canvas.height = Math.max(10, Math.min(6000, Math.round(w * ratio))));
+    if (rows.reduce((n, r) => n + r.clicks.length, 0) < 5) {
+      for (const row of rows)
+        for (const [x, y] of row.clicks) {
+          ctx.beginPath();
+          ctx.arc((x * w) / 1000, (y * h) / 1000, 4, 0, Math.PI * 2);
+          ctx.fillStyle = '#2366ed';
+          ctx.fill();
+          ctx.strokeStyle = 'white';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      return;
+    }
     const bins = new Map<number, number>();
     for (const row of rows)
       for (const [x, y] of row.clicks) {

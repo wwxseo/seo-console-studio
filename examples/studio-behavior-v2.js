@@ -8,6 +8,15 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
   const cap = (x, max = 1000) => Math.min(max, Math.max(0, Math.round(x)));
   const start = performance.now(),
     limit = 1800000;
+  // Reuse resource names, no layout reads or extra requests. Never send a URL.
+  let revision = 0;
+  const styles = document.styleSheets;
+  for (let i = 0; styles && i < Math.min(48, styles.length); i++) {
+    const url = styles[i].href;
+    if (!url || !url.includes('/cdn/shop/t/')) continue;
+    for (let j = 0; j < Math.min(256, url.length); j++)
+      revision = (Math.imul(revision, 31) + url.charCodeAt(j)) >>> 0;
+  }
   const clicks = [],
     targets = [],
     pending = new Set();
@@ -75,6 +84,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
       path,
       ...dims,
       format: 2,
+      revision,
       capture,
       seq: ++seq,
       clicks,
