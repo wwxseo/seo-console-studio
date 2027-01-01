@@ -5,6 +5,9 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { aggregatePair, collectBing } from './bing-analysis';
 import { Flow } from './search-panels';
 import { PlatformTiles } from './platform-tiles';
+import { BingSync } from './bing-sync';
+import { BingInsights } from './bing-insights';
+import { withWebRanking } from './bing-signals';
 import { BingTools, IndexNowPanel, VerticalReport } from './bing-tools';
 import { BingCrawl } from './bing-crawl';
 import {
@@ -80,11 +83,15 @@ export function Bing() {
     limit: 100,
     include_daily: true,
   };
-  const data = useRead('get_bing_search', { ...shared, ...(w.end ? { end_date: w.end } : {}) },channel!=='indexnow');
-  const d = data.data,
+  const data = useRead('get_bing_search', { ...shared, end_date: w.end || day(-1) },channel!=='indexnow');
+  const host=source||data.data?.bing_site;
+  const syncArgs={site_url:w.site,bing_site:host,kind:'read'};
+  const sync=useAsync(keyOf('bing-channels',syncArgs),()=>request('bing-sources',syncArgs),!!host&&!grantId()&&!['indexnow','crawl'].includes(channel));
+  const channels=sync.data?.snapshot?.channels;
+  const d = withWebRanking(data.data,channels?.web),
     compare = w.compare !== 'off';
   const range = d?.period ? previous(w, d.period.end) : null;
-  const prev = useRead(
+  const priorRead = useRead(
     'get_bing_search',
     {
       ...shared,
@@ -92,6 +99,8 @@ export function Bing() {
     },
     !!range && compare && channel==='all',
   );
+  const prev={...priorRead,data:withWebRanking(priorRead.data,channels?.web)};
+  const scope={site_url:w.site,bing_site:host,start:d?.period?.start,end:d?.period?.end};
   const fullKey = keyOf('bing-summary', {
     site: w.site,
     source,
@@ -134,14 +143,15 @@ export function Bing() {
     position: v.summary.position ?? aggregate(v.daily || []).position,
   });
   const incomplete = d?.traffic_days!=null && (d.traffic_days<w.days || (compare && prev.data?.traffic_days<prev.data?.period?.days));
+  const latest=d?.daily?.filter((r:Obj)=>r.impressions!=null).at(-1)?.date;
   const comparableRank = !prev.data || !d?.position_source || d.position_source===prev.data.position_source;
-  const sampled = ['pages','queries'].includes(d?.position_source)||d?.daily?.some((r:Obj)=>r.position_impressions>0)&&d?.position_source!=='traffic';
+  const sampled = d?.position_source!=='web' && (['pages','queries'].includes(d?.position_source)||d?.daily?.some((r:Obj)=>r.position_impressions>0)&&d?.position_source!=='traffic');
   const summary = d
     ? pair(
         performance(d),
         prev.data
           ? {...performance(prev.data),...(!comparableRank?{position:null}:{})}
-          : custom
+          : custom || d.position_source==='web'
             ? {}
             : {
                 clicks: d.summary.prev_clicks,
@@ -167,11 +177,13 @@ export function Bing() {
     {channel!=='indexnow' && d?.bing_sites?.length>1&&
       <Select value={source||d?.bing_site} options={d.bing_sites} onChange={choose}/>}
   </BingTools>;
-  if(channel!=='all')return <>{header}{channel==='crawl'?<BingCrawl source={source}/>:channel==='indexnow'?
-    <IndexNowPanel key={w.site}/>:<VerticalReport key={[w.site,source||d?.bing_site,channel].join('|')} channel={channel} host={source||d?.bing_site||w.site}/>}</>;
+  const bar=host&&!grantId()&&!['crawl','indexnow'].includes(channel)?<BingSync key={w.site+host} host={host} state={sync} choose={setChannel} channel={channel}/>:null;
+  if(channel!=='all')return <>{header}{bar}{channel==='crawl'?<BingCrawl source={source}/>:channel==='indexnow'?
+    <IndexNowPanel key={w.site}/>:<VerticalReport key={[w.site,source||d?.bing_site,channel].join('|')} channel={channel} host={host||w.site} synced={channels?.[channel]}/>}</>;
   return (
     <>
       {header}
+      {bar}
       {data.error ? (
         <ConnectionError label="Bing Webmaster Tools" message={data.error} retry={data.retry} />
       ) : (
@@ -185,10 +197,11 @@ export function Bing() {
               </div>
             )}
             <div className="stack platform-search">
-              <KPIs positionLabel={sampled?tx('样本排名'):undefined} trendRows={rows} data={summary} active={m.active} toggle={m.toggle} compare={compare && !incomplete} />
+              <KPIs positionLabel={d?.position_source==='web'?tx('Web 排名'):sampled?tx('样本排名'):undefined} trendRows={rows} data={summary} active={m.active} toggle={m.toggle} compare={compare && !incomplete} />
               <div className="fine bing-scope">
-                <span>{d?.period?.start} – {d?.period?.end} · {rows.filter(r=>r.impressions!=null).length} / {w.days} {tx('天')}</span>
+                <span>{d?.period?.start} – {d?.period?.end} · {rows.filter(r=>r.impressions!=null).length} / {w.days} {tx('天')}{latest&&latest!==d?.period?.end&&' · '+tx('数据截至')+' '+latest}</span>
                 {incomplete&&<span>{tx('仅汇总有记录的日期，已隐藏不完整周期的变化。')}</span>}
+                {d?.position_source==='web'&&<span>{tx('Web 和聊天')} · {d.position_days} {tx('个报告日')} · {tx('排名按该来源的展示加权，其他指标为全部来源')}{!comparableRank&&' · '+tx('两期来源不同，排名不比较')}</span>}
                 {sampled?<span>{tx(d?.position_source==='queries'?'查询词样本':'页面样本')} · {d?.position_days??rows.filter(r=>r.position!=null).length} {tx('个报告日')} · {tx('按样本展示加权，非全站排名')}{!comparableRank&&' · '+tx('两期来源不同，排名不比较')}</span>:
                   d?.summary?.position==null&&<span>{tx('所选区间没有有效排名记录')}</span>}
               </div>
@@ -216,16 +229,17 @@ export function Bing() {
             {(bundle?.partial || bundle?.pagesPartial) && (
               <div className="fine">{tx('部分日期的排名明细不完整，仅显示接口返回的记录。')}</div>
             )}
+            {!grantId()&&host&&d?.period&&<BingInsights key={JSON.stringify(scope)} scope={scope} prior={compare&&range?{start:range.start_date,end:range.end_date}:undefined}/>}
             <div className="grid2 report-pair">
               <DimensionPanel
                 initial={bundle?.queries || fallback('queries').rows}
-                bing
+                bing bingScope={!grantId()&&host?scope:undefined}
                 dimension="query"
                 preparing={complete.loading}
               />
               <DimensionPanel
                 initial={bundle?.pages || fallback('pages').rows}
-                bing
+                bing bingScope={!grantId()&&host?scope:undefined}
                 dimension="page"
                 preparing={complete.loading}
               />
@@ -299,9 +313,9 @@ export function Bing() {
             bing
             key={JSON.stringify([w.site, source, w.start, w.end, w.days, w.compare, w.prevStart, w.prevEnd])}
             site={{ site_url: w.site, bing_site: source || undefined }}
-            start={w.start || d?.period?.start || day(1 - Math.min(w.days, 732), w.end || day(-2))}
+            start={w.days>480?day(-479,w.end||d?.period?.end||day(-1)):w.start||d?.period?.start||day(1-w.days,w.end||day(-1))}
             end={w.end || d?.period?.end || day(-2)}
-            prior={compare && range ? { start: range.start_date, end: range.end_date } : undefined}
+            prior={compare && w.days<=480 && range && countDays(range.start_date,range.end_date)<=480 ? { start: range.start_date, end: range.end_date } : undefined}
           />
         </div>
       )}
@@ -511,6 +525,7 @@ function DetailHistory({
   const args = {
     ...site,
     kind: 'history',
+    ...(bing ? {signals:true} : {}),
     dimension,
     ...(recent === 'week' ? { recent: true } : { start, end, prior }),
   };
@@ -764,7 +779,7 @@ function DetailHistory({
                   render: (r) => (r.delta == null ? '—' : (r.delta > 0 ? '+' : '') + num(r.delta)),
                 },
                 { key: 'impressions', label: '展示', render: (r) => num(r.impressions) },
-                { key: 'ctr', label: 'CTR', render: (r) => pct(r.ctr, 2) },
+                { key: 'ctr', label: 'CTR', render: (r) => bing && r.anomaly ? <span className="bs-flag" title={pct(r.ctr,2)}>{tx('异常')}</span> : pct(r.ctr, 2) },
                 { key: 'position', label: '排名', render: (r) => fixed(r.position, 2) },
                 { key: 'prev_position', label: '上期排名', render: (r) => fixed(r.prev_position, 2) },
                 {

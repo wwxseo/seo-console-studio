@@ -155,7 +155,7 @@ export function readView(search = location.search): View {
     tab: p.has('report')
       ? 'report'
       : p.get('tab') || (['teams', 'changelog'].includes(p.get('view') || '') ? p.get('view')! : ''),
-    days: Math.min(p.get('tab')==='bing'?732:486, Math.max(1, Number(p.get('days')) || 28)),
+    days: Math.min(p.get('tab')==='bing'?732:486, Math.max(1, Number(p.get('days')) || (p.get('tab')==='bing'?30:28))),
     type: Object.hasOwn(searchTypes, p.get('type') || '') ? p.get('type')! : 'web',
     ...(hourly ? { live: hourly } : !p.get('tab') && p.get('finalOnly') === '1' ? { finalOnly: '1' as const } : {}),
     compare,
@@ -174,7 +174,7 @@ export function href(v: Partial<View>) {
     if (k === 'noteCompare' || k === 'gsc' || k === 'gscClock') continue;
     if (k === 'filters') {
       if (Array.isArray(val) && val.length) p.set(k, JSON.stringify(val));
-    } else if (val && (blankView as Obj)[k] !== val) p.set(k, String(val));
+    } else if (val && ((blankView as Obj)[k] !== val || (k === 'days' && v.tab === 'bing'))) p.set(k, String(val));
   }
   return '/app' + (p.size ? '?' + p : '');
 }

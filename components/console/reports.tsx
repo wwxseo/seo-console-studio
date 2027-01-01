@@ -1,4 +1,5 @@
 'use client';
+import { BingRelated } from './bing-insights';
 import { Visitors } from './visitors';
 import { GA } from './ga';
 import { Detail, RowInfo, ShareDialog, Settings, Changelog, OpenShare } from './details';
@@ -69,6 +70,7 @@ export function Overlay({ type, value, close }: { type: string; value: any; clos
   if (type === 'preset') return <EditPreset g={value} close={close} />;
   if (type === 'query' || type === 'page')
     return <Detail key={type + value} type={type} value={value} close={close} />;
+  if (type === 'bingRelated') return <BingRelated value={value} close={close} />;
   if (type === 'row') return <RowInfo value={value} close={close} />;
   if (type === 'share') return <ShareDialog close={close} />;
   return (

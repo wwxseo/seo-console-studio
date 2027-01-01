@@ -13,10 +13,11 @@ function matches(site: string, target: string) {
     return false;
   }
 }
-async function bing(token: string, method: string, site?: string, feedUrl?: string) {
+async function bing(token: string, method: string, site?: string, feedUrl?: string, filter?: {page:string}|{query:string}) {
   const params = new URLSearchParams({
     ...(site ? { siteUrl: site } : {}),
     ...(feedUrl ? { feedUrl } : {}),
+    ...filter,
     apikey: token,
   });
   const v = await fetchJSON('Bing Webmaster', bbase + method + '?' + params, {
@@ -25,6 +26,10 @@ async function bing(token: string, method: string, site?: string, feedUrl?: stri
   if (!Array.isArray(v.d)) throw new Issue(502, '无法读取 Bing Webmaster 数据。');
   return v.d as Item[];
 }
+export const bingTotals = (token:string, site:string) => bing(token,'GetRankAndTrafficStats',site);
+export const bingRelated = (token:string, site:string, by:'query'|'page', value:string) =>
+  by==='query' ? bing(token,'GetQueryPageStats',site,undefined,{query:value}) :
+    bing(token,'GetPageQueryStats',site,undefined,{page:value});
 const ya = (token: string, path: string) =>
   fetchJSON('Yandex Webmaster', yurl + path, {
     headers: { Authorization: 'OAuth ' + token, accept: 'application/json' },

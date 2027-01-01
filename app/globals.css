@@ -14908,3 +14908,38 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
  .vi-sources .vi-src,.vi-sources .vi-src-head {--contacts:50px;--traffic:56px;--rate:58px}
  .vi-sources .vi-src-head>span {text-wrap:balance}
 }
+
+/* Bing report reconciliation and weekly discovery */
+.bing-sync { padding: 12px 16px; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.bs-head { display:flex; align-items:center; gap:7px 12px; flex-wrap:wrap; font-size:14px; }
+.bs-head > svg { color:var(--muted); }
+.bs-head .right { margin-left:auto; }
+.bs-head .bare { font-size:14px; gap:6px; }
+.bs-sources { display:grid; gap:5px; grid-template-columns:repeat(5,minmax(0,1fr)); }
+.bs-sources button { font-variant-numeric:tabular-nums; color:var(--ink); font-size:14px; padding:8px 10px; border:1px solid transparent; background:var(--paper); border-radius:7px; text-align:left; }
+.bs-sources button:hover { border-color:var(--line); }
+.bs-sources button[aria-pressed=true] { border-color:var(--blue); background:var(--bluebg); }
+.bs-sources button span { display:inline-block; margin-right:10px; color:var(--muted); }
+.bs-sources small {font-size:13px;color:var(--muted);}
+.bing-sync summary {cursor:pointer; width:fit-content;}
+.bing-sync details[open] summary {margin-bottom:5px;}
+.bing-insights,.bing-sync,.bing-detail {min-width:0; max-width:100%;}
+.bs-tabs { max-width:100%; overflow-x:auto; scrollbar-width:thin; }
+.bs-tabs .seg { width:max-content; white-space:nowrap; }
+.bs-table { overflow-x:auto; max-width:100%; }
+.bs-table table {min-width:605px;}
+.bs-table tr:has(.clip) {cursor:pointer;}
+.bs-flag {font-size:12px; font-weight:500; color:var(--red,#bf4138);}
+@media(max-width:1130px){
+  .bs-sources button span {display:block; margin:0 0 3px;}
+}
+@media(max-width:650px){
+  .bing-sync {padding:10px;}
+  .bs-sources {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .bs-sources button:first-child {grid-column:span 2;}
+  .bs-sources button:first-child span {display:inline-block;margin-right:10px;}
+  .bs-head {gap:6px;}
+  .bs-head .fine { flex-basis:100%; }
+  .bing-insights .bs-tabs {flex-basis:100%;}
+  .bs-tabs .seg button {flex:none;}
+}

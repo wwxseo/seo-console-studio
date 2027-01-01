@@ -48,7 +48,7 @@ export function BingTools({
     w = useWork(),
     [pop, show] = useState('');
   const ref = useOutside(!!pop, () => show(''));
-  const last = w.end || end || day(-2),
+  const last = w.end || end || day(-1),
     start = w.start || day(1 - w.days, last),
     selected = channel === 'indexnow';
   const presets: [string, string][] = [
@@ -56,7 +56,7 @@ export function BingTools({
     ['28', '28 天'],
     ['30', '30 天'],
     ...[3, 6, 12, 18, 24].map(
-      (n) => [String(monthsInDays(end || day(-2), n)), n + ' 个月'] as [string, string],
+      (n) => [String(monthsInDays(end || day(-1), n)), n + ' 个月'] as [string, string],
     ),
   ];
   const toggle = (s: string) => show(pop === s ? '' : s);
@@ -232,7 +232,7 @@ async function parseFile(file: File) {
   if (hits.length !== 1) throw Error('ambiguous');
   return hits[0];
 }
-export function VerticalReport({ channel, host }: { channel: string; host: string }) {
+export function VerticalReport({ channel, host, synced=[] }: { channel: string; host: string; synced?: PerformanceRow[] }) {
   const w = useWork(),
     tx = useText(),
     m = useMetrics();
@@ -242,8 +242,8 @@ export function VerticalReport({ channel, host }: { channel: string; host: strin
   );
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  const all = history.value,
-    end = w.end || all.at(-1)?.date || day(-2),
+  const all = Array.from(new Map([...history.value,...synced].map(r=>[r.date,r])).values()).sort((a,b)=>a.date.localeCompare(b.date)),
+    end = w.end || day(-1),
     start = w.start || day(1 - w.days, end);
   const prior = previous(w, end),
     compare = w.compare !== 'off';
@@ -272,13 +272,14 @@ export function VerticalReport({ channel, host }: { channel: string; host: strin
   const complete =
     current.length === w.days && priorRows.length === countDays(prior.start_date, prior.end_date);
   const summary: Obj = pair(aggregate(current), complete ? aggregate(priorRows) : {});
+  const active = summary.position==null?m.active.filter(k=>k!=='position'):m.active;
   async function upload(file: File) {
     setBusy(true);
     setError('');
     try {
       const added = await parseFile(file);
       await history.save(
-        Array.from(new Map([...all, ...added].map((r) => [r.date, r])).values())
+        Array.from(new Map([...history.value, ...added].map((r) => [r.date, r])).values())
           .sort((a, b) => a.date.localeCompare(b.date))
           .slice(-1500),
       );
@@ -320,7 +321,8 @@ export function VerticalReport({ channel, host }: { channel: string; host: strin
           <Export small rows={current} name={'Bing-' + channel} />
         </div>
         <div className="fine">
-          {tx('Bing 接口只提供合计。请在必应选择同一来源，下载并导入日报。按日期合并，独立保存。')}
+          {tx(synced.length?'优先使用核对通过的日报，历史导入仅补充缺失日期。':'等待自动同步，历史导入仍可查看。')}
+          {' · '}{tx(channel==='web'?'按 Web 和聊天的有效展示加权计算排名。':'此来源没有官方排名。')}
         </div>
         <div className="fine">
           {all.length
@@ -335,7 +337,7 @@ export function VerticalReport({ channel, host }: { channel: string; host: strin
               w.days +
               ' ' +
               tx('天')
-            : tx('尚未导入此来源的数据')}
+            : tx('暂无来源记录')}
         </div>
         {compare && current.length > 0 && !complete && (
           <div className="fine">{tx('数据未覆盖两个完整周期，暂不计算变化。')}</div>
@@ -356,7 +358,7 @@ export function VerticalReport({ channel, host }: { channel: string; host: strin
             <h3>
               {tx(channels[channel])} · {start} – {end}
             </h3>
-            <Chart rows={rows} dither bing keys={m.active} compare={compare && complete} />
+            <Chart rows={rows} dither bing keys={active.length?active:['clicks']} compare={compare && complete} />
           </section>
         </div>
       )}

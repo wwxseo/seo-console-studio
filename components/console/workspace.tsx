@@ -278,6 +278,8 @@ function PrivateConsole() {
         ...(changes.site !== undefined && changes.site !== view.site ? blankView : view),
         ...changes,
       };
+      if (next.tab === 'bing' && !next.start && !next.end && (view.tab !== 'bing' || view.site !== next.site) && next.days === 28) next.days = 30;
+      if (view.tab === 'bing' && next.tab !== 'bing' && next.days === 30 && !next.start && !('days' in changes)) next.days = 28;
       delete next.gsc;
       if (next.tab || ('start' in changes && !changes.live) || changes.noteCompare || changes.update) delete next.live;
       if (next.tab || next.live) delete next.finalOnly;

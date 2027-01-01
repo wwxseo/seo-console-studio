@@ -868,11 +868,13 @@ export function StatsTable({
   rows,
   expanded = false,
   bing = false,
+  bingScope,
 }: {
   dimension: string;
   rows: Obj[];
   expanded?: boolean;
   bing?: boolean;
+  bingScope?: Obj;
 }) {
   const w = useWork(),
     max = Math.max(0, ...rows.map((r) => r.clicks || r.prev_clicks || 0));
@@ -886,7 +888,8 @@ export function StatsTable({
           : s;
   const act = (r: Obj) => {
     if (bing) {
-      w.detail('row', r);
+      if (bingScope) w.detail('bingRelated', {row:r,scope:bingScope});
+      else w.detail('row', r);
       return;
     }
     if (expanded && ['query', 'page'].includes(dimension)) w.detail(dimension, r[dimension]);
@@ -914,6 +917,7 @@ export function StatsTable({
             className={'medium ' + (expanded ? 'break' : 'clip')}
           >
             {!bing && dimension === 'country' && <CountryFlag value={r.country} />}
+            {bing && r.impressions!=null && r.clicks>r.impressions && <span className="bs-flag">CTR &gt; 100% · </span>}
             {label(r[dimension])}
           </div>
           <Bar v={r.clicks || r.prev_clicks} max={max} thin />
@@ -939,12 +943,14 @@ export function DimensionPanel({
   dimension,
   initial,
   bing = false,
+  bingScope,
   preparing = false,
   title,
 }: {
   dimension: string;
   initial?: Obj[];
   bing?: boolean;
+  bingScope?: Obj;
   preparing?: boolean;
   title?: string;
 }) {
@@ -1031,7 +1037,7 @@ export function DimensionPanel({
           key={[mode, q, dimension, w.site].join('|')}
           rows={rows}
           dimension={dimension}
-          bing={bing}
+          bing={bing} bingScope={bingScope}
         />
       )}
       {full && (
@@ -1040,7 +1046,7 @@ export function DimensionPanel({
             {find}
             {exportTable}
           </div>
-          <StatsTable dimension={dimension} rows={rows} expanded bing={bing} />
+          <StatsTable dimension={dimension} rows={rows} expanded bing={bing} bingScope={bingScope} />
         </Modal>
       )}
     </div>

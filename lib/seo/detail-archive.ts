@@ -410,7 +410,13 @@ export async function history(env: Cloudflare.Env, user: string, b: Item, bing =
         : !now.impressions && old.impressions
           ? 'lost'
           : '';
+    const recent = bing && b.signals && !a.incomplete ? a.dates.slice(-3) : [];
+    const weeks = recent.map(date => x?.find(point => point.date===date));
+    const trend = recent.length===3 && recent.every((d,i)=> !i || dateAt(7,recent[i-1])===d)
+      && recent[2] >= dateAt(-6,a.end) && weeks.every(r=>r && r.clicks!=null && r.clicks<=r.impressions)
+      ? weeks.map(r=>r!.clicks) : null;
     rows.push({
+      ...(bing && b.signals ? {trend,anomaly:x?.some(r=>r.clicks>r.impressions) || false}:{}),
       text,
       related: x?.at(-1)?.related || y?.at(-1)?.related || '',
       ...now,
