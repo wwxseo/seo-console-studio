@@ -1,13 +1,15 @@
 'use client';
 import { CountryFlag } from './country-flag';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnalyticsTiles, AnalyticsTrend, AnalyticsLegend } from './ga-ink';
 import { gaCalendar } from './ga-trend';
-import { request, useAsync, useWork, day, previous, type Obj, num } from './data';
+import { request, useAsync, useWork, day, type Obj, num } from './data';
 import { Select, Table, Problem, Export, Btn, Seg } from './ui';
 import { countryName } from './filter-model';
 import regions from '../../lib/seo/regions.json';
-import { FilterBar } from './filters';
+import {useText} from './i18n';
+import {Dates,Chips,dim,navigation,AnalyticsFunnel,Highlights,useGaRange,eventLabels,sections} from './ga-controls';
+import {aggregateRows} from '../../lib/seo/ga-model';
 // GA4 stores the English label, including in previously collected rows.
 const countryCodes = new Map<string, string>(
   Object.entries({
@@ -41,8 +43,8 @@ const views: Record<string, string> = {
   countries: '国家',
   devices: '设备',
   languages: '语言',
-  funnel: '表单漏斗',
-  realtime: 'GA4 实时概览',
+  funnel: '转化漏斗',
+  realtime: '30 分钟实时',
   archive: '历史归档',
 };
 const detailOptions: Record<string, string> = {
@@ -63,12 +65,12 @@ const names: Record<string, string> = {
   keyEvents: '关键事件',
   sessionKeyEventRate: '会话关键事件率',
   whatsapp_click: 'WhatsApp 点击',
-  generate_lead: 'generate_lead',
+  generate_lead:'线索转化 (generate_lead)',
   form_start: '开始填表',
   form_submit: '提交表单',
   email_click: '点击邮箱',
   email_copy: '复制邮箱',
-  clicks: '点击',
+  engagementRate:'互动率',contact_events:'联系事件',clicks: '点击',
   impressions: '展示',
   position: '平均排名',
   ctr: '点击率',
@@ -85,7 +87,9 @@ export function GA() {
 }
 function Panel({ site }: { site: string }) {
   const w = useWork();
-  const [view, V] = useState('overview'),
+  const t=useText();
+  const [source,S]=useState('auto'),[funnel,F]=useState('contact'),[filters,setFilters]=useState<Obj>({}),[minimum,setMinimum]=useState('all'),[locale,L]=useState('all'),[family,H]=useState('all'),[tag,A]=useState('all'),[progress,setProgress]=useState(0);
+  const [view, V] = useState(()=>sections.find(x=>typeof location!=='undefined'&&x===new URLSearchParams(location.search).get('gaView'))||'overview'),
     [property, P] = useState(''),
     [msg, M] = useState(''),
     [busy, B] = useState(false),
@@ -101,19 +105,22 @@ function Panel({ site }: { site: string }) {
   const file = useRef<HTMLInputElement>(null);
   const binding = useAsync('ga-bind' + site, () => request('connect', { site, action: 'list' }));
   const link = binding.data?.providers?.ga4;
-  const end = w.end || day(-2),
-    start = w.start || day(1 - w.days, end),
-    prev = previous(w, end);
-  useEffect(() => C([]), [start, end]);
-  const enabled = !!link?.connected;
+  const connected=!!link?.connected;
+  const clock=useAsync('gaClock'+site+rev,()=>request('ga4',{site_url:site,action:'clock'}),connected);
+  const enabled=connected&&!!clock.data;
+  const range=useGaRange(clock.data?.today||day(0),view,enabled);
+  const {start,end}=range;
+  useEffect(()=>C([]),[start,end]);
   const trend = !history && ['overview', 'archive'].includes(view);
   const read = (view: string, dates: Obj) => request('ga4', { site_url: site, view, ...dates });
   const dates = { start_date: start, end_date: end };
-  const id = JSON.stringify([site, binding.data?.updated, view, detail, dates, rev]);
-  const data = useAsync(
-    id,
-    async () => {
-      if (!history) return read(view, dates);
+  const comparing=range.compare!=='off'&&!['archive','realtime'].includes(view);
+  const args={...dates,source,filters};
+  const compareArgs=comparing?{compare:range.compare,prev_start_date:range.prev.start,prev_end_date:range.prev.end}:{};
+  const id = JSON.stringify([site,binding.data?.updated,view,detail,args,rev,compareArgs,funnel]);
+  const data=useAsync(id,async()=>{
+    if(view!=='archive')return read(view,view==='realtime'?{}:{...args,...compareArgs,...(view==='funnel'?{funnel_type:funnel}:{})});
+    if(!history)return read(view,dates);
       const result = await read(view, { ...dates, detail });
       while (result.limited) {
         const page = await read(view, { ...dates, detail, offset: result.rows.length });
@@ -125,22 +132,18 @@ function Panel({ site }: { site: string }) {
     },
     enabled,
   );
-  const totals = useAsync(id + 'total', () => read('totals', dates), enabled && view === 'overview');
-  const compare = useAsync(
-    id + JSON.stringify(prev),
-    () => read(view, prev),
-    enabled && trend && w.compare !== 'off',
-  );
-  const comparing = w.compare !== 'off';
-  const priorTotals = useAsync(
-    id + 'total' + JSON.stringify(prev),
-    () => read('totals', prev),
-    enabled && view === 'overview' && comparing,
-  );
-  const days = useMemo(
-    () => trend && data.data?.rows ? gaCalendar(data.data.rows, start, end) : [],
-    [trend, data.data, start, end],
-  );
+  const totals=useAsync(id+'totals',()=>read('totals',{...args,...compareArgs}),enabled&&view==='overview');
+  const hourly=data.data?.granularity==='hour';
+  const series=(values:Obj[]=[],start:string,end:string)=>hourly?values.map(r=>({...r,date:r.date+' '+r.name})):gaCalendar(values,start,end);
+  const days=trend?series(data.data?.rows,start,end):[];
+  const paths=['landing','seo','aiPages'].includes(view);
+  function clear(){Q('');H('all');L('all');A('all');setMinimum('all');setGroup('core')}
+  function go(v:string){V(v);clear()}
+  function drill(v:string,name:string){
+   if(dim[v]){setFilters({...filters,[dim[v]]:name});go('landing')}
+   else if(name.startsWith('/'))w.detail('page360',name)
+  }
+  function reset(){clear();S('auto');setFilters({});range.pick(28);range.setCmp('previous')}
   async function action(action: string) {
     B(true);
     M('');
@@ -166,11 +169,12 @@ function Panel({ site }: { site: string }) {
           C([...result]);
         }
       } else if (action === 'collect') {
+        setProgress(0);
         C([]);
-        let d = data.data.first,
+        let d = clock.data.first,
           n = 0;
-        while (d <= day(-1)) {
-          const until = day(365, d) < day(-1) ? day(365, d) : day(-1);
+        while (d <= day(-1,range.today)) {
+          const until = day(365, d) < day(-1,range.today) ? day(365, d) : day(-1,range.today);
           const x = await request('ga4', {
             site_url: site,
             action,
@@ -187,9 +191,9 @@ function Panel({ site }: { site: string }) {
           done = 0;
         const jobs: { detail: string; start_date: string; end_date: string }[] = [];
         for (const key of Object.keys(detailOptions).filter((k) => !['realtime', 'overview'].includes(k))) {
-          for (let start = data.data.first; start <= day(-1);) {
+          for (let start = clock.data.first; start <= day(-1,range.today);) {
             const monthEnd = day(-1, day(32, start.slice(0, 7) + '-01').slice(0, 7) + '-01');
-            const end = [day(-1), monthEnd, key === 'funnel' ? day(6, start) : monthEnd].sort()[0];
+            const end = [day(-1,range.today), monthEnd, key === 'funnel' ? day(6, start) : monthEnd].sort()[0];
             jobs.push({ detail: key, start_date: start, end_date: end });
             start = day(1, end);
           }
@@ -209,7 +213,7 @@ function Panel({ site }: { site: string }) {
             } catch {
               failures++;
             }
-            done++;
+            done++;setProgress(done/total);
             M('明细补采 ' + done + ' / ' + total + ' · 待复查 ' + failures);
           }
         }
@@ -230,14 +234,6 @@ function Panel({ site }: { site: string }) {
             failures +
             (failures ? '，可再次补采缺失日期' : ''),
         );
-        V('archive');
-        const first = data.data.first > day(-480) ? data.data.first : day(-480);
-        w.nav({
-          start: first,
-          end: day(-1),
-          days: Math.round((Date.parse(day(-1)) - Date.parse(first)) / 86400000) + 1,
-          compare: 'off',
-        });
         R((x) => x + 1);
       } else {
         if (action === 'disconnect' && !confirm('断开 GA4 连接并停止采集？')) return;
@@ -263,7 +259,9 @@ function Panel({ site }: { site: string }) {
   }
   if (binding.loading) return <div role="status">正在读取…</div>;
   if (binding.error) return <Problem message={binding.error} retry={binding.retry} />;
-  if (!enabled)
+  if(clock.error)return <Problem message={clock.error} retry={clock.retry}/>;
+  if(connected&&!enabled)return <div role="status">{t("正在读取…")}</div>;
+  if (!connected)
     return (
       <div className="panel p20 stack">
         <strong>Google Analytics 4</strong>
@@ -285,10 +283,14 @@ function Panel({ site }: { site: string }) {
         {msg}
       </div>
     );
-  const all: Obj[] = trend ? days.filter(day => !day.missing) : data.data?.rows || [],
-    rows = all.filter((r) =>
-      [r.date, r.name, r.opportunity].join(' ').toLowerCase().includes(query.toLowerCase()),
-    );
+  const all:Obj[]=trend?days.filter(d=>!d.missing):data.data?.rows||[];
+  const actionable=['高流量无联系','高曝光低CTR','高跳出需优化','仅GSC无GA4','仅GA4无GSC'];
+  const subset=all.filter(r=>(family==='all'||r.page_type===family)&&(locale==='all'||r.locale===locale)&&(minimum==='all'||(minimum==='imp'?r.impressions>=100:r.sessions>=Number(minimum)))&&[r.name,r.date,r.opportunity,t(eventLabels[r.name]||'')].join(' ').toLowerCase().includes(query.toLowerCase()));
+  const rows=subset.filter(r=>tag==='all'||r.opportunity===tag);
+  const sum=aggregateRows(rows);
+  const locales=[...new Set(all.map(r=>r.locale).filter(Boolean))].sort();
+  const badge=(d:Obj)=>d?.data_source==='archive'?t('本地归档')+' · '+d.covered+'/'+(d.days||rangeDays)+' '+t('天'):t('GA4 实时 API');
+  const rangeDays=(Date.parse(end)-Date.parse(start))/86400000+1;
   const keys =
     mode === 'events'
       ? ['eventCount', 'totalUsers', 'keyEvents']
@@ -298,7 +300,7 @@ function Panel({ site }: { site: string }) {
           ? ['activeUsers', 'screenPageViews']
           : [
               ...(view === 'seo' ? ['clicks', 'impressions', 'ctr', 'position', 'opportunity'] : []),
-              ...Object.keys(names).slice(0, 15),
+              ...Object.keys(names).slice(0, 18),
             ];
   const grouped = keys.length > 3;
   const groups: Record<string, string[]> = {
@@ -306,7 +308,7 @@ function Panel({ site }: { site: string }) {
       view === 'seo'
         ? ['clicks', 'impressions', 'ctr', 'position', 'sessions', 'keyEvents', 'opportunity']
         : ['sessions', 'activeUsers', 'newUsers', 'screenPageViews', 'bounceRate', 'keyEvents'],
-    engagement: ['sessions', 'totalUsers', 'engagedSessions', 'bounceRate', 'avgSeconds'],
+    engagement: ['sessions','engagementRate', 'totalUsers', 'engagedSessions', 'bounceRate', 'avgSeconds'],
     conversion: [
       'keyEvents',
       'sessionKeyEventRate',
@@ -322,47 +324,25 @@ function Panel({ site }: { site: string }) {
   const visible = grouped ? groups[group] : keys;
   return (
     <div className="stack ga-report">
-      {view !== 'realtime' && <FilterBar basic />}
-      <div className="panel p20 stack ga-summary">
-        <div className="ga-bar">
-          <strong>Google Analytics 4</strong>
-          <div className="row wrap">
-            <Select
-              disabled={busy}
-              aria-label="GA4 报表"
-              options={views}
-              value={view}
-              onChange={(v) => {
-                C([]);
-                V(v);
-                setGroup('core');
-                Q('');
-              }}
-            />
-            {view === 'archive' && (
-              <Select
-                aria-label="归档维度"
-                options={detailOptions}
-                disabled={busy}
-                value={detail}
-                onChange={(v) => {
-                  D(v);
-                  if (v === 'realtime' && end < day(0))
-                    w.nav({ start: day(-27), end: day(0), days: 28, compare: 'off' });
-                  setGroup('core');
-                  Q('');
-                }}
-              />
-            )}
-            {view === 'realtime' && (
-              <Btn onClick={() => w.nav({ tab: 'visitors' })}>查看访客明细</Btn>
-            )}
-            <Btn onClick={() => R((x) => x + 1)}>刷新</Btn>
-            <button className="ga-manage" aria-expanded={manage} onClick={() => setManage(!manage)}>
-              数据管理 {manage ? '▴' : '▾'}
-            </button>
-          </div>
-        </div>
+      <div className="panel p16 stack">
+       <div className="ga-bar"><div className="row wrap">{navigation(view,views,go)}</div>
+       <div className="row wrap">
+       {!['archive','realtime','funnel'].includes(view)&&<Select aria-label={t('数据源')} options={{auto:'自动',archive:'优先归档',live:'实时直连'}} value={source} onChange={S}/>}
+       <Btn onClick={()=>R(x=>x+1)}>{t('刷新')}</Btn>
+       <Btn aria-expanded={manage} onClick={()=>setManage(!manage)}>{t('数据管理与归档')}</Btn>
+       </div></div>
+       {view!=='realtime'&&<Dates range={range} reset={reset}/>}
+       {view!=='archive'&&view!=='realtime'&&(paths||Object.keys(filters).length>0)&&<Chips filters={filters} set={setFilters} paths={paths}/>}
+       <div className="row wrap fine"><span>{clock.data.zone}</span>
+       {data.data&&<span className="ga-chip">{badge(data.data)}</span>}
+       {data.data?.previous&&data.data.previous.data_source!==data.data.data_source&&<span>{t('对比期')} · {badge(data.data.previous)}</span>}
+       {data.data?.includes_today&&<span>{t('含今日未完结数据')}</span>}
+       {(data.data?.archive_aggregation||data.data?.previous?.archive_aggregation)&&<span>{t('跨日归档不累计用户数，关键事件率按事件数除以会话数估算。')}</span>}
+       {view==='overview'&&<span>{t('区间去重用户由 GA4 直连提供')}</span>}
+       {view==='seo'&&end>day(-2)&&<><span>{t('GSC 建议截至前天')}</span><Btn onClick={()=>range.setRange(day(1-rangeDays,day(-2)),day(-2))}>{t('对齐 GSC')}</Btn></>}
+       {view==='realtime'&&<Btn onClick={()=>w.nav({tab:'visitors'})}>{t('查看访客明细')}</Btn>}
+       </div>
+       {view==='funnel'&&<AnalyticsFunnel rows={data.data?.rows||[]} type={funnel} choose={F}/>}
         {['funnel', 'realtime'].includes(mode) && (
           <div className="fine">
             整个属性 · {mode === 'realtime' ? '最近 30 分钟' : '按顺序完成步骤的用户'}
@@ -371,12 +351,14 @@ function Panel({ site }: { site: string }) {
         {manage && (
           <div className="row wrap fine ga-tools">
             {link.display} · {data.data?.zone} {!['funnel', 'realtime'].includes(mode) && '按站点主机名筛选'}
-            {view === 'archive' && (
+            <Select value={view==='archive'?detail:'none'} aria-label={t('归档维度')} options={{none:'浏览原始归档',...detailOptions}} onChange={v=>{if(v!=='none'){D(v);go('archive')}else go('overview')}}/>
+            {busy&&<progress max={1} value={progress}/>}
+            {(
               <Btn disabled={busy} onClick={() => action('check')}>
                 核对明细覆盖
               </Btn>
             )}
-            <Btn disabled={busy || !data.data} onClick={() => action('collect')}>
+            <Btn disabled={busy || !clock.data.first} onClick={() => action('collect')}>
               {busy ? '采集中…' : '补采全部历史'}
             </Btn>
             <Btn disabled={busy} onClick={() => action('disconnect')}>
@@ -392,6 +374,7 @@ function Panel({ site }: { site: string }) {
             ))}
           </div>
         )}
+        </div><div className="panel p20 stack ga-summary">
         {data.loading ? (
           <div role="status">正在读取…</div>
         ) : data.error ? (
@@ -402,10 +385,10 @@ function Panel({ site }: { site: string }) {
               (totals.error ? (
                 <Problem message={totals.error} retry={totals.retry} />
               ) : (
-                <AnalyticsTiles days={days} totals={totals.data?.rows?.[0]} prior={priorTotals.data?.rows?.[0]}
+                <AnalyticsTiles days={days} totals={totals.data?.rows?.[0]} prior={totals.data?.previous?.rows?.[0]}
                   metric={metric} choose={T} names={names} compare={comparing} />
               ))}
-            {priorTotals.error && <Problem message={priorTotals.error} retry={priorTotals.retry} />}
+
             {trend && (
               <>
                 <div className="ga-bar">
@@ -424,8 +407,8 @@ function Panel({ site }: { site: string }) {
                     </span>
                   )}
                 </div>
-                {compare.error && <Problem message={compare.error} retry={compare.retry} />}
-                <AnalyticsTrend days={days} prior={compare.data?.rows ?? []} priorStart={prev.start_date}
+
+                <AnalyticsTrend days={days} prior={comparing?series(data.data?.previous?.rows,range.prev.start,range.prev.end):[]} priorStart={range.prev.start} notes={data.data?.markers||[]}
                   compare={comparing} metric={metric} fmt={fmt} />
               </>
             )}
@@ -461,6 +444,7 @@ function Panel({ site }: { site: string }) {
           </>
         )}
       </div>
+      {view==='overview'&&<Highlights args={args} go={drill} codes={countryCodes} revision={rev}/>}
       {!data.loading && !data.error && (
         <div className="panel ga-details">
           <div className="ga-bar">
@@ -494,8 +478,16 @@ function Panel({ site }: { site: string }) {
               <Export rows={rows} name={'GA4-' + mode} />
             </div>
           </div>
+<div className="ga-slice">
+ {paths&&<><Seg small value={family} onChange={H} options={[['all','全部'],['product','产品页'],['blog','博客'],['collection','系列页'],['page','独立页'],['home','首页'],['other','其他']]}/>
+ <Select aria-label={t('语种目录')} value={locale} onChange={L} options={{all:'语种目录',...Object.fromEntries(locales.map(k=>[k,k==='en'?t('默认 (en)'):k]))}}/></>}
+ {!trend&&!history&&!['realtime','funnel','events'].includes(view)&&<Select aria-label={t('最小流量')} options={{all:'全部流量',5:'会话 ≥ 5',20:'会话 ≥ 20',...(view==='seo'?{imp:'展示 ≥ 100'}:{})}} value={minimum} onChange={setMinimum}/>}
+ {view==='seo'&&<Seg small value={tag} onChange={A} options={['all',...actionable].map(k=>[k,t(k==='all'?'全部':k)+' '+subset.filter(r=>k==='all'||r.opportunity===k).length])}/>}
+ {view==='seo'&&Object.keys(filters).length>0&&<span>{t('筛选仅作用于 GA4，GSC 显示对应路径全部搜索数据。')}</span>}
+ {rows.length>0&&!history&&!['funnel','realtime'].includes(view)&&<div className="fine">{t('筛选合计')}　{(view==='events'?['eventCount','keyEvents']:['sessions','screenPageViews','keyEvents','bounceRate','avgSeconds']).map(k=>t(names[k])+' '+fmt(k,sum[k])).join(' · ')}</div>}
+ </div>
           <Table
-            key={[view, detail, group].join('-')}
+            key={[view, detail, group, hourly].join('-')}
             sticky
             classname="ga-grid"
             rows={rows}
@@ -511,28 +503,22 @@ function Panel({ site }: { site: string }) {
                 align: 'left',
                 label:
                   view === 'seo' ? '落地页' : trend ? '日期' : history ? detailOptions[detail] : views[view],
-                render: (r) =>
-                  trend ? (
-                    r.date
-                  ) : (
-                    <span className="ga-path" tabIndex={0} title={r.name}>
-                      {mode === 'countries' && <CountryFlag value={countryCodes.get(r.name)} />}
-                      {r.name}
-                    </span>
-                  ),
+                render:(r)=>trend?r.date:<div className="ga-cell">
+ {(!history&&(dim[mode]||paths&&r.name.startsWith('/')))?<button className="ga-path" title={r.name} onClick={()=>drill(mode,r.name)}>{mode==='countries'&&<CountryFlag value={countryCodes.get(r.name)}/>}{r.name}</button>:<span className="ga-path" title={r.name}>{['events','funnel'].includes(mode)?t(eventLabels[r.name.replace(/^\d+[. ]+/,'')]||r.name):r.name}</span>}
+ {r.share_pct!=null&&<div className="row fine"><div className="ga-meter"><i style={{width:r.share_pct+'%'}}/></div>{r.share_pct.toFixed(1)}%</div>}</div>,
               },
               ...visible.map((key) => ({
                 key,
-                label: names[key],
+                label: t(names[key]),
                 render: (r: Obj) =>
                   key === 'opportunity' ? (
                     r[key] ? (
-                      <span className="ga-tag">{r[key]}</span>
+                      <span className="ga-tag">{t(r[key])}</span>
                     ) : (
                       '—'
                     )
                   ) : (
-                    fmt(key, r[key])
+                    <>{fmt(key,r[key])}{comparing&&r[key+'_delta_pct']!=null&&<small className={'ga-delta '+(r[key+'_delta_pct']>=0?'positive':'negative')} title={t('对比期')+' '+num(r['prev_'+key])}>{r[key+'_delta_pct']>0?'+':''}{r[key+'_delta_pct'].toFixed(1)}%</small>}</>
                   ),
               })),
             ]}

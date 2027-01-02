@@ -1,3 +1,4 @@
+import {addMetrics,rates} from './ga-model';
 import { encrypt, decrypt } from './accounts';
 import { boundSecret } from './connections';
 import { dataset, interactive, dimensions } from './ga-client';
@@ -80,7 +81,7 @@ export async function collectDetail(
       for (let i = 0; i < pending.length; i += 3) {
         await Promise.all(
           pending.slice(i, i + 3).map(async (d) => {
-            const x = await interactive(c, view, d, d);
+            const x = await interactive(c, view, d, d,'form');
             replace(
               d,
               x.rows.map((r) => ({ ...r, date: d })),
@@ -166,4 +167,24 @@ export async function* organicArchive(env: Env,user: string,site: string,start: 
     for(const date of list.filter(d=>d.startsWith(m))) if(days[date])
       yield {date,zone:c.zone,rows:days[date].rows};
   }
+}
+
+// Stream one compressed month at a time, never use the paged detail export for totals.
+export async function aggregateDetail(env:Env,user:string,site:string,view:string,start:string,end:string){
+ const c=await context(env,user,site,view),list=dates(start,end),grouped=new Map<string,Item>(),missing:string[]=[];
+ for(const m of new Set(list.map(d=>d.slice(0,7)))){
+   const {days}=await month(env,user,site,c,view,m);
+   for(const d of list.filter(x=>x.startsWith(m))){
+     if(!days[d]){missing.push(d);continue}
+     for(const row of days[d].rows){
+       const name=row.name;
+       const result=grouped.get(name)??{name,[dimensions[view]]:name};
+       if(start===end)Object.assign(result,{activeUsers:row.activeUsers,totalUsers:row.totalUsers,newUsers:row.newUsers,sessionKeyEventRate:row.sessionKeyEventRate});
+       else Object.assign(result,{activeUsers:null,totalUsers:null,newUsers:null});
+       grouped.set(name,addMetrics(result,row))
+     }
+   }
+ }
+ const rows=Array.from(grouped.values(),r=>rates({...r,...(start!==end?{sessionKeyEventRate:r.sessions>0&&r.keyEvents!=null?r.keyEvents/r.sessions:null}:{})}));
+ return {rows,missing,covered:list.length-missing.length,limited:missing.length>0}
 }

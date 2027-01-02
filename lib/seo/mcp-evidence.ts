@@ -195,6 +195,10 @@ export function evidence(name: string, a: Item, d: Item) {
     if (!d.observed) warnings.add('未找到报告日，不能推断没有流量。');
   }
   if (name === 'get_ga4_report') {
+    if(d.includes_today)warnings.add('属性时区今日尚未完结。');
+    if(d.archive_aggregation||d.previous?.archive_aggregation)warnings.add('跨日归档不累计去重用户。归档关键事件/会话为频次，非去重转化率。');
+    if(d.previous?.limited)warnings.add('对比期数据受限。');
+    if(a.view==='seo'&&a.filters)warnings.add('筛选只作用于 GA4，GSC 为路径全量。');
     meta.view = a.detail || a.view || 'overview';
     meta.mode = a.detail ? 'archive_detail' : a.view === 'archive' ? 'archive' : 'report';
     if (a.detail === 'realtime') warnings.add('这是每日实时快照，不能作为全天用户总数。');

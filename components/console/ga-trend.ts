@@ -1,6 +1,6 @@
 import type { Obj } from './data';
 
-export const gaCards = ['sessions', 'activeUsers', 'screenPageViews', 'keyEvents'] as const;
+export const gaCards = ['sessions', 'activeUsers', 'screenPageViews','engagementRate','avgSeconds','whatsapp_click','form_start','keyEvents'] as const;
 const DAY = 86_400_000;
 
 // Dimension reports can be sparse or ordered by metric. Only the chart gets a calendar spine.
@@ -19,8 +19,9 @@ const reading = (row: Obj | undefined, metric: string): number | null =>
   row && !row.missing && Number.isFinite(row[metric]) ? row[metric] : null;
 
 export function gaSeries(days: Obj[], metric: string, prior: Obj[], priorStart: string) {
+  const hourly=days[0]?.hour!=null;
   const origin = Date.parse(priorStart);
-  const byOffset = new Map(prior.map(row => [(Date.parse(row.date) - origin) / DAY, row]));
+  const byOffset = new Map(prior.map(row => [hourly?Number(row.hour):(Date.parse(row.date) - origin) / DAY, row]));
   return days.map((row, i) => ({
     date: row.date,
     now: reading(row, metric),

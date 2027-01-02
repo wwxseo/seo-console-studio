@@ -1,20 +1,20 @@
 'use client';
 
 import { useId, type CSSProperties } from 'react';
-import { Activity, Users, Eye, Flag } from 'lucide-react';
+import { Activity, Users, Eye, Flag, Gauge, Timer, MessageCircle, FileText } from 'lucide-react';
 import {
-  Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, usePlotArea,
+  Area, ReferenceLine, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, usePlotArea,
 } from 'recharts';
 import { InkStamp, InkTrend, useTileCursor } from './gsc-ink';
 import { inks, Rolling } from './chart';
 import { Arrow } from './ui';
-import { compact, num, type Obj } from './data';
+import { useWork, compact, num, type Obj } from './data';
 import { useText } from './i18n';
 import { gaCards, gaCardValues, gaSeries } from './ga-trend';
 
-const icons = [Activity, Users, Eye, Flag];
+const icons = [Activity, Users, Eye, Gauge, Timer, MessageCircle, FileText, Flag];
 const mutedLine = '#8996ae';
-const metricColor = (metric: string) => inks[gaCards.findIndex(k => k === metric)] ?? inks[0];
+const metricColor = (metric: string) => inks[gaCards.findIndex(k => k === metric)%4] ?? inks[0];
 const short = (n: number | null) => n != null && Math.abs(n) >= 100000 ? compact(n) : num(n);
 
 export function AnalyticsTiles({ days, totals, prior, metric, choose, names, compare }: {
@@ -28,18 +28,21 @@ export function AnalyticsTiles({ days, totals, prior, metric, choose, names, com
       {gaCards.map((key, i) => {
         const { value, before, diff } = gaCardValues(totals, prior, key);
         const Icon = icons[i];
+ const display=(v:number|null)=>v==null?'—':key==='engagementRate'?(100*v).toFixed(1)+'%':key==='avgSeconds'?Math.round(v)+'s':short(v);
+ const extra=key==='form_start'? ' / '+short(totals?.form_submit):key==='keyEvents'?' / '+(totals?.sessionKeyEventRate==null?'—':(100*totals.sessionKeyEventRate).toFixed(1)+'%'):'';
+ 
         return (
           <button key={key} type="button" aria-pressed={key === metric} onClick={() => choose(key)}
-            {...cursor.events} style={{ '--ink-color': inks[i] } as CSSProperties}>
+            {...cursor.events} style={{ '--ink-color': inks[i%4] } as CSSProperties}>
             <div className="flex gap6 metric-name" title={num(value)}>
-              <Icon size={14} color={inks[i]} />{tx(names[key])}
+              <Icon size={14} color={inks[i%4]} />{tx(key==='form_start'?'开始填表 / 提交表单':key==='keyEvents'?'关键事件 / 会话关键事件率':key==='avgSeconds'?'平均互动时长':names[key])}
             </div>
-            <Rolling value={short(value)} />
+            <Rolling value={display(value)+extra} />
             {compare && (
               <div className="flex gap6 metric-sub">
                 <Arrow n={diff != null && Math.abs(diff) < .5 ? 0 : diff} percent
                   empty={diff == null ? '—' : '0%'} />
-                <span title={num(before)}>vs {compact(before)}</span>
+                <span title={num(before)}>vs {display(before)}</span>
               </div>
             )}
             <InkTrend rows={days} metric={key} ink="var(--trend-color)" cursor={cursor} />
@@ -78,13 +81,19 @@ function PlotInk({ id, ink }: { id: string; ink: string }) {
   );
 }
 
-export function AnalyticsTrend({ days, prior, priorStart, compare, metric, fmt }: {
+export function AnalyticsTrend({ days, prior, priorStart, compare, metric, fmt,notes=[] }: {
+ notes?:Obj[];
   days: Obj[]; prior: Obj[]; priorStart: string; compare: boolean; metric: string;
   fmt: (key: string, value: number) => string;
 }) {
   const tx = useText();
   const id = 'gaInk' + useId().replace(/[^a-z0-9]/gi, '');
   const ink = metricColor(metric);
+ const w=useWork(), hourly=days[0]?.hour!=null;
+ const byDay=new Map<string,Obj[]>();
+ for(const n of notes)byDay.set(n.date,[...(byDay.get(n.date)??[]),n]);
+ const show=(date:string,notes:Obj[])=>w.detail('notesAt',{date,notes});
+ 
   const series = gaSeries(days, metric, compare ? prior : [], priorStart);
   const reported=series.filter(p=>p.now!=null).length;
   const continuous=/Rate$|^ctr$|^position$|^avgSeconds$/.test(metric);
@@ -95,16 +104,23 @@ export function AnalyticsTrend({ days, prior, priorStart, compare, metric, fmt }
         : <g key={index} />;
   return (
     <>
-    <div className="sc-scales fine">{tx('本期有记录')} {reported} / {series.length} {tx('天')}
-      {reported<series.length&&<span>{tx('缺失日期留空')}</span>}
-      {compare&&<span>{tx('对比期')} {series.filter(p=>p.before!=null).length} / {series.length} {tx('天')}</span>}
+    <div className="sc-scales fine">{tx('本期有记录')} {reported} / {series.length} {tx(hourly?'小时':'天')}
+      {reported<series.length&&<span>{tx(hourly?'缺失小时留空':'缺失日期留空')}</span>}
+      {compare&&<span>{tx('对比期')} {series.filter(p=>p.before!=null).length} / {series.length} {tx(hourly?'小时':'天')}</span>}
     </div>
+    {hourly&&notes.length>0&&<button onClick={()=>show(notes[0].date,notes)}>{tx('笔记')} · {notes.length}</button>}
     <ResponsiveContainer width="100%" height={232}>
       <ComposedChart data={series} margin={{ top: 12, right: 22, left: 0, bottom: 6 }}>
+        {!hourly&&Array.from(byDay,([date,group])=>{
+ const hue=group.some(n=>n.scope==='all')?inks[1]:inks[0];
+ const title=group.map(n=>tx(n.scope==='all'?'全站':'指定页面')+' · '+tx(n.category||'笔记')+' · '+n.title).join(' / ');
+ return <ReferenceLine key={date} x={date} stroke={hue} strokeDasharray="2 4" label={({viewBox:b}:any)=>
+ <g role="button" tabIndex={0} aria-label={title} onKeyDown={e=>{if(e.key==='Enter')show(date,group)}} style={{cursor:'pointer'}} onClick={()=>show(date,group)}><title>{title}</title><circle cx={b.x} cy={b.y+4} r="6" fill={hue} stroke="var(--bg)"/></g>}/>
+ })}
         <PlotInk id={id} ink={ink} />
         <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
         <XAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--muted)' }}
-          tickMargin={9} dataKey="date" tickFormatter={s => s.slice(5)} minTickGap={28}
+          tickMargin={9} dataKey="date" tickFormatter={s => hourly?s.slice(-5):s.slice(5)} minTickGap={28}
           padding={{ left: 4, right: 4 }} />
         <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--muted)' }}
           reversed={metric==="position"} allowDecimals={continuous} width={72} tickFormatter={v => fmt(metric, v)} />

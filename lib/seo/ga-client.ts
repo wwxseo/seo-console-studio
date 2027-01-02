@@ -50,7 +50,19 @@ export const dimensions: Record<string, string> = {
   events: 'eventName',
   aiPages: 'landingPage',
 };
-export const events = ['whatsapp_click', 'generate_lead', 'email_click', 'email_copy', 'form_start', 'form_submit'];
+export {eventFields as events} from './ga-model';
+import {eventFields as events} from './ga-model';
+export const filterKeys:Record<string,string>={channel:'sessionDefaultChannelGroup',source_medium:'sessionSourceMedium',country:'country',device:'deviceCategory',language:'language',path_prefix:'landingPage',source:'sessionSource'};
+export function crossFilters(input:Item={}){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw new Issue(400,'无效筛选');
+ return Object.entries(input).map(([key,value])=>{
+   const path=key==='path_prefix';
+   if(!Object.hasOwn(filterKeys,key)||typeof value!=='string'||!value.trim()||value!==value.trim()||value.length>(path?300:160)||
+    !/^[\p{L}\p{M}\p{N} .,_()'’&+%:/~-]+$/u.test(value)|| (path&&(!/^\/(?!\/)/.test(value)||value.includes('..')||/\s/.test(value))))throw new Issue(400,'GA4 筛选值无效');
+   return {filter:{fieldName:filterKeys[key],stringFilter:{matchType:path?'BEGINS_WITH':'EXACT',value,caseSensitive:true}}}
+ })
+}
+
 const metrics =
   'sessions engagedSessions activeUsers totalUsers newUsers userEngagementDuration screenPageViews keyEvents sessionKeyEventRate'.split(
     ' ',
@@ -87,11 +99,11 @@ export function rowsOf(raw: Item) {
     return row;
   }) as Item[];
 }
-export async function dataset(c: Item, view: string, startDate: string, endDate: string, byDate = false) {
+export async function dataset(c: Item, view: string, startDate: string, endDate: string, byDate = false, selection:Item={},hourly=false) {
   if (!Object.hasOwn(dimensions, view)) throw new Issue(400, '未知 GA4 维度');
-  const dim = dimensions[view],
+  const dim = hourly?'hour':dimensions[view],
     dims = [...new Set([...(byDate ? ['date'] : []), dim])];
-  const filters: Item[] = [filter('hostName', c.host)];
+  const filters: Item[] = [filter('hostName', c.host), ...crossFilters(selection)];
   if (view === 'seo') filters.push(filter('sessionSource', 'google'), filter('sessionMedium', 'organic'));
   if (view === 'ai' || view === 'aiPages')
     filters.push({
@@ -147,13 +159,13 @@ export async function dataset(c: Item, view: string, startDate: string, endDate:
         ? {}
         : {
             ...Object.fromEntries(events.map((k) => [k, r[k] ?? (limited ? null : 0)])),
-            bounceRate: r.sessions ? 1 - r.engagedSessions / r.sessions : null,
-            avgSeconds: r.sessions ? r.userEngagementDuration / r.sessions : null,
+            bounceRate: r.sessions && r.engagedSessions!=null ? 1 - r.engagedSessions / r.sessions : null,
+            avgSeconds: r.sessions && r.userEngagementDuration!=null ? r.userEngagementDuration / r.sessions : null,
           }),
     })),
   };
 }
-export async function interactive(c: Item, view: string, startDate: string, endDate: string) {
+export async function interactive(c: Item, view: string, startDate: string, endDate: string,funnel_type='contact',selection:Item={}) {
   if (view === 'realtime') {
     const raw = await api(
       c,
@@ -172,22 +184,22 @@ export async function interactive(c: Item, view: string, startDate: string, endD
       limited: raw.rowCount > 1000,
     };
   }
-  const raw = await api(
-    c,
-    {
-      dateRanges: [{ startDate, endDate }],
-      funnel: {
-        isOpenFunnel: false,
-        steps: ['page_view', 'form_start', 'form_submit', 'generate_lead'].map((name) => ({
-          name,
-          filterExpression: { funnelEventFilter: { eventName: name } },
-        })),
-      },
-    },
-    'runFunnelReport',
-  );
-  return {
-    rows: rowsOf(raw.funnelTable || {}).map((r) => ({ ...r, name: r.funnelStepName })),
-    limited: !!raw.funnelTable?.metadata?.subjectToThresholding,
-  };
+
+ const expressions=crossFilters(selection);
+ const raw=await api(c,{dateRanges:[{startDate,endDate}],funnel:{isOpenFunnel:false,steps:funnelSteps(funnel_type)},
+ ...(expressions.length?{dimensionFilter:{andGroup:{expressions}}}:{})},'runFunnelReport');
+ const rows=rowsOf(raw.funnelTable||{}).filter(r=>r.funnelStepName && !/RESERVED_/.test(r.funnelStepName));
+ return {rows:rows.map((r,i)=>{
+ const prev=rows[i-1]?.activeUsers,n=r.activeUsers;
+ const retention=n!=null&&prev>0?n/prev:null;
+ return {...r,name:r.funnelStepName,total_rate:rows[0]?.activeUsers>0&&n!=null?n/rows[0].activeUsers:null,retention,loss_rate:retention==null?null:1-retention,lost:prev!=null&&n!=null?prev-n:null}
+ }),limited:!!raw.funnelTable?.metadata?.subjectToThresholding}
+}
+export function funnelSteps(type:string){
+ const event=(eventName:string)=>({funnelEventFilter:{eventName}});
+ const step=(name:string)=>({name,filterExpression:event(name)});
+ if(type==='form')return ['page_view','form_start','form_submit','generate_lead'].map(step);
+ if(type!=='contact')throw new Issue(400,'漏斗类型无效');
+ return [step('page_view'),{name:'core_view',filterExpression:{andGroup:{expressions:[event('page_view'),{funnelFieldFilter:{fieldName:'pagePath',stringFilter:{matchType:'FULL_REGEXP',value:'^/([a-z]{2}(-[a-z]{2,4})?/)?(products|collections|pages)/.*'}}}]}}},
+ {name:'contact_intent',filterExpression:{orGroup:{expressions:events.filter(k=>k!=='generate_lead').map(event)}}}]
 }

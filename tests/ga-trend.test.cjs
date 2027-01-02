@@ -25,8 +25,8 @@ test('GA4 compares by date offset even if a day is absent from either period', (
   assert.deepEqual(lines.map(r => r.now), [null, null, 9, null]);
   assert.equal(lines[2].beforeDate, '2025-11-03');
 });
-test('GA4 compares interval totals for all four cards, including unique users', () => {
-  assert.deepEqual(gaCards, ['sessions','activeUsers','screenPageViews','keyEvents']);
+test('GA4 compares interval totals for all eight cards, including unique users', () => {
+  assert.deepEqual(gaCards, ['sessions','activeUsers','screenPageViews','engagementRate','avgSeconds','whatsapp_click','form_start','keyEvents']);
   for (const key of gaCards) {
     assert.deepEqual(gaCardValues({[key]:40}, {[key]:50}, key), {value:40,before:50,diff:-20});
     assert.equal(gaCardValues({[key]:0}, {[key]:50}, key).diff,-100);

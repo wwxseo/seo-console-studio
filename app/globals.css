@@ -14994,3 +14994,28 @@ html[data-theme='dark'] .motion-check { color:#57cf99 }
   padding: 3px 8px;
   border-radius: var(--round);
 }
+
+.ga-report .ga-bar,.ga-slice,.ga-ranges,.ga-highlights{min-width:0}
+.ga-ranges{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+.ga-report .seg,.action-center .seg{max-width:100%;overflow-x:auto;scrollbar-width:thin;flex-shrink:1}
+.ga-report .seg button,.action-center .seg button{flex-shrink:0;white-space:nowrap}
+.ga-calendar{width:fit-content;max-width:100%;overflow:auto}
+.ga-report .ga-chip,.ga-delta,.diag-tag{border-radius:7px;background:var(--bluebg);color:var(--blue);padding:4px 9px;font-weight:500}
+.ga-slice{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:0 16px 14px}
+.ga-highlights,.diag-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.ga-top{display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;width:100%;padding:10px 0 5px;gap:5px 12px;align-items:center}
+.ga-top span,.ga-cell .ga-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.ga-top:hover span,.ga-cell button.ga-path:hover{color:var(--blue);text-decoration:underline}
+.ga-top b{font-weight:500;font-variant-numeric:tabular-nums}
+.ga-meter{height:5px;background:var(--hover);grid-column:1/-1;border-radius:6px;overflow:hidden}
+.ga-meter i{background:var(--blue);height:100%;display:block;border-radius:6px}
+.ga-cell{display:grid;gap:3px;max-width:min(38vw,410px);min-width:145px}
+.ga-cell .ga-meter{width:80px}
+.ga-step{display:grid;gap:6px}.ga-step .ga-meter{height:15px}
+.ga-delta{padding:2px 5px;margin-left:6px}.ga-delta.positive{background:var(--greenbg);color:var(--green)}
+.ga-loss,.ga-delta.negative{background:var(--redbg);color:var(--red)}
+.ga-report .ink-tiles button:nth-child(8) .metric-value{font-size:clamp(16px,9cqw,24px)}
+.ga-report .ga-summary{container-type:inline-size}
+@container (max-width:850px){.ga-report .ga-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.ga-highlights,.diag-grid{grid-template-columns:1fr}.ga-report .ga-bar>.row{min-width:0;max-width:100%}.ga-report .ga-tiles button{padding:10px 8px 0}.ga-tiles .metric-name{font-size:12px}}
+

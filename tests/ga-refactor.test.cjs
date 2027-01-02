@@ -1,0 +1,43 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const {fixture,encrypt,dateAt}=require('./ai-fixture.cjs'),{gzipSync}=require('node:zlib')
+const {crossFilters,funnelSteps}=require('../lib/seo/ga-client.ts')
+const {hourlyRows,preset,priorRange,comparisons}=require('../lib/seo/ga-model.ts')
+const {joinSEO}=require('../lib/seo/ga.ts')
+const {gaSeries}=require('../components/console/ga-trend.ts')
+test('hourly holes survive comparison and incomplete today',()=>{
+ const now=preset('2026-03-02',0),prev=priorRange(now.start,now.end,'week')
+ assert.equal(prev.start,'2026-02-23')
+ assert.deepEqual(preset(now.end,7),{start:'2026-02-23',end:'2026-03-01'})
+ assert.equal(priorRange(now.start,now.end,'previous').end,preset(now.start,1).start)
+ const rows=hourlyRows([{hour:'00',sessions:0},{hour:'23',sessions:7}],now.start,12)
+ assert.equal(rows.length,24);assert.equal(rows[23].sessions,null)
+ const s=gaSeries(rows,'sessions',hourlyRows([{hour:'01',sessions:7}],prev.start),prev.start)
+ assert.equal(s[0].now,0);assert.equal(s[0].before,null);assert.equal(s[1].before,7)
+})
+test('scoped dimensions, funnel structure, and SEO opportunity labels',()=>{
+ const f=crossFilters({country:'United States',path_prefix:'/es/',source_medium:'google / organic',channel:'Organic Search',language:'English',device:'desktop'})
+ assert.equal(f.length,6);assert.equal(f[1].filter.stringFilter.matchType,'BEGINS_WITH')
+ for(const v of [null,[],{unknown:'x'},{country:'a'.repeat(180)},{language:'<script>'},{path_prefix:'//x'}])assert.throws(()=>crossFilters(v))
+ assert.equal(funnelSteps('contact')[2].filterExpression.orGroup.expressions.length,5)
+ assert.equal(funnelSteps('form')[3].name,'generate_lead')
+ const [row]=joinSEO([{name:'/fr/blogs/post',sessions:30,bounceRate:.2,whatsapp_click:0,generate_lead:0,email_copy:0,email_click:0,form_start:0,form_submit:0}],[{page:'https://example.org/fr/blogs/post',clicks:5,impressions:40,position:2}],'example.org')
+ assert.deepEqual([row.engagementRate,row.opportunity,row.locale,row.page_type],[.8,'高流量无联系','fr','blog'])
+ assert.equal(comparisons([{name:'a',sessions:10}],[{name:'a',sessions:0}],'channels')[0].sessions_delta_pct,null)
+})
+test('complete month boundary archive aggregates numeric data without double-counting people or inventing events',async()=>{
+ const {user,env,site,set,save,read}=await fixture()
+ const k='@bindings:'+site
+ await set(k,{ga4:{sealed:await encrypt(env,user,k+'|ga4',{property:'321',zone:'UTC'})}})
+ const days=['2025-01-29','2025-01-30','2025-01-31','2025-02-01']
+ for(const month of ['2025-01','2025-02']){
+ const data={}
+ days.forEach((d,i)=>{if(d.startsWith(month))data[d]={rows:[{name:'X',date:d,activeUsers:2,newUsers:1,totalUsers:3,sessions:i+1,engagedSessions:1,userEngagementDuration:35,keyEvents:1}]}})
+ await save('@ga-detail:v1:321:channels:'+month+':'+site,gzipSync(JSON.stringify(data)).toString('base64url'))
+ }
+ const r=await read('get_ga4_report',{view:'channels',start_date:days[2],end_date:days[3],compare:'previous'})
+ assert.equal(r.data_source,'archive')
+ const x=r.rows[0]
+ assert.deepEqual([x.activeUsers,x.totalUsers,x.newUsers,x.email_copy,x.sessions,x.prev_sessions,x.avgSeconds,x.share_pct],[null,null,null,null,7,3,10,100])
+ assert.equal(x.bounceRate,1-2/7)
+ assert.equal(x.sessionKeyEventRate,2/7)
+})
