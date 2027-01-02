@@ -1,5 +1,6 @@
 import { dateAt, localDate, siteArg, type Item } from './store';
 import { Issue } from './provider';
+import { referrerHost } from './traffic';
 import { visitorControl } from './visitors';
 import { behaviorReport } from './behavior';
 import { suspect } from '../../components/console/visit-analysis';
@@ -9,7 +10,8 @@ import type { Row } from '../../components/console/behavior';
 import { visitorSignals, matchesEmail } from './visitor-filters';
 
 function summary(r: Item, signals: Map<string, Row[]>, now: number, current: boolean) {
-  const pages: Item[] = r.pages;
+  const pages: (Item & { id: string; path: string; at: number; seconds: number; events: string[] })[] =
+    r.pages;
   const behavior = signals.get(r.sid) || [];
   const quotes = behavior.reduce((sum, b) => sum + (b.targets?.filter((t) => t[2] === 2).length || 0), 0);
   const events = new Set<string>(pages.flatMap((p) => p.events));
@@ -17,10 +19,12 @@ function summary(r: Item, signals: Map<string, Row[]>, now: number, current: boo
   const { ai, intent, email } = visitorSignals(r, events, seconds);
   const wa = pages.filter((p) => p.events.includes('WhatsApp'));
   return {
-    ...r,
+    host: referrerHost(r.host),
+    ip: r.ip,
+    geoSources: r.geoSources,
     sid: r.sid,
     last: r.last,
-    pages: r.pages,
+    pages,
     seconds,
     ai,
     email,
@@ -41,13 +45,14 @@ function summary(r: Item, signals: Map<string, Row[]>, now: number, current: boo
   };
 }
 type Visit = ReturnType<typeof summary>;
-const stamp = (n: number) => new Date(n + 28800000).toISOString().slice(0, 19).replace('T', ' ');
-function safeSession(r: Visit) {
+export const stamp = (n: number) => new Date(n + 28800000).toISOString().slice(0, 19).replace('T', ' ');
+export function safeSession(r: Visit) {
   return {
     entered: stamp(r.pages[0].at),
     last_seen: stamp(r.last),
     online: r.online,
     source: r.source,
+    referrer_host: r.host,
     ai: r.ai,
     country: r.country,
     city: r.city || '',
@@ -76,7 +81,7 @@ export function paginate(rows: Item[], input: Item, max = 100) {
     next_offset: offset + part.length < rows.length ? offset + part.length : null,
   };
 }
-function behaviorStats(visits: Visit[], rows: Row[], input: Item, now: number) {
+export function behaviorStats(visits: Visit[], rows: Row[], input: Item, now: number) {
   const index = new Map(rows.map((r) => [r.sid + ':' + r.pid, r]));
   const view = input.view ?? 'pages';
   const signals = rows.filter((r) => r.signals);
@@ -187,7 +192,7 @@ function behaviorStats(visits: Visit[], rows: Row[], input: Item, now: number) {
     ),
   };
 }
-export async function liveReport(env: Cloudflare.Env, user: string, input: Item, analysis: boolean) {
+export async function liveData(env: Cloudflare.Env, user: string, input: Item, analysis: boolean) {
   const site = siteArg(input.site_url),
     today = dateAt(),
     day = localDate(input.date ?? today);
@@ -274,6 +279,10 @@ export async function liveReport(env: Cloudflare.Env, user: string, input: Item,
     notice:
       '北京时间按日统计。仅有回放只筛选明细。行为和录像为已收到的样本，未采集不能推断为零。点击不等于有效询盘。',
   };
+  return { base, payload, bySession, now, available };
+}
+export async function liveReport(env: Cloudflare.Env, user: string, input: Item, analysis: boolean) {
+  const { base, payload, bySession, now, available } = await liveData(env, user, input, analysis);
   if (analysis)
     return {
       ...payload,

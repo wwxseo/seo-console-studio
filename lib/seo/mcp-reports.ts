@@ -13,6 +13,8 @@ import { preference } from './preferences';
 import { healthFlags, indexGroup } from './inspection';
 import { contactFilters } from './visitor-filters';
 import { liveReport, paginate } from './live-reports';
+import { actions as categories } from './review-model';
+import { noteReviews, frictionSessions, digest } from './ai-reports';
 import { actions } from '../../components/console/behavior-stats';
 
 const str = { type: 'string', minLength: 1, maxLength: 300 },
@@ -66,7 +68,37 @@ function report(name: string, description: string, fields: Item = {}, external =
     },
   };
 }
+export const diagnostics = [
+  report('get_note_reviews', '读取已保存的复盘和本地搜索归档。冷却期默认28天，策略胜率仅计算可比样本。', {
+    ...page,
+    limit: { ...page.limit, default: 30 },
+    only_due: flag,
+    category: choice(...categories),
+    include_strategy: { ...flag, default: true },
+    cooldown_days: { type: 'integer', minimum: 1, maximum: 90, default: 28 },
+  }),
+  report(
+    'get_friction_sessions',
+    '单日摩擦会话与前10步时间线，最近15天，默认保留短访问。未提交仅表示未观测到提交。',
+    {
+      ...live,
+      hide_low_interaction: { ...flag, default: false },
+      offset,
+      limit: { type: 'integer', minimum: 1, maximum: 20 },
+      reason: {
+        ...choice('all', 'form_drop', 'form_error', 'rage', 'dead', 'high_intent_no_contact'),
+        default: 'all',
+      },
+    },
+  ),
+  report('get_site_digest', '站点简报，仅查本地归档。date 指访客和行为日期，搜索截至前天，默认7天。', {
+    date,
+    days: { type: 'integer', enum: [7, 28], default: 7 },
+    include_ga4: { ...flag, default: true },
+  }),
+];
 export const reports = [
+  ...diagnostics,
   report(
     'get_live_visitors',
     '单日访客，默认采用工作台实时筛选。仅回放条件只作用于明细。可见时间不代表持续阅读，联系不代表询盘。',
@@ -190,6 +222,9 @@ export async function readReport(env: Env, user: string, name: string, a: Item):
   const site = siteArg(a.site_url);
   if (!(await registry(env, user)).value.entries.some((e) => e.site === site))
     throw new Issue(403, '请先用 list_sites 核对已登记的站点。');
+  if (name === 'get_note_reviews') return noteReviews(env, user, site, a);
+  if (name === 'get_friction_sessions') return frictionSessions(env, user, a);
+  if (name === 'get_site_digest') return digest(env, user, site, a);
   const context = { site_url: site };
   if (name === 'get_live_visitors' || name === 'get_page_behavior')
     return liveReport(env, user, a, name === 'get_page_behavior');

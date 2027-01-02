@@ -130,10 +130,13 @@ export function friction(rows: Row[], kind: 'rage' | 'dead') {
     .sort((a, b) => b.affected.size - a.affected.size || b.count - a.count);
 }
 const categories = ['其他', '邮箱', '电话', '公司', '国家或地区', '留言', '姓名'];
+export function fieldLabel([form, field, category]: number[]) {
+  return '表单 ' + (form + 1) + ' · ' + categories[category] + ' #' + (field + 1);
+}
 function groupFor(path: string, form: number, field: number, category: number) {
   return {
     path,
-    label: '表单 ' + (form + 1) + ' · ' + categories[category] + ' #' + (field + 1),
+    label: fieldLabel([form, field, category]),
     focused: new Set<string>(),
     errors: new Set<string>(),
     drops: new Set<string>(),
@@ -143,11 +146,12 @@ function groupFor(path: string, form: number, field: number, category: number) {
 }
 export function fieldMetrics(visits: Obj[], index: Map<string, Row>, now: number) {
   const groups = new Map<string, ReturnType<typeof groupFor>>();
+  const dropped = new WeakSet<number[]>();
   const observed = new Set<string>(),
     pending = new Set<string>(),
     attempted = new Set<string>();
   for (const r of visits) {
-    const exits = new Map<string, ReturnType<typeof groupFor>>();
+    const exits = new Map<string, { group: ReturnType<typeof groupFor>; tuple: number[] }>();
     let confirmed = false;
     for (const page of [...r.pages].sort((a, b) => a.at - b.at)) {
       if (page.events?.includes('提交表单')) confirmed = true;
@@ -155,7 +159,8 @@ export function fieldMetrics(visits: Obj[], index: Map<string, Row>, now: number
       if (!row?.signals) continue;
       const { fields, submitted } = row.signals;
       if (submitted.length) attempted.add(r.sid);
-      for (const [form, field, category, count, ms, invalid] of [...fields].sort((a, b) => a[6] - b[6])) {
+      for (const tuple of [...fields].sort((a, b) => a[6] - b[6])) {
+        const [form, field, category, count, ms, invalid] = tuple;
         const key = JSON.stringify([page.path, row.device, row.revision, form]);
         const id = key + ':' + field + ':' + category;
         const g = groups.get(id) || groupFor(row.device + ' · ' + page.path, form, field, category);
@@ -165,7 +170,7 @@ export function fieldMetrics(visits: Obj[], index: Map<string, Row>, now: number
           g.focused.add(r.sid);
           g.visits += count;
           g.seconds += ms / 1000;
-          exits.set(key, g);
+          exits.set(key, { group: g, tuple });
         }
         groups.set(id, g);
       }
@@ -176,9 +181,13 @@ export function fieldMetrics(visits: Obj[], index: Map<string, Row>, now: number
       pending.add(r.sid);
       continue;
     }
-    for (const group of exits.values()) group.drops.add(r.sid);
+    for (const { group, tuple } of exits.values()) {
+      group.drops.add(r.sid);
+      dropped.add(tuple);
+    }
   }
   return {
+    dropped,
     observed,
     pending,
     attempted,

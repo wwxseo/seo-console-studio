@@ -31,6 +31,10 @@ Bing 历史明细每天检查 GetQueryStats 与 GetPageStats，按已验证站�
 
 同日补采保留未返回的历史条目，已返回的指标按新值更新。上一版加密快照保存于同账号的 @previous: 前缀下，解密时使用原键。定时邮件每天每种最多尝试三次，结果未知时先核对发件记录。
 
+## AI 只读诊断
+
+刷新 MCP 工具列表后，先用 `get_site_digest` 查看分来源覆盖，再用 `get_note_reviews` 查到期笔记和冷却范围，或用 `get_friction_sessions` 定位表单与点击异常。外链分析可传 `get_visitor_sources(source="外链推荐", group_by="host")`。新接口只读本地数据，不调用在线网址检查，不需要更换店铺脚本。详情见站内 `/api/v1/mcp.md`。请先核对 `data_quality.warnings`，勿把联系点击计作有效询盘。
+
 ## 快速体验
 
 安装 [Node.js 24](https://nodejs.org/en/download)，建议使用该系列最新补丁版本。克隆后直接运行演示。
@@ -340,7 +344,7 @@ MCP 使用 `/mcp`。在「设置 → MCP 服务」另建一枚应用密钥。两
 
 MCP 另有两个私有笔记管理工具。使用应用密钥时需要在创建 MCP 读写密钥时勾选「允许删除与合并私有笔记」。已有密钥权限不变。
 
-- [MCP 使用手册与 58 项工具目录](docs/MCP.md)。部署后可从 `/api/v1/mcp.md` 和 `/api/v1/mcp-tools` 获取当前版本的说明与完整参数。带密钥的 `tools/list` 按权限过滤。先检查数据覆盖和 `data_quality.warnings`，处理空值和分页。
+- [MCP 使用手册与 61 项工具目录](docs/MCP.md)。部署后可从 `/api/v1/mcp.md` 和 `/api/v1/mcp-tools` 获取当前版本的说明与完整参数。带密钥的 `tools/list` 按权限过滤。先检查数据覆盖和 `data_quality.warnings`，处理空值和分页。
 - [32 项通用工具的中文说明、REST 示例和 MCP 接入](docs/API.md)
 - [本机工具结构](http://127.0.0.1:3470/api/v1/tools) · [本机 OpenAPI](http://127.0.0.1:3470/api/v1/openapi.json) · [本机客户端说明](http://127.0.0.1:3470/api/v1/llms.txt)
 

@@ -1,4 +1,4 @@
-import { reports, readReport } from './mcp-reports';
+import { reports, readReport, diagnostics } from './mcp-reports';
 import { evidence } from './mcp-evidence';
 import { guide } from './mcp-guide';
 import { version } from './version';
@@ -202,6 +202,7 @@ async function mcp(req: Request, env: Cloudflare.Env) {
         return readReply(await visitorHistory(env, who.id, name, args));
       return readReply(await readReport(env, who.id, name, args));
     } catch (e) {
+      if (e instanceof Issue && e.status === 403 && diagnostics.some((t) => t.name === name)) throw e;
       return ok({
         isError: true,
         content: [{ type: 'text', text: e instanceof Issue ? e.message : '查询失败，请核对连接和日期。' }],

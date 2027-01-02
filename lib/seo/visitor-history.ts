@@ -1,4 +1,5 @@
 import { dateAt, localDate, needDB, siteArg, type Item } from './store';
+import { referrerHost } from './traffic';
 import { decrypt } from './accounts';
 import { Issue, validate } from './provider';
 import { contactFilters, visitorSignals, matchesEmail, emailCounts } from './visitor-filters';
@@ -50,7 +51,8 @@ export const historyTools = Object.entries(names).map(([name, description]) => (
     type: 'object',
     required: ['site_url'],
     additionalProperties: false,
-    properties: name === 'compare_visitor_periods' ? { ...fields, ...comparison } : fields,
+    properties: name === 'compare_visitor_periods' ? { ...fields, ...comparison }
+      : name === 'get_visitor_sources' ? { ...fields, group_by: { type: 'string', enum: ['source', 'host'], default: 'source', description: '按来源或清洗后的引荐域名分组' } } : fields,
   },
 }));
 function invalid(): never {
@@ -94,6 +96,29 @@ function stats(c: Counts) {
   };
 }
 const stamp = (at: number) => new Date(at + 28800000).toISOString().slice(0, 19).replace('T', ' ');
+// Iterate bounded batches without retaining a period of decrypted visitor records.
+export async function* visitRange(env: Cloudflare.Env, user: string, site: string, range: {start:string;end:string}) {
+  const prefix = '@visits:' + encodeURIComponent(site) + ':';
+    let after = prefix + range.start + ':';
+    const until = prefix + range.end + ':~';
+    for (;;) {
+      const batch = await needDB(env)
+        .prepare(
+          'SELECT pref_key,value FROM preferences WHERE user_id=? AND pref_key>? AND pref_key<? ORDER BY pref_key LIMIT 100',
+        )
+        .bind(user, after, until)
+        .all<{ pref_key: string; value: string }>();
+      const rows = await Promise.all(
+        batch.results.map(async (x) => ({
+          day: x.pref_key.slice(prefix.length, prefix.length + 10),
+          r: await decrypt(env, user, x.pref_key, JSON.parse(x.value)),
+        })),
+      );
+      yield* rows;
+      if (batch.results.length < 100) break;
+      after = batch.results[batch.results.length - 1].pref_key;
+    }
+}
 export async function visitorHistory(env: Cloudflare.Env, user: string, name: string, input: Item) {
   const tool = historyTools.find((t) => t.name === name);
   if (
@@ -141,7 +166,6 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
         input.compare_end ?? dateAt(-1, current.start),
       )
     : null;
-  const prefix = '@visits:' + encodeURIComponent(site) + ':';
   const sessions = name === 'get_visitor_sessions';
   const pageLimit = input.wa_only ? 100 : 10;
   async function query(range: ReturnType<typeof period>) {
@@ -166,23 +190,8 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     };
     if (name === 'get_visitor_summary') for (let i = 0; i < range.days; i++) get(dateAt(i, range.start));
     if (name === 'get_visitor_hours') for (let i = 0; i < 24; i++) get(String(i).padStart(2, '0') + ':00');
-    let after = prefix + range.start + ':',
-      excluded = 0;
-    const until = prefix + range.end + ':~';
-    for (;;) {
-      const batch = await needDB(env)
-        .prepare(
-          'SELECT pref_key,value FROM preferences WHERE user_id=? AND pref_key>? AND pref_key<? ORDER BY pref_key LIMIT 100',
-        )
-        .bind(user, after, until)
-        .all<{ pref_key: string; value: string }>();
-      const rows = await Promise.all(
-        batch.results.map(async (x) => ({
-          day: x.pref_key.slice(prefix.length, prefix.length + 10),
-          r: await decrypt(env, user, x.pref_key, JSON.parse(x.value)),
-        })),
-      );
-      for (const { day, r } of rows) {
+    let excluded = 0;
+    for await (const {day,r} of visitRange(env,user,site,range)) {
         observed.add(day);
         const pages: Item[] = r.pages,
           entry = pages[0],
@@ -293,6 +302,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
                 city: r.city || '',
                 device: r.device,
                 source,
+                referrer_host: referrerHost(r.host),
                 repeat: r.repeat,
                 high_intent: intent, ai, email_actions: email,
                 suspected_bot: bot,
@@ -317,7 +327,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
             add(get(day));
             break;
           case 'get_visitor_sources':
-            add(get(source));
+            add(get(input.group_by === 'host' ? referrerHost(r.host) || '(无引荐域名)' : source));
             break;
           case 'get_visitor_countries':
             add(get(input.country ? r.city || '未知' : country));
@@ -344,9 +354,6 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
             break;
         }
       }
-      if (batch.results.length < 100) break;
-      after = batch.results[batch.results.length - 1].pref_key;
-    }
     const sorted = [...groups];
     if (!['get_visitor_summary', 'get_visitor_hours'].includes(name))
       sorted.sort((a, b) => b[1].sessions - a[1].sessions || a[0].localeCompare(b[0]));
@@ -385,6 +392,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     notice:
       '按日会话统计。联系含开始填表、复制邮箱等，不等于有效询盘。wa_minimum 为真表示点击仅为下限。无记录不代表零流量。',
     ...result,
+    ...(name === 'get_visitor_sources' ? { group_by: input.group_by ?? 'source' } : {}),
     ...(prior
       ? {
           previous: prior,

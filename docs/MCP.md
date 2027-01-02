@@ -1,6 +1,6 @@
-# Search Console Studio MCP 使用手册 · v2.40.0
+# Search Console Studio MCP 使用手册 · v2.41.0
 
-自托管版完整目录共 58 项。带凭证调用 `tools/list` 查看当前连接的实际权限。完整目录包含需要额外授权的工具。
+自托管版完整目录共 61 项。带凭证调用 `tools/list` 查看当前连接的实际权限。完整目录包含需要额外授权的工具。
 
 ## 快速连接
 
@@ -45,6 +45,85 @@ bearer_token_env_var = "SEO_MCP_KEY"
 | 搜索 | `get_bing_history`、`get_yandex_history`、`get_yandex_search` | 历史词、页面、报告日及 Yandex 趋势 |
 | 索引和抓取 | `get_index_coverage`、`get_cloudflare_crawlers` | 已保存的检查结果、排队页面和爬虫请求 |
 | 商品 | `get_merchant_report` | 商品表现、商品、数据源和价格 |
+
+## AI 诊断与复盘
+
+简报使用本地归档。GSC 截至前天，GA4 使用最近可用归档，访客区间含选定日期。各来源分别报告覆盖范围。实时默认隐藏机器人和低互动，访客历史含短访问。不要直接比较不同口径的总数。
+
+复盘只合并日期与页面范围匹配的快照，保留 3、7、14、28、56、90 天完整窗口。control.delta 是 28 天点击变化率与对照页的差值（百分点）。策略样本和冷却 URL 按筛选后的全量笔记计算，单条最多 20 个 URL，冷却清单最多 100 个。全站改动另看 cooldown_all。
+
+摩擦时间线最多 10 步。submitted 表示已尝试提交或收到提交事件。活跃会话暂不判定弃填，轻量采集缺少死点击。引荐域名缺失可能源自浏览器隐私设置，不能直接推断来源。
+
+### 查看 7 天站点简报
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_site_digest",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "days": 7
+    }
+  }
+}
+```
+
+### 列出到期笔记和可比策略
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_note_reviews",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "only_due": true,
+      "include_strategy": true
+    }
+  }
+}
+```
+
+### 定位表单报错步骤
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_friction_sessions",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "reason": "form_error",
+      "limit": 5
+    }
+  }
+}
+```
+
+### 按引荐域名查看外链会话
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_visitor_sources",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "source": "外链推荐",
+      "group_by": "host"
+    }
+  }
+}
+```
 
 ## 常用查询
 
@@ -480,7 +559,7 @@ GA4 报告，view 与 detail 二选一，offset 仅适用于 detail。实时视�
 
 进站来源与联系表现。仅本人访客历史，北京时间，最多90天。默认含短访。observed_days 是筛选前有原始记录的天数，缺记录不能按零推断。联系不等于有效询盘。next_offset 非空时传入 offset 翻页。
 
-`ai_only` boolean，`high_intent_only` boolean，`email_action` any / copy / click / contact_copy / contact_click / footer_click，`min_pages` integer ≥1 ≤100，`site_url`**必填** string，`days` integer ≥1 ≤90，`start_date` string，`end_date` string，`source` string，`country` string，`device` string，`landing_page` string，`segment` string，`hide_bots` boolean，`wa_only` boolean，`offset` integer ≥0，`limit` integer ≥1 ≤100
+`ai_only` boolean，`high_intent_only` boolean，`email_action` any / copy / click / contact_copy / contact_click / footer_click，`min_pages` integer ≥1 ≤100，`site_url`**必填** string，`days` integer ≥1 ≤90，`start_date` string，`end_date` string，`source` string，`country` string，`device` string，`landing_page` string，`segment` string，`hide_bots` boolean，`wa_only` boolean，`offset` integer ≥0，`limit` integer ≥1 ≤100，`group_by` source / host
 
 ### `get_visitor_countries` · 只读
 
@@ -541,6 +620,24 @@ GA4 报告，view 与 detail 二选一，offset 仅适用于 detail。实时视�
 读取 D1 备份一致性、容量和读写统计
 
 无参数
+
+### `get_note_reviews` · 只读
+
+读取已保存的复盘和本地搜索归档。冷却期默认28天，策略胜率仅计算可比样本。
+
+`site_url`**必填** string，`offset` integer ≥0 ≤500000，`limit` integer ≥1 ≤100，`only_due` boolean，`category` 内容更新 / 标题与摘要 / 发布新页 / 内链优化 / 301 合并 / 多语言翻译 / 性能优化 / 结构化数据 / 转化入口 / 访客追踪，`include_strategy` boolean，`cooldown_days` integer ≥1 ≤90
+
+### `get_friction_sessions` · 只读
+
+单日摩擦会话与前10步时间线，最近15天，默认保留短访问。未提交仅表示未观测到提交。
+
+`site_url`**必填** string，`date` string，`country` string，`source` string，`device` string，`landing_page` string，`ai_only` boolean，`high_intent_only` boolean，`email_action` any / copy / click / contact_copy / contact_click / footer_click，`min_pages` integer ≥1 ≤100，`online_only` boolean，`hide_bots` boolean，`hide_low_interaction` boolean，`wa_only` boolean，`quote_only` boolean，`offset` integer ≥0 ≤500000，`limit` integer ≥1 ≤20，`reason` all / form_drop / form_error / rage / dead / high_intent_no_contact
+
+### `get_site_digest` · 只读
+
+站点简报，仅查本地归档。date 指访客和行为日期，搜索截至前天，默认7天。
+
+`site_url`**必填** string，`date` string，`days` 7 / 28，`include_ga4` boolean
 
 ### `get_live_visitors` · 只读
 

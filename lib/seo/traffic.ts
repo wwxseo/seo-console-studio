@@ -85,13 +85,15 @@ function platform(host: string) {
 function clean(value: unknown, pattern: RegExp) {
   return typeof value === 'string' && value.length <= 64 && pattern.test(value) ? value : '';
 }
-export function classify(b: Record<string, unknown>) {
-  const host =
-    typeof b.host === 'string' &&
-    b.host.length <= 180 &&
-    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(b.host)
-      ? b.host
+export function referrerHost(host: unknown) {
+  return typeof host === 'string' &&
+    host.length <= 180 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(host)
+      ? host
       : '';
+}
+export function classify(b: Record<string, unknown>) {
+  const host = referrerHost(b.host);
   const utm = clean(b.utm, /^[a-z0-9._+-]+$|^(?:豆包|微信|百度|通义千问)$/);
   const medium = clean(b.medium, /^[a-z0-9_-]+$/);
   const click = b.click === 'google' || b.click === 'bing' ? b.click : '';

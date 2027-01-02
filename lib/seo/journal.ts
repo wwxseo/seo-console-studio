@@ -41,7 +41,7 @@ async function stamp(n: Item) {
 }
 // A checkpoint belongs to the exact date and URL set. Never reuse it
 // after a scope change, or erase a complete window when an archive expires.
-async function checkpoints(env: Cloudflare.Env, user: string, site: string, notes: Item[]) {
+async function checkpoints(env: Cloudflare.Env, user: string, site: string, notes: Item[], persist = true) {
   let pending = false;
   const chunks = new Map<number, Item[]>();
   for (const n of notes) {
@@ -85,7 +85,7 @@ async function checkpoints(env: Cloudflare.Env, user: string, site: string, note
         n.statsIssue = '';
       }
     }
-    if (dirty)
+    if (dirty && persist)
       try {
         await put(env, user, key, data, current.updated);
       } catch {
@@ -206,6 +206,22 @@ export async function journal(env: Cloudflare.Env, user: string, b: Item, intern
     if (await checkpoints(env, user, site, [n])) throw new Issue(409, '复盘保存冲突，请刷新重试。');
     return { ok: true, filled, first: n.firstClick || n.firstImpression || null };
   }
+  return reviewData(env, user, site, { notes, state, updated }, true, !internal);
+}
+// MCP never dispatches the fill action, calls Google or writes review checkpoints.
+export async function readReviews(env: Cloudflare.Env, user: string, site: string) {
+  return reviewData(env, user, site, await effective(env, user, site), false, false);
+}
+async function reviewData(
+  env: Cloudflare.Env,
+  user: string,
+  site: string,
+  { notes, state, updated }: Awaited<ReturnType<typeof effective>>,
+  persist: boolean,
+  includeContext: boolean,
+) {
+  const today = dateAt();
+  const due = notes.filter((n) => dueOn(n, state, today)).map((n) => n.id);
   const warnings: string[] = [];
   if (!notes.length) return { notes, updated, warnings, due, today };
   try {
@@ -223,18 +239,19 @@ export async function journal(env: Cloudflare.Env, user: string, b: Item, intern
     n.gaps ??= {};
     n.stages ??= {};
   }
-  try {
-    await indexContext(env, user, site, notes);
-  } catch {
-    warnings.push('索引快照暂时不可用。');
-  }
-  if (!internal)
+  if (persist)
+    try {
+      await indexContext(env, user, site, notes);
+    } catch {
+      warnings.push('索引快照暂时不可用。');
+    }
+  if (includeContext)
     try {
       await queryContext(env, user, site, notes);
     } catch {
       warnings.push('关键词竞争归档暂时不可用。');
     }
-  if (await checkpoints(env, user, site, notes)) warnings.push('部分复盘快照尚未保存，请刷新重试。');
+  if (await checkpoints(env, user, site, notes, persist)) warnings.push('部分复盘快照尚未保存，请刷新重试。');
   return { notes, updated, warnings, due, today };
 }
 // One registered property per wake-up, with a lease. No new Google quota.
