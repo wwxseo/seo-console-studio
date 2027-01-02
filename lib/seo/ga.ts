@@ -137,12 +137,12 @@ function gaClock(c: Item) {
 export async function gaRead(env: Env, user: string, b: Item, mcp = false): Promise<Item & { rows: Item[] }> {
   const site = siteArg(b.site_url),
     c = await credential(env, user, site),
-    clock = gaClock(c);
+    clock = { ...gaClock(c), site_url: site };
   const { today, hour } = clock;
   const filtered = crossFilters(b.filters).length > 0;
   if (b.detail) {
     if (filtered || (b.compare && b.compare !== 'off')) throw new Issue(400, '原始归档不支持筛选或对比');
-    return { ...(await detailRead(env, user, b, mcp)), data_source: 'archive' };
+    return { ...(await detailRead(env, user, b, mcp)), site_url: site, data_source: 'archive' };
   }
   const view = b.view || 'overview',
     source = b.source ?? 'auto',

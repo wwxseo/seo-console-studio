@@ -112,6 +112,7 @@ test('complete month boundary archive aggregates numeric data without double-cou
     end_date: days[3],
     compare: 'previous',
   });
+  assert.equal(r.site_url, site);
   assert.equal(r.data_source, 'archive');
   const x = r.rows[0];
   assert.deepEqual(
@@ -143,4 +144,21 @@ test('missing dates never shift a comparison or produce a rolling average', () =
   assert.equal(series[6].now, 4);
   assert.equal(series[7].before, null);
   assert.equal(series[8].before, 6);
+});
+
+test('contact funnel uses an absolute page location and accepts repeated GA4 headers', () => {
+  const field = funnelSteps('contact')[1].filterExpression.andGroup.expressions[1].funnelFieldFilter;
+  assert.equal(field.fieldName, 'pageLocation');
+  const match = new RegExp(field.stringFilter.value);
+  for (const path of ['/products/a', '/es/collections/a', '/zh-hant/pages/b?c=1']) {
+    assert.ok(match.test('https://www.example.com' + path));
+  }
+  assert.ok(!match.test('https://www.example.com/guide?next=/products/a'));
+  const { rowsOf } = require('../lib/seo/ga-client.ts');
+  const headers = [{ name: 'activeUsers' }, { name: 'funnelStepCompletionRate' }];
+  const rows = rowsOf({
+    metricHeaders: [...headers, ...headers],
+    rows: [{ metricValues: [{ value: '32' }, { value: '0.4' }] }],
+  });
+  assert.deepEqual(rows, [{ activeUsers: 32, funnelStepCompletionRate: 0.4 }]);
 });

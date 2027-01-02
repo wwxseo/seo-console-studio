@@ -1,6 +1,6 @@
 # Search Console Studio · AI quickstart
 
-Use this guide with a local checkout or a deployed self-hosted instance. This release is v2.42.0. Read [the full MCP catalog](MCP.md) for exact schemas, [REST](API.md) for shared endpoints, and [operations](OPERATIONS.md) for collection and retention.
+Use this guide with a local checkout or a deployed self-hosted instance. This release is v2.42.1. Read [the full MCP catalog](MCP.md) for exact schemas, [REST](API.md) for shared endpoints, and [operations](OPERATIONS.md) for collection and retention.
 
 ## Connect and discover
 

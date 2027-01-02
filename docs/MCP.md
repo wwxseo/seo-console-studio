@@ -1,4 +1,4 @@
-# Search Console Studio MCP 使用手册 · v2.42.0
+# Search Console Studio MCP 使用手册 · v2.42.1
 
 自托管版完整目录共 64 项。带凭证调用 `tools/list` 查看当前连接的实际权限。完整目录包含需要额外授权的工具。
 

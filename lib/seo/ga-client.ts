@@ -114,6 +114,8 @@ export function rowsOf(raw: Item) {
       row[h.name] = r.dimensionValues[i]?.value ?? '';
     });
     ms.forEach((h: Item, i: number) => {
+      // A funnel can repeat its header list while returning just one set of values.
+      if (i >= r.metricValues.length && Object.hasOwn(row, h.name)) return;
       const v = r.metricValues[i]?.value;
       row[h.name] = v == null || v === '' ? null : Number(v);
     });
@@ -267,10 +269,11 @@ export function funnelSteps(type: string) {
             event('page_view'),
             {
               funnelFieldFilter: {
-                fieldName: 'pagePath',
+                // GA4 funnel steps support pageLocation, but reject pagePath.
+                fieldName: 'pageLocation',
                 stringFilter: {
                   matchType: 'FULL_REGEXP',
-                  value: '^/([a-z]{2}(-[a-z]{2,4})?/)?(products|collections|pages)/.*',
+                  value: '^https?://[^/?#]+/([a-z]{2}(-[a-z]{2,4})?/)?(products|collections|pages)/.*',
                 },
               },
             },

@@ -3,7 +3,7 @@
   <h1>Search Console Studio</h1>
   <p>自托管的多站点 SEO 工作台 · 搜索趋势、访客行为与改动复盘</p>
   <p>Self-hosted search analytics for teams and AI agents. Explore traffic changes, inspect landing pages and review outcomes with local data.</p>
-  <p><a href="https://github.com/wwxseo/seo-console-studio/releases/tag/v2.42.0">v2.42.0</a> · Node.js 24 · React · SQLite · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/wwxseo/seo-console-studio/releases/tag/v2.42.1">v2.42.1</a> · Node.js 24 · React · SQLite · <a href="LICENSE">MIT</a></p>
   <p><a href="#快速体验">快速体验</a> · <a href="#自己部署">自己部署</a> · <a href="#界面截图">31 张截图</a> · <a href="docs/MCP.md">MCP 手册</a> · <a href="docs/API.md">REST API</a> · <a href="docs/AI.md">AI quickstart</a></p>
 </div>
 
