@@ -1,3 +1,4 @@
+import {aiPattern as ai} from './ai-sources';
 import { analyticsToken, fetchJSON, hostname, readGoogleGrant } from './cloud-data';
 import { Issue } from './provider';
 import { type Item, localDate } from './store';
@@ -57,8 +58,6 @@ const metrics =
 const filter = (fieldName: string, value: string) => ({
   filter: { fieldName, stringFilter: { matchType: 'EXACT', value } },
 });
-const ai =
-  '(^|.*\\.)(chatgpt\\.com|chat\\.openai\\.com|gemini\\.google\\.com|perplexity\\.ai|copilot\\.microsoft\\.com|claude\\.ai|deepseek\\.com|grok\\.com|poe\\.com)$';
 export async function api(c: Item, body: Item, method = 'runReport') {
   const uri =
     'https://analyticsdata.googleapis.com/' +

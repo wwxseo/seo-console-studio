@@ -1,5 +1,5 @@
 import {behaviorReport,ingestBehavior} from './behavior';
-import { classify } from './traffic';
+import { classify, attributed } from './traffic';
 import {locate, type EdgeLocation} from './visit-location';
 import { encrypt, decrypt } from './accounts';
 import { read, put, needDB, siteArg, dateAt, localDate, type Item } from './store';
@@ -190,7 +190,7 @@ export async function visitorControl(env: Cloudflare.Env, user: string, b: Item)
     enabled,
     install,
     day,
-    visits,
+    visits: visits.map(attributed),
     cursor: rows.results.length > 100 ? rows.results[99].pref_key.slice(start.length) : '',
   };
 }

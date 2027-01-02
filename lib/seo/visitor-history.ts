@@ -1,3 +1,4 @@
+import { attributed } from './traffic';
 import { dateAt, localDate, needDB, siteArg, type Item } from './store';
 import { referrerHost } from './traffic';
 import { decrypt } from './accounts';
@@ -111,7 +112,7 @@ async function* storedVisits(env: Cloudflare.Env, user: string, site: string, ra
       const rows = await Promise.all(
         batch.results.map(async (x) => ({
           day: x.pref_key.slice(prefix.length, prefix.length + 10),
-          r: await decrypt(env, user, x.pref_key, JSON.parse(x.value)),
+          r: attributed(await decrypt(env, user, x.pref_key, JSON.parse(x.value))),
         })),
       );
       yield* rows;

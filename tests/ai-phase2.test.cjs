@@ -128,7 +128,7 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
   );
   const d = await read('get_action_queue');
   assert.deepEqual(
-    d.rows.map((r) => r.url),
+    d.rows.filter(r=>r.category!=='note_due').map((r) => r.url),
     [site + 'products/a', site + 'fr/blogs/guide/1'],
   );
   const args = { include_cooldown: true };
@@ -156,7 +156,18 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
   await set('@owned:v1:' + site, {
     notes: [{ id: 21, scope: 'all', date: day, title: '全站更新', remind_on: day }],
   });
-  assert.equal((await read('get_action_queue')).count, 0);
+  const scoped=await read('get_action_queue');
+  assert.ok(scoped.rows.some(r=>r.category==='note_due'&&!r.in_cooldown));
+  assert.ok(scoped.rows.some(r=>r.category==='conversion_bug'));
+  assert.ok(!scoped.rows.some(r=>r.category==='seo_ctr'));
+  assert.ok(scoped.cooldown_summary.skipped_count>0);
+  for(const title of ['访客追踪','结构化数据','转化入口','性能优化']){
+    await set('@owned:v1:'+site,{notes:[{id:22,scope:'all',date:day,remind_on:day,title}]});
+    const result=await read('get_action_queue');
+    assert.ok(result.rows.some(r=>r.category==='seo_ctr'));
+    assert.equal(result.rows.some(r=>r.category==='conversion_bug'),['访客追踪','结构化数据'].includes(title));
+    assert.equal((await read('get_note_reviews',{include_strategy:true})).cooldown_all,false)
+  }
   assert.equal((await read('get_action_queue', { ...args, category: 'note_due' })).count, 1);
 });
 
@@ -230,3 +241,17 @@ test('overlapping daily archives cover two 90-day periods, preserve gaps and nev
       403,
     );
 });
+
+test('AI provider aliases and subdomains match the GA4 regex, Android packages are exact',()=>{
+ const {aiProviders,aiPattern}=require('../lib/seo/ai-sources.ts');
+ const {classify}=require('../lib/seo/traffic.ts');
+ const pattern=new RegExp(aiPattern);
+ for(const [name,hosts,tags] of aiProviders){
+   for(const h of hosts.split(' ')){
+     assert.equal(classify({host:'m.'+h}).source,name);assert.ok(pattern.test('m.'+h),h);assert.ok(!pattern.test(h+'.example.org'))
+   }
+   for(const utm of tags.split(' ')){assert.ok(pattern.test(utm));assert.equal(classify({utm}).source,name)}
+ }
+ assert.equal(classify({host:'com.google.android.googlequicksearchbox'}).source,'Google 搜索');
+ assert.equal(classify({host:'com.google.android.gm'}).source,'Gmail')
+})

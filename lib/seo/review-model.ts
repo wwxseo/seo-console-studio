@@ -174,3 +174,10 @@ export function strategyRows(rows: Row[], horizon = 0) {
       median: n ? (values[mid] + values[n - 1 - mid]) / 2 : null };
   }).filter((r) => r.total);
 }
+
+export function cooldownGroup(category:string){
+ if(['访客追踪','结构化数据'].includes(category))return 'technical';
+ if(['性能优化','转化入口'].includes(category))return 'conversion';
+ if(['内容更新','标题与摘要','301 合并','多语言翻译','内链优化'].includes(category))return 'seo';
+ return null;
+}

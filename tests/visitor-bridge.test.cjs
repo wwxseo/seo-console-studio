@@ -1,3 +1,4 @@
+require('./ai-fixture.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');

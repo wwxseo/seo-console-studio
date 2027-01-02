@@ -4,6 +4,7 @@ import { pagePath, pageUrl } from './ai-url';
 import { searchArchive } from './ai-search';
 import { audience, interactions, organic } from './ai-audience';
 import { effective, dueOn } from './journal';
+import { kind,cooldownGroup } from './review-model';
 import { cooling } from './ai-reports';
 import { baseline } from './baseline';
 import { preference } from './preferences';
@@ -27,7 +28,7 @@ async function changes(env: Env, user: string, site: string, today: string) {
     all: Item[] = [];
   for (const n of notes) {
     if (n.date > today) continue;
-    const info = { id: n.id, date: n.date, title: n.title, scope: n.scope, due: dueOn(n, state, today) };
+    const info = {category:n.review?.kind||kind(n.title), id: n.id, date: n.date, title: n.title, scope: n.scope, due: dueOn(n, state, today) };
     if (n.scope === 'all') {
       all.push(info);
       continue;
@@ -43,12 +44,17 @@ async function changes(env: Env, user: string, site: string, today: string) {
     paths: groups.keys(),
     report(path: string) {
       const related = [...all, ...(groups.get(path) || [])].sort((a, b) => b.date.localeCompare(a.date));
-      const last = related[0]?.date ?? null;
+      const active=related.filter(n=>cooling(n.date,today));
+      const locks=active.filter(n=>n.scope==='specific'||['seo','conversion'].includes(cooldownGroup(n.category)||''));
+      const last = locks[0]?.date ?? related[0]?.date ?? null;
       return {
         available: true,
         last_note_date: last,
         days_since_change: last ? (Date.parse(today) - Date.parse(last)) / 86400000 : null,
-        in_cooldown: !!last && cooling(last, today),
+        in_cooldown: !!locks.length,
+        specific:locks.some(n=>n.scope==='specific'),
+        site_groups:[...new Set(locks.filter(n=>n.scope==='all').map(n=>cooldownGroup(n.category)))],
+        site_tech_notes:active.filter(n=>n.scope==='all'&&cooldownGroup(n.category)==='technical').slice(0,10),
         notes: related.slice(0, 10),
         due: related.filter((n) => n.due && (n.scope !== 'all' || !path)).map((n) => n.id),
       };
@@ -409,6 +415,7 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
     return {
       ...context,
       available: false,
+      cooldown_summary:null,
       reason: '无法确认冷却期，暂停生成行动队列',
       ...paginate([], a, 50),
     };
@@ -423,7 +430,6 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
   const queue = new Map<string, Item>();
   for (const path of paths) {
     const n = book.report(path);
-    if (n.in_cooldown && !a.include_cooldown) continue;
     const url = pageUrl(site, path || '/');
     const { items } = evaluate(
       path,
@@ -446,7 +452,8 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
             id,
             url,
             title_hint: path || '全站',
-            in_cooldown: n.in_cooldown,
+            in_cooldown:item.category!=='note_due'&&(n.specific||n.site_groups.includes(['conversion_bug','funnel_leak'].includes(item.category)?'conversion':'seo')),
+            specific_lock:n.specific,
             last_note_date: n.last_note_date,
           }
         : old;
@@ -461,15 +468,22 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
       queue.set(id, row);
     }
   }
+  const cooldown_summary={specific_locked:0,site_wide_locked:0,skipped_count:0};
   const rows = [...queue.values()]
     .filter(
       (r) =>
         (!a.priority || a.priority === 'all' || r.priority === a.priority) &&
         (!a.category || a.category === 'all' || r.category === a.category),
     )
+    .filter(r=>{
+       if(!r.in_cooldown)return true;
+       if(r.specific_lock)cooldown_summary.specific_locked++;else cooldown_summary.site_wide_locked++;
+       if(!a.include_cooldown)cooldown_summary.skipped_count++;
+       return !!a.include_cooldown;
+    })
     .sort(
       (a, b) =>
         a.priority.localeCompare(b.priority) || b.impact_score - a.impact_score || a.id.localeCompare(b.id),
     );
-  return { ...context, available: true, include_cooldown: !!a.include_cooldown, ...paginate(rows, a, 50) };
+  return { ...context, available:true, cooldown_summary, site_tech_notes:book.report('').site_tech_notes, include_cooldown: !!a.include_cooldown, ...paginate(rows, a, 50) };
 }

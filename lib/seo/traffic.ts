@@ -1,49 +1,25 @@
-// The lead context supplies a hostname, never a URL. Keep the initial session evidence immutable.
-export const aiSources = [
-  'ChatGPT',
-  'Gemini',
-  'Claude',
-  'Perplexity',
-  'Copilot',
-  'Grok',
-  'DeepSeek',
-  'Kimi',
-  '豆包',
-  '通义千问',
-  'Meta AI',
-  'You.com',
-];
+import {aiProviders} from './ai-sources';
+export {aiSources} from './ai-sources';
 const providers: [string, string, string][] = [
-  ['Gmail', 'mail.google.com', 'gmail'],
+  ['Gmail', 'com.google.android.gm mail.google.com', 'gmail'],
   ['Outlook', 'outlook.live.com outlook.office.com outlook.office365.com outlook.com', 'outlook hotmail'],
-  ['Gemini', 'gemini.google.com bard.google.com', 'gemini bard'],
-  ['ChatGPT', 'chatgpt.com chat.openai.com', 'chatgpt'],
-  ['Claude', 'claude.ai', 'claude'],
-  ['Perplexity', 'perplexity.ai', 'perplexity'],
-  ['Copilot', 'copilot.microsoft.com copilot.cloud.microsoft', 'copilot microsoft_copilot'],
-  ['Grok', 'grok.com', 'grok'],
-  ['DeepSeek', 'deepseek.com', 'deepseek'],
-  ['Kimi', 'kimi.com kimi.moonshot.cn', 'kimi'],
-  ['豆包', 'doubao.com', 'doubao 豆包'],
-  ['通义千问', 'qwen.ai qianwen.com tongyi.aliyun.com', 'qwen tongyi 通义千问'],
-  ['Meta AI', 'meta.ai', 'meta_ai metaai'],
-  ['You.com', 'you.com', 'youcom'],
+  ...aiProviders,
   ['Messenger', 'messenger.com m.me', 'messenger'],
-  ['WhatsApp', 'whatsapp.com wa.me', 'whatsapp wa'],
-  ['Telegram', 'telegram.org t.me', 'telegram tg'],
+  ['WhatsApp', 'com.whatsapp whatsapp.com wa.me', 'whatsapp wa'],
+  ['Telegram', 'org.telegram.messenger telegram.org t.me', 'telegram tg'],
   ['微信', 'weixin.qq.com wechat.com', 'wechat weixin 微信'],
-  ['Facebook', 'facebook.com fb.com fb.me', 'fb facebook'],
-  ['Instagram', 'instagram.com', 'ig instagram'],
-  ['LinkedIn', 'linkedin.com lnkd.in', 'linkedin'],
-  ['TikTok', 'tiktok.com', 'tiktok'],
+  ['Facebook', 'com.facebook.katana com.facebook.lite facebook.com fb.com fb.me', 'fb facebook'],
+  ['Instagram', 'com.instagram.android instagram.com', 'ig instagram'],
+  ['LinkedIn', 'com.linkedin.android linkedin.com lnkd.in', 'linkedin'],
+  ['TikTok', 'com.zhiliaoapp.musically tiktok.com', 'tiktok'],
   ['YouTube', 'youtube.com youtu.be', 'youtube yt'],
   [
     'Pinterest',
-    'pinterest.com pin.it pinterest.co.uk pinterest.ca pinterest.fr pinterest.de pinterest.es pinterest.it pinterest.com.au pinterest.jp pinterest.com.mx pinterest.com.br pinterest.in pinterest.pt pinterest.ch pinterest.at pinterest.nz pinterest.ph',
+    'com.pinterest pinterest.com pin.it pinterest.co.uk pinterest.ca pinterest.fr pinterest.de pinterest.es pinterest.it pinterest.com.au pinterest.jp pinterest.com.mx pinterest.com.br pinterest.in pinterest.pt pinterest.ch pinterest.at pinterest.nz pinterest.ph',
     'pinterest',
   ],
-  ['X', 'x.com twitter.com t.co', 'x twitter'],
-  ['Reddit', 'reddit.com redd.it', 'reddit'],
+  ['X', 'com.twitter.android x.com twitter.com t.co', 'x twitter'],
+  ['Reddit', 'com.reddit.frontpage reddit.com redd.it', 'reddit'],
   ['Quora', 'quora.com', 'quora'],
   ['Threads', 'threads.net threads.com', 'threads'],
   ['Bing 搜索', 'bing.com cn.bing.com m.bing.com', 'bing microsoftads microsoft_ads'],
@@ -54,7 +30,7 @@ const providers: [string, string, string][] = [
   ['DuckDuckGo 搜索', 'duckduckgo.com', 'duckduckgo ddg'],
   ['Ecosia 搜索', 'ecosia.org', 'ecosia'],
   ['Brave 搜索', 'search.brave.com', 'brave'],
-  ['Google 搜索', 'google.com', 'google'],
+  ['Google 搜索', 'com.google.android.googlequicksearchbox google.com', 'google'],
 ];
 const ads = new Map([
   ['Google 搜索', 'Google Ads'],
@@ -133,4 +109,13 @@ export function classify(b: Record<string, unknown>) {
   else if(marks.length>1&&!origin&&!utm&&!email)source='未知来源';
   const evidence=marks.length&&!utm&&!click&&!host&&!email?'点击标记':via;
   return {source,via:evidence,host,utm,medium,click,marks,conflict,inferred,restored:b.restored===true};
+}
+
+// Reclassify only unambiguous fallback records, leaving stored attribution intact.
+export function attributed(r:Record<string,any>){
+  if(r?.source==='外链推荐' && !r.utm && !r.click && !r.medium){
+    const source=platform(referrerHost(r.host));
+    if(source)return {...r,source};
+  }
+  return r;
 }

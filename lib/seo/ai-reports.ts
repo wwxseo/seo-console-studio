@@ -1,7 +1,7 @@
 import { dateAt, localDate, type Item } from './store';
 import { Issue } from './provider';
 import { dueOn, effective, readReviews } from './journal';
-import { horizons, kind, strategyRows, verdict } from './review-model';
+import { cooldownGroup, horizons, kind, strategyRows, verdict } from './review-model';
 import { liveData, paginate, safeSession, stamp } from './live-reports';
 import type { Probe } from '../../components/console/visit-analysis';
 import { visitRange } from './visitor-history';
@@ -47,7 +47,7 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
       before_after: stages[d],
       page_urls: n.page_urls || [],
       due: dueIds.has(n.id),
-      in_cooldown: cooling(n.date, today, cooldown),
+      in_cooldown: cooling(n.date, today, cooldown) && (n.scope==='specific'||['conversion','seo'].includes(cooldownGroup(category)||'')),
     });
   }
   const page = paginate(selected, { limit: 30, ...a });
@@ -95,7 +95,8 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
       ? {}
       : {
           strategy_summary: strategyRows(selected),
-          cooldown_all: active.some((n) => n.scope === 'all'),
+          cooldown_all: active.some((n) => n.scope === 'all' && cooldownGroup(n.category)==='seo'),
+          cooldown_all_categories:[...new Set(active.filter(n=>n.scope==='all').map(n=>n.category))],
           cooldown_urls: urls.slice(0, 100),
           total_cooldown_urls: urls.length,
         }),
@@ -353,7 +354,7 @@ async function notesStatus(env: Env, user: string, site: string) {
     available: true,
     as_of: today,
     due: due.length,
-    in_cooldown: notes.filter((n) => cooling(n.date, today)).length,
+    in_cooldown: notes.filter(n => cooling(n.date,today) && (n.scope==='specific'||['conversion','seo'].includes(cooldownGroup(n.review?.kind||kind(n.title))||''))).length,
     top_due: due.slice(0, 5).map(({ id, title, date }) => ({ id, title: title.slice(0, 80), date })),
   };
 }
