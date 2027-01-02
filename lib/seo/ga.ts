@@ -151,7 +151,7 @@ export async function gaControl(env: Env, user: string, b: Item) {
 export const gaTool = {
   name: 'get_ga4_report',
   description:
-    'GA4 报告，最多 500 行。seo 按路径关联 Google 自然搜索。实时和漏斗为属性级。事件不等于实际询盘。',
+    'GA4 报告，view 与 detail 二选一，offset 仅适用于 detail。实时视图不传日期。常规视图最多 500 行。seo 按路径关联 Google 自然搜索。实时和漏斗为属性级。事件不等于实际询盘。',
   inputSchema: {
     type: 'object',
     properties: {

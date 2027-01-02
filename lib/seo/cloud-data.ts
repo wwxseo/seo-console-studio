@@ -60,7 +60,7 @@ export async function cfConnect(site: string, token: string) {
   }
   throw new Issue(400, '未找到此站点的 Cloudflare 区域。请核对区域读取和分析读取权限。');
 }
-const botList = [
+export const botList = [
   'Googlebot',
   'Bingbot',
   'YandexBot',

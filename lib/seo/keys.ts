@@ -1,3 +1,4 @@
+import { version } from './version';
 import { getAccount } from './accounts';
 import { type Item, read, put, textArg } from './store';
 import { tools, writes, Issue } from './provider';
@@ -87,7 +88,7 @@ export async function serviceIdentity(req: Request, env: Cloudflare.Env, kind: '
     throw new Issue(403, '请创建允许删除与合并私有笔记的 MCP 读写密钥。');
   if (k.scope !== 'write' && (writes.has(name) || name === 'inspect_urls'))
     throw new Issue(403, '该密钥不允许写入或消耗 URL 检查配额。');
-  return getAccount(env, k.owner, k.profile);
+  return { ...await getAccount(env, k.owner, k.profile), scope:k.scope, manageNotes:!!k.manageNotes };
 }
 export const documentation = (origin: string, kind: string) => {
   const api = origin + '/api/v1';
@@ -105,7 +106,7 @@ export const documentation = (origin: string, kind: string) => {
       auth,
       access: notice,
       endpoint_pattern: 'POST /api/v1/tools/{tool_name}',
-      docs: { llms_txt: api + '/llms.txt', openapi: api + '/openapi.json' },
+      docs: { mcp_markdown: api + '/mcp.md', mcp_catalog: api + '/mcp-tools', llms_txt: api + '/llms.txt', openapi: api + '/openapi.json' },
       tool_count: tools.length,
       tools,
     };
@@ -113,7 +114,8 @@ export const documentation = (origin: string, kind: string) => {
     return [
       '# Search Console Studio · Private API v1',
       notice,
-      'Schema: ' + api + '/tools',
+      'Full MCP documentation (separate MCP key): ' + api + '/mcp.md',
+      'REST schema: ' + api + '/tools',
       'OpenAPI: ' + api + '/openapi.json',
       auth.header,
       'Content-Type: application/json',
@@ -130,7 +132,7 @@ export const documentation = (origin: string, kind: string) => {
   if (kind !== 'openapi.json') throw new Issue(404, '未找到该文档。');
   return {
     openapi: '3.1.0',
-    info: { title: 'Search Console Studio · Private API', version: '2.18.0', description: notice },
+    info: { title: 'Search Console Studio · Private API', version, description: notice },
     servers: [{ url: origin }],
     components: {
       securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Site API Key' } },

@@ -381,6 +381,7 @@ export async function behaviorReport(
   day: string,
   b: Item,
   enabled: boolean,
+  readOnly = false,
 ) {
   if (day < dateAt(-14) || day > dateAt()) throw new Issue(400, '请选择最近 15 天内的日期。');
   const start = prefix(site, day);
@@ -410,7 +411,7 @@ export async function behaviorReport(
     }
     return { ...info, ...recording };
   }
-  if (!b.cursor) await purgeBehavior(env, user);
+  if (!b.cursor && !readOnly) await purgeBehavior(env, user);
   const after = typeof b.cursor === 'string' && /^[\w-]{10,64}:[\w-]{10,64}$/.test(b.cursor) ? b.cursor : '';
   const data = await needDB(env)
     .prepare(

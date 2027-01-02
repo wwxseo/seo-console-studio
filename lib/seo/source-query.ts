@@ -307,7 +307,8 @@ export async function simpleReport(
   const current = summarize(now),
     previous = prev.length ? summarize(prev) : undefined;
   const days = span(a.start, a.end),
-    base = { site_url: q.site, days, search_type: q.channel, current_period: a, previous_period: b };
+    base = { site_url: q.site, days, search_type: q.channel, current_period: a, previous_period: b,
+      observed_days: new Set(now.map(r => r.date)).size, previous_observed_days: new Set(prev.map(r => r.date)).size };
   if (day)
     return {
       ...base,

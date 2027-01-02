@@ -1,6 +1,6 @@
 # REST API 和 MCP
 
-工作台提供 32 个通用工具和 2 个 MCP 专用笔记管理工具。网页的「MCP 工具」页面、REST 和 MCP 使用同一份 [参数定义](../lib/seo/schema.json)。这里用本机正式部署的默认地址举例。远程部署时请替换为自己的 HTTPS 域名。
+自托管版 MCP 完整目录共 58 项，包含 32 项 [REST 通用工具](../lib/seo/schema.json) 和 26 项扩展工具。请参阅 [完整 MCP 手册](MCP.md)。应用密钥实际可用的工具以授权后的 `tools/list` 为准。这里用本机正式部署的默认地址举例。远程部署时请替换为自己的 HTTPS 域名。
 
 ## 先验证访问
 
@@ -20,7 +20,9 @@ curl --fail-with-body -sS -X POST "$BASE/api/v1/tools/list_sites" \
 
 | 请求 | 返回 |
 | --- | --- |
-| `GET /api/v1/tools` | 工具清单和参数 Schema |
+| `GET /api/v1/tools` | REST 通用工具和参数 Schema |
+| `GET /api/v1/mcp.md` | MCP 使用手册 |
+| `GET /api/v1/mcp-tools` | 完整 MCP 工具目录和参数 Schema，不代表授权 |
 | `GET /api/v1/openapi.json` | OpenAPI 文档 |
 | `GET /api/v1/llms.txt` | 面向客户端的快速说明 |
 | `POST /api/v1/tools/{tool_name}` | 当前工具结果，需要 REST 专用 Bearer 令牌 |
@@ -79,7 +81,7 @@ curl --fail-with-body -sS -X POST "$BASE/api/v1/tools/query_gsc" \
 | `get_striking_distance` | 按排名区间和最小展示数筛选有优化空间的查询词。 |
 | `get_rank_tracking` | 查看已加入追踪列表的关键词、历史排名和变化状态。 |
 | `get_migration_compare` | 按迁移日期对照旧属性和新属性，按页面或搜索词找出表现变化。 |
-| `get_new_pages` | 找出在当前时段有搜索记录、上期未出现的页面。这一日期不代表发布日期。 |
+| `get_new_pages` | 找出当前有搜索记录且基线内未出现的页面。这一日期不代表发布日期。 |
 | `get_segment_trends` | 按已有的查询词或页面分组计算指标，支持逐日对照。 |
 | `get_notes` | 读取站点变更笔记。独立模式可用已采集的日数据比较变更前后，排除变更当天。 |
 | `inspect_urls` | 调用已授权的 Google 索引检查接口读取 URL 状态。会消耗额度，工作台令牌须有写入权限。 |

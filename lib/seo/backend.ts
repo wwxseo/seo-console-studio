@@ -1,3 +1,7 @@
+import { reports, readReport } from './mcp-reports';
+import { evidence } from './mcp-evidence';
+import { guide } from './mcp-guide';
+import { version } from './version';
 import { bingSources } from './bing-sources';
 import { indexNow } from './indexnow';
 import {cloudTools,cloudView} from './cloud-ops';
@@ -27,7 +31,7 @@ import { editedRead, workspaceEdit, restoreKeywords } from './workspace';
 import { graph } from './suggestions';
 import { recordKeywords, withKeywords, addedKeywords } from './tracking';
 import { baseline } from './baseline';
-import { clean, Issue, runTool, tools, writes } from './provider';
+import { validate, clean, Issue, runTool, tools, writes } from './provider';
 type Params = Record<string, any>;
 const headers = {
   'cache-control': 'private, no-store',
@@ -91,6 +95,24 @@ async function invoke(env: Cloudflare.Env, user: string, name: string, args: Par
   }
   return result;
 }
+const catalog = [
+  ...tools.map((t) => ({
+    ...t,
+    annotations: {
+      readOnlyHint: !writes.has(t.name) && t.name !== 'inspect_urls',
+      destructiveHint: t.name === 'save_topic_clusters',
+      openWorldHint: true,
+      idempotentHint: !writes.has(t.name) && t.name !== 'inspect_urls',
+    },
+  })),
+  ...noteTools,
+  gaTool,
+  ...historyTools,
+  ...cloudTools,
+  ...reports,
+];
+const mainOnly = (name: string) =>
+  cloudTools.some((t) => t.name === name) || name.startsWith('get_indexnow_');
 async function mcp(req: Request, env: Cloudflare.Env) {
   const { id, method, params } = await payload(req);
   const ok = (result: any) => json({ jsonrpc: '2.0', id, result });
@@ -101,13 +123,13 @@ async function mcp(req: Request, env: Cloudflare.Env) {
     return ok({
       supportedVersions: ['2026-07-28'],
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.18.0' },
+      serverInfo: { name: 'seo-console-studio', version },
     });
   if (method === 'initialize')
     return ok({
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {}, prompts: {} },
-      serverInfo: { name: 'seo-console-studio', version: '2.18.0' },
+      serverInfo: { name: 'seo-console-studio', version },
     });
   if (method === 'notifications/initialized') return new Response(null, { status: 202, headers });
   if (method === 'ping') return ok({});
@@ -119,49 +141,70 @@ async function mcp(req: Request, env: Cloudflare.Env) {
       return err(-32602, e.message || 'Invalid prompt');
     }
   }
-  if (method === 'tools/list')
-    return ok({
-      tools: [
-        ...tools.map((t) => ({
-          ...t,
-          annotations: {
-            readOnlyHint: !writes.has(t.name),
-            destructiveHint: t.name === 'save_topic_clusters',
-            openWorldHint: true,
-            idempotentHint: !writes.has(t.name) && t.name !== 'inspect_urls',
-          },
-        })),
-        ...noteTools,
-        gaTool,
-        ...historyTools,...cloudTools,
-      ],
+  if (method === 'tools/list') {
+    const key = usesLocalKey(req) ? await serviceIdentity(req, env, 'mcp', '') : null;
+    const available = catalog.filter((t) => {
+      if (!key) return true;
+      if (t.name === 'refresh_search_history') return false;
+      if ((key.env.profileRef || key.id.includes('::')) && mainOnly(t.name)) return false;
+      if (noteTools.some((n) => n.name === t.name)) return key.manageNotes && key.scope === 'write';
+      return key.scope === 'write' || t.annotations.readOnlyHint;
     });
+    return ok({ tools: available });
+  }
   if (method !== 'tools/call') return err(-32601, 'Unknown method');
   const name = params?.name;
   const who = usesLocalKey(req) ? await serviceIdentity(req, env, 'mcp', name) : { ...owner(req, env), env };
-  if(cloudTools.some(tool=>tool.name===name)){
-    if(who.env.profileRef||who.id.includes('::')||req.headers.has('x-seo-account'))throw new Issue(403,'请使用主账号。')
-    const data=await cloudView(who.env,who.id)
-    const value=name==='get_cloudflare_runs'?data.operations:name==='get_cloudflare_backup'?{database:data.database,capacity:data.capacity,backup:data.backup,io:data.io}:data
-    return ok({content:[{type:'text',text:JSON.stringify(value)}]})
+  if (typeof name !== 'string') return err(-32602, 'Unknown tool');
+  if (mainOnly(name) && (who.env.profileRef || who.id.includes('::') || req.headers.has('x-seo-account')))
+    throw new Issue(403, '请使用主账号。');
+  if (cloudTools.some((tool) => tool.name === name)) {
+    validate({ type: 'object', properties: {} }, params.arguments ?? {}, name);
+    const data = await cloudView(who.env, who.id);
+    const value =
+      name === 'get_cloudflare_runs'
+        ? data.operations
+        : name === 'get_cloudflare_backup'
+          ? { database: data.database, capacity: data.capacity, backup: data.backup, io: data.io }
+          : data;
+    return ok({ content: [{ type: 'text', text: JSON.stringify(value) }] });
   }
   env = await scopedSources(who.env, who.id);
-  if (historyTools.some(t=>t.name===name)) {
+  const args = params.arguments ?? {};
+  if (
+    name === 'query_gsc' &&
+    ((args.days !== undefined && args.start_date !== undefined) ||
+      (args.start_date && args.end_date && args.start_date > args.end_date))
+  )
+    return ok({
+      isError: true,
+      content: [{ type: 'text', text: '请使用 days 或 start_date，开始日期不能晚于结束日期。' }],
+    });
+  const readReply = (data: Params) =>
+    ok({ content: [{ type: 'text', text: JSON.stringify(evidence(name, args, data)) }] });
+  if (
+    reports.some((t) => t.name === name) ||
+    historyTools.some((t) => t.name === name) ||
+    name === gaTool.name
+  ) {
     try {
-      const data=await visitorHistory(env,who.id,name,params.arguments);
-      return ok({content:[{type:'text',text:JSON.stringify(data)}]});
-    } catch(e) {
-      return ok({isError:true,content:[{type:'text',text:e instanceof Issue?e.message:'访客历史读取失败，请缩短查询区间重试。'}]});
-    }
-  }
-  if (name === gaTool.name) {
-    try {
-      const data = await gaRead(env, who.id, params.arguments || {}, true);
-      return ok({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+      if (name === gaTool.name) {
+        validate(gaTool.inputSchema, args, name);
+        if (
+          (args.detail && args.view) ||
+          (!args.detail && args.offset !== undefined) ||
+          (args.view === 'realtime' && (args.start_date || args.end_date))
+        )
+          throw new Issue(400, 'view 和 detail 二选一，只有 detail 支持翻页，实时视图不接受日期。');
+        return readReply(await gaRead(env, who.id, args, true));
+      }
+      if (historyTools.some((t) => t.name === name))
+        return readReply(await visitorHistory(env, who.id, name, args));
+      return readReply(await readReport(env, who.id, name, args));
     } catch (e) {
       return ok({
         isError: true,
-        content: [{ type: 'text', text: e instanceof Issue ? e.message : 'GA4 查询失败' }],
+        content: [{ type: 'text', text: e instanceof Issue ? e.message : '查询失败，请核对连接和日期。' }],
       });
     }
   }
@@ -186,6 +229,7 @@ async function mcp(req: Request, env: Cloudflare.Env) {
       params.arguments ?? {},
       typeof id === 'string' && /^[\w.-]{15,100}$/.test(id) ? id : undefined,
     );
+    if (!writes.has(name) && typeof result !== 'string') return readReply(result);
     return ok({
       content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }],
     });
@@ -218,6 +262,10 @@ export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeL
     if (url.pathname.startsWith('/api/v1/')) {
       const path = url.pathname.slice(8);
       if (req.method === 'GET') {
+        if (path === 'mcp-tools') return json({ version, tool_count:catalog.length, tools:catalog });
+        if (path === 'mcp.md') return new Response(guide(url.origin,catalog), {
+          headers: { ...headers, 'content-type':'text/markdown;charset=utf-8' },
+        });
         const doc = documentation(url.origin, path);
         return typeof doc === 'string'
           ? new Response(doc, { headers: { ...headers, 'content-type': 'text/plain;charset=utf-8' } })

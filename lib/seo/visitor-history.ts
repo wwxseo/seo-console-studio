@@ -1,6 +1,7 @@
 import { dateAt, localDate, needDB, siteArg, type Item } from './store';
 import { decrypt } from './accounts';
-import { Issue } from './provider';
+import { Issue, validate } from './provider';
+import { contactFilters, visitorSignals, matchesEmail, emailCounts } from './visitor-filters';
 import { suspect } from '../../components/console/visit-analysis';
 
 const names: Record<string, string> = {
@@ -17,6 +18,7 @@ const names: Record<string, string> = {
   compare_visitor_periods: '与前一个等长周期或指定日期区间对比',
 };
 const fields: Item = {
+  ...contactFilters,
   site_url: { type: 'string', description: '已登记的站点完整地址，含末尾斜杠' },
   days: { type: 'integer', minimum: 1, maximum: 90, description: '含结束日，默认28天，与 start_date 二选一' },
   start_date: { type: 'string', format: 'date' },
@@ -42,7 +44,7 @@ export const historyTools = Object.entries(names).map(([name, description]) => (
   name,
   description:
     description +
-    '。仅查询本人访客历史，北京时间，最多90天。无记录日期不保证已采集。next_offset 非空时传入 offset 翻页。',
+    '。仅本人访客历史，北京时间，最多90天。默认含短访。observed_days 是筛选前有原始记录的天数，缺记录不能按零推断。联系不等于有效询盘。next_offset 非空时传入 offset 翻页。',
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   inputSchema: {
     type: 'object',
@@ -72,6 +74,14 @@ const blank = () => ({
   wa_clicks: 0,
   wa_minimum: false,
   forms: 0,
+  ai_sessions: 0,
+  form_starts: 0,
+  email_sessions: 0,
+  email_copy_sessions: 0,
+  email_click_sessions: 0,
+  contact_copy: 0,
+  contact_click: 0,
+  footer_click: 0,
 });
 type Counts = ReturnType<typeof blank>;
 function stats(c: Counts) {
@@ -94,6 +104,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     Object.keys(input).some((k) => !Object.hasOwn(tool.inputSchema.properties, k))
   )
     invalid();
+  validate(tool.inputSchema, input, name);
   const site = siteArg(input.site_url),
     end = localDate(input.end_date ?? dateAt());
   const { days = 28, offset = 0, limit = 30 } = input;
@@ -143,6 +154,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     const groups = new Map<string, Counts>(),
       total = blank(),
       detail: Item[] = [],
+      observed = new Set<string>(),
       seen = new Set<string>();
     const get = (k: string) => {
       let c = groups.get(k);
@@ -171,6 +183,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
         })),
       );
       for (const { day, r } of rows) {
+        observed.add(day);
         const pages: Item[] = r.pages,
           entry = pages[0],
           source = r.source || '未知来源',
@@ -185,10 +198,9 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
         const events = new Set<string>(pages.flatMap((p) => p.events));
         if (input.wa_only && !events.has('WhatsApp')) continue;
         const seconds = pages.reduce((n, p) => n + p.seconds, 0);
-        const intent =
-          events.size > 0 ||
-          seconds >= 180 ||
-          new Set(pages.filter((p) => p.path.includes('/products/')).map((p) => p.path)).size >= 2;
+        const { intent, ai, email } = visitorSignals(r, events, seconds);
+        if ((input.ai_only && !ai) || (input.high_intent_only && !intent) ||
+            pages.length < (input.min_pages ?? 1) || !matchesEmail(events, email, input.email_action)) continue;
         const bot = !!suspect(r.pages, r.automatedClient);
         const hour = stamp(entry.at).slice(11, 13) + ':00',
           slot = new Date(stamp(entry.at).slice(0, 10)).getUTCDay() + '-' + hour;
@@ -248,6 +260,14 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
           c.seconds += seconds;
           c.single_page += Number(pages.length === 1);
           c.high_intent += Number(intent);
+          c.ai_sessions += Number(ai);
+          c.form_starts += Number(events.has('开始填表'));
+          c.email_sessions += Number(matchesEmail(events, email, 'any'));
+          c.email_copy_sessions += Number(events.has('复制邮箱'));
+          c.email_click_sessions += Number(events.has('点击邮箱'));
+          c.contact_copy += email.contact_copy;
+          c.contact_click += email.contact_click;
+          c.footer_click += email.footer_click;
           c.suspected_bots += Number(bot);
           c.contacts += Number(events.size > 0);
           c.forms += Number(events.has('提交表单'));
@@ -274,7 +294,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
                 device: r.device,
                 source,
                 repeat: r.repeat,
-                high_intent: intent,
+                high_intent: intent, ai, email_actions: email,
                 suspected_bot: bot,
                 views: pages.length,
                 seconds,
@@ -285,7 +305,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
                   path: p.path,
                   at: stamp(p.at),
                   seconds: p.seconds,
-                  events: p.events,
+                  events: p.events, email_actions: emailCounts([p]),
                   ...(input.wa_only && p.events.includes('WhatsApp')
                     ? { wa_clicks: p.waClicks || 1, wa_minimum: !p.waClicks }
                     : {}),
@@ -332,11 +352,13 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
       sorted.sort((a, b) => b[1].sessions - a[1].sessions || a[0].localeCompare(b[0]));
     const rows = sessions
       ? detail
-      : sorted.slice(offset, offset + limit).map(([key, c]) => ({ key, ...stats(c) }));
+      : sorted.slice(offset, offset + limit).map(([key, c]) => ({
+          key, ...stats(c), ...(name === 'get_visitor_summary' ? { has_records: observed.has(key) } : {}),
+        }));
     const count = sessions ? total.sessions : groups.size;
     return {
       ...range,
-      ...(compare ? { daily: Array.from(daily, ([key, c]) => ({ key, ...stats(c) })) } : {}),
+      ...(compare ? { daily: Array.from(daily, ([key, c]) => ({ key, ...stats(c), has_records: observed.has(key) })) } : {}),
       ...(name === 'get_visitor_hours'
         ? {
             carry,
@@ -346,6 +368,8 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
         : {}),
       ...(name === 'get_visitor_conversions' ? { funnel } : {}),
       days_with_records: seen.size,
+      observed_days: observed.size,
+      days_without_records: Array.from({ length: range.days }, (_, i) => dateAt(i, range.start)).filter(day => !observed.has(day)),
       excluded_bots: excluded,
       total: stats(total),
       rows,

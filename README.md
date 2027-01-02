@@ -340,6 +340,7 @@ MCP 使用 `/mcp`。在「设置 → MCP 服务」另建一枚应用密钥。两
 
 MCP 另有两个私有笔记管理工具。使用应用密钥时需要在创建 MCP 读写密钥时勾选「允许删除与合并私有笔记」。已有密钥权限不变。
 
+- [MCP 使用手册与 58 项工具目录](docs/MCP.md)。部署后可从 `/api/v1/mcp.md` 和 `/api/v1/mcp-tools` 获取当前版本的说明与完整参数。带密钥的 `tools/list` 按权限过滤。先检查数据覆盖和 `data_quality.warnings`，处理空值和分页。
 - [32 项通用工具的中文说明、REST 示例和 MCP 接入](docs/API.md)
 - [本机工具结构](http://127.0.0.1:3470/api/v1/tools) · [本机 OpenAPI](http://127.0.0.1:3470/api/v1/openapi.json) · [本机客户端说明](http://127.0.0.1:3470/api/v1/llms.txt)
 

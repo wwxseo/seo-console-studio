@@ -15,6 +15,7 @@ import {
 import schema from '@/lib/seo/schema.json';
 import {
   loadData,
+  request,
   mutate,
   download,
   num,
@@ -49,9 +50,21 @@ import {
   Empty,
   Ext,
 } from './ui';
-const catalog: Obj[] = schema;
+const common = new Set(schema.map(t => t.name));
 const writes = new Set(['create_note', 'add_rank_tracking_keywords', 'save_topic_clusters']);
+const restricted = new Set([...writes,'apply_note_change','refresh_search_history','inspect_urls']);
 export const titles: Record<string, string> = {
+  get_live_visitors: '实时访客', get_page_behavior: '页面行为与漏斗',
+  get_indexnow_status: 'IndexNow 自动推送状态', get_indexnow_receipts: 'IndexNow 提交回执',
+  get_bing_history: 'Bing 历史明细', get_yandex_history: 'Yandex 历史明细',
+  get_yandex_search: 'Yandex 搜索趋势', get_index_coverage: '索引检查样本',
+  get_cloudflare_crawlers: '爬虫请求', get_merchant_report: 'Merchant Center 报告',
+  get_ga4_report: 'Google Analytics 报告', get_visitor_summary:'每日访客',
+  get_visitor_sessions:'访客会话',get_visitor_sources:'进站来源',get_visitor_countries:'访客地区',
+  get_visitor_paths:'访问路径',get_landing_page_performance:'落地页表现',get_visitor_conversions:'联系行为',
+  get_visitor_hours:'分时访客',get_visitor_quality:'访客质量',compare_visitor_periods:'访客周期对比',
+  get_cloudflare_status:'采集与备份状态',get_cloudflare_runs:'定时任务记录',get_cloudflare_backup:'备份与容量',
+  preview_note_change:'预览笔记变更',apply_note_change:'应用笔记变更',refresh_search_history:'刷新采集',
   list_sites: '站点列表',
   get_dashboard: 'GSC 总览',
   get_site_sparkline: '站点流量趋势',
@@ -150,6 +163,25 @@ const rowsOf = (v: any) =>
   !Array.isArray(v) ? [] : v.map((t) => (typeof t === 'object' && t && !Array.isArray(t) ? t : { value: t }));
 export function ToolsPanel() {
   const tx = useText();
+  const [catalog, setCatalog] = useState<Obj[]>(schema);
+  const [error, setError] = useState(false);
+  const writeCount = catalog.filter((t) => restricted.has(t.name)).length;
+  useEffect(() => {
+    let active = true;
+    request('v1/mcp-tools')
+      .then((data) => {
+        if (!active) return;
+        setCatalog(data.tools);
+        const target = new URLSearchParams(location.search).get('tool');
+        if (target && data.tools.some((t: Obj) => t.name === target)) selectTool(target);
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const w = useWork(),
     [q, set] = useState(''),
     [name, selectTool] = useState(() => {
@@ -174,27 +206,33 @@ export function ToolsPanel() {
   };
   const matches = catalog.filter(
     (t) =>
-      (mode === 'all' || writes.has(t.name) === (mode === 'write')) &&
-      (titles[t.name] + ' ' + tx(titles[t.name]) + ' ' + t.name).toLowerCase().includes(q.trim().toLowerCase()),
+      (mode === 'all' || restricted.has(t.name) === (mode === 'write')) &&
+      (titles[t.name] + ' ' + tx(titles[t.name] || t.name) + ' ' + t.name)
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
   );
   return (
     <div className="stack">
       <div className="toolsbar">
         <h1>{tx('MCP 工具')}</h1>
         <span className="pill">{catalog.length}</span>
+        <a className="link" href="/api/v1/mcp.md" download>
+          Markdown
+        </a>
+        {error && <span className="fine">完整目录暂不可用，仅展示通用工具</span>}
         <div className="grow" />
         <Seg
           options={[
             ['all', '全部'],
-            ['read', '只读 29'],
-            ['write', '写入 3'],
+            ['read', '只读 ' + (catalog.length - writeCount)],
+            ['write', '写入或消耗配额 ' + writeCount],
           ]}
           value={mode}
           onChange={(m) => {
             view(m);
             set('');
-            if (m === 'write' && !writes.has(name)) pick('create_note');
-            if (m === 'read' && writes.has(name)) pick('list_sites');
+            if (m === 'write' && !restricted.has(name)) pick('create_note');
+            if (m === 'read' && restricted.has(name)) pick('list_sites');
           }}
         />
       </div>
@@ -211,8 +249,10 @@ export function ToolsPanel() {
                 onClick={() => pick(t.name)}
               >
                 <div className="between">
-                  <span>{tx(titles[t.name])}</span>
-                  {writes.has(t.name) && <span className="orange fine">{tx('写入')}</span>}
+                  <span>{tx(titles[t.name] || t.name)}</span>
+                  {restricted.has(t.name) && (
+                    <span className="orange fine">{tx(t.name === 'inspect_urls' ? '消耗配额' : '写入')}</span>
+                  )}
                 </div>
                 <code>{t.name}</code>
               </button>
@@ -221,7 +261,19 @@ export function ToolsPanel() {
           </div>
         </div>
         <div className="stack">
-          <ToolForm key={name + w.site} spec={catalog.find((t) => t.name === name)!} />
+          {common.has(name) ? (
+            <ToolForm key={name + w.site} spec={catalog.find((t) => t.name === name)!} />
+          ) : (
+            <section className="card p16 stack">
+              <h2>{tx(titles[name] || name)}</h2>
+              <code>{name}</code>
+              <p>{catalog.find((t) => t.name === name)?.description}</p>
+              <p className="fine">MCP 专用工具，请在已授权客户端调用。实际可用范围以 tools/list 为准。</p>
+              <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {JSON.stringify(catalog.find((t) => t.name === name)?.inputSchema, null, 2)}
+              </pre>
+            </section>
+          )}
         </div>
       </div>
     </div>

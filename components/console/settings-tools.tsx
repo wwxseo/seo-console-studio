@@ -462,6 +462,7 @@ export function MCPSettings() {
         <p className="fine">{tx('连接本站的 MCP 服务，供支持自定义请求头的 AI 客户端使用。')}</p>
       </div>
       <Code s={endpoint} />
+      <a className="link" href="/api/v1/mcp.md" download>下载 MCP 使用手册（Markdown）</a>
       <div className="stack tight">
         <h3>{tx('怎么连接')}</h3>
         <div>

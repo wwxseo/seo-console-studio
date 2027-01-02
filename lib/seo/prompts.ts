@@ -89,7 +89,7 @@ export function renderPrompt(name: string, args: Record<string, string> = {}) {
         ...data,
       }),
     tasks[name],
-    '注明属性、日期范围、搜索类型、过滤条件、截断情况和数据缺口。CTR 由总点击除以总展示计算，排名按展示加权。报告只汇总和对比实际数字，不给优化建议，不推测原因。',
+    '先核对 data_quality、分页、归档覆盖和缺失日期。缺失或未上榜不能按零补齐，样本不能外推全站，口径不同或周期不完整时停止计算变化率。注明属性、日期范围、搜索类型、过滤条件、截断情况和数据缺口。CTR 由总点击除以总展示计算，排名按展示加权。报告只汇总和对比实际数字，不给优化建议，不推测原因。',
   ].join('\n');
   return { description: template.description, messages: [{ role: 'user', content: { type: 'text', text } }] };
 }

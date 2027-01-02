@@ -187,6 +187,7 @@ export async function bingData(c: Item, name: string, a: Item) {
     ...meta,
     ...range,
     traffic_days:data.filter(r=>inside(r.date,range.period)).length,
+    prev_traffic_days: data.filter(r=>inside(r.date,range.previous_period)).length, prev_position_days:old.points.size,
     position_source:now.source, position_days:now.points.size, position_samples:now.count,
     position_impressions:now.weight, prev_position_source:old.source,
     summary: {...compared(daily, range),

@@ -16,7 +16,7 @@ export class Issue extends Error {
 const fail = (message: string): never => {
   throw new Issue(400, message);
 };
-function validate(schema: Item, value: any, key: string, depth = 0) {
+export function validate(schema: Item, value: any, key: string, depth = 0) {
   if (depth > 10) fail('参数层级过多');
   if (schema.oneOf) {
     for (const s of schema.oneOf) {

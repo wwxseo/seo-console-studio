@@ -1647,7 +1647,7 @@ test('Visitor MCP authenticated reports, pagination, period comparison and priva
  for(let i=0;i<101;i++)await seed('u1',day,i)
  await seed('u2',day,1);await seed('u1',dateAt(-2),1)
  const before=env.sql.prepare('select count(*) as n from preferences').get().n
- const list=(await (await call(env,'/mcp',{method:'tools/list',id:1,jsonrpc:'2.0'})).json()).result.tools.filter(t=>/visitor|landing_page_performance/.test(t.name))
+ const list=(await (await call(env,'/mcp',{method:'tools/list',id:1,jsonrpc:'2.0'})).json()).result.tools.filter(t=>t.name!=='get_live_visitors' && /visitor|landing_page_performance/.test(t.name))
  assert.equal(list.length,10)
  const args={site_url,end_date:day,days:1}
  const run=(name,filters=args)=>({method:'tools/call',id:2,jsonrpc:'2.0',params:{name,arguments:filters}})
@@ -2122,4 +2122,326 @@ test('email slots follow contact events and merge by page without double countin
   visit = mergeVisit(visit,{...payload,pid:'page-sample-2',path:'/',events:['点击邮箱'],emailActions:{contact_copy:1,footer_click:2}},at+1);
   assert.deepEqual(visit.pages[1].emailActions, {footer_click:2});
   assert.equal(visit.pages[1].waClicks,undefined);
+});
+
+test('MCP discovery, docs and read key permissions match the actual dispatch table', async () => {
+  const env = environment(),
+    { manageKeys } = require('../lib/seo/keys.ts');
+  const { version } = require('../lib/seo/version.ts');
+  const req = async (method, params = {}, headers = {}) =>
+    (await call(env, '/api/mcp', { id: 1, jsonrpc: '2.0', method, params }, headers)).json();
+  const { result } = await req('initialize');
+  assert.equal(result.serverInfo.version, version);
+  assert.equal((await req('server/discover')).result.serverInfo.version, version);
+  const catalog = await (await call(env, '/api/v1/mcp-tools')).json();
+  assert.equal(catalog.version, version);
+  assert.deepEqual(catalog.tools, (await req('tools/list')).result.tools);
+  const guide = await (await call(env, '/api/v1/mcp.md')).text();
+  assert.ok(guide.includes(version) && guide.includes('/api/mcp'));
+  assert.equal(new Set(catalog.tools.map((t) => t.name)).size, catalog.tool_count);
+  for (const t of catalog.tools) assert.ok(guide.includes(t.name), t.name);
+  const key = await manageKeys(env, 'u1', {
+    action: 'create',
+    scope: 'read',
+    kind: 'mcp',
+    confirmed: true,
+    updated: 0,
+    name: 'test',
+  });
+  const hdr = { authorization: 'Bearer ' + key.token };
+  const list = (await req('tools/list', {}, hdr)).result.tools;
+  assert.equal(list.length, 52);
+  for (const name of [
+    'create_note',
+    'inspect_urls',
+    'apply_note_change',
+    'preview_note_change',
+    'refresh_search_history',
+  ]) {
+    assert.ok(!list.some((t) => t.name === name));
+    const denied = await call(
+      env,
+      '/api/mcp',
+      { method: 'tools/call', id: 3, jsonrpc: '2.0', params: { name, arguments: {} } },
+      hdr,
+    );
+    if (name === 'refresh_search_history' && !catalog.tools.some((t) => t.name === name))
+      assert.equal((await denied.json()).error.code, -32602);
+    else assert.equal(denied.status, 403, name);
+  }
+  assert.ok(list.some((t) => t.name === 'get_live_visitors'));
+  assert.ok(!guide.includes(key.token));
+});
+test('MCP filters live and historical sessions, distinguishes unobserved days and never discloses replay payloads', async () => {
+  const env = environment(),
+    { put, dateAt } = require('../lib/seo/store.ts'),
+    { encrypt } = require('../lib/seo/accounts.ts');
+  const day = dateAt(),
+    now = Date.now(),
+    sid = 'test-session-0001',
+    pid = 'test-page-0001';
+  await put(env, 'u1', '@sites:registry:v1', { independent: true, entries: [{ site: site_url }] }, 0);
+  const run = async (name, extra = {}) =>
+    (
+      await (
+        await call(env, '/mcp', {
+          method: 'tools/call',
+          id: 2,
+          jsonrpc: '2.0',
+          params: { name, arguments: { site_url, ...extra } },
+        })
+      ).json()
+    ).result;
+  const read = async (name, extra) => {
+    const r = await run(name, extra);
+    const text = r.content[0].text;
+    assert.ok(!r.isError, text);
+    assert.doesNotMatch(text, /192\.0\.2|test-session|test-page|secret-frame|"ip"|"sid"|"install"/);
+    return JSON.parse(text);
+  };
+  assert.equal((await call(env, '/api/visitors', { action: 'enable', site_url })).status, 200);
+  const save = async (key, row) => put(env, 'u1', key, await encrypt(env, 'u1', key, row), 0);
+  for (const [i, events, emailActions] of [
+    [1, ['点击邮箱', 'WhatsApp'], { footer_click: 2 }],
+    [2, [], {}],
+    [3, ['复制邮箱'], {}],
+  ]) {
+    const id = 'test-session-000' + i;
+    await save('@visits:' + encodeURIComponent(site_url) + ':' + day + ':' + id, {
+      sid: id,
+      ip: '192.0.2.1',
+      last: i === 1 ? now : now - 240000,
+      source: i === 1 ? 'ChatGPT' : '直接访问',
+      country: 'US',
+      device: '手机',
+      pages: [{ id: pid, path: '/pages/contact', events, emailActions, seconds: 4, at: now - 245000 }],
+    });
+  }
+  await save('@behavior:' + day + ':' + encodeURIComponent(site_url) + ':' + sid + ':' + pid, {
+    sid,
+    pid,
+    path: '/pages/contact',
+    depth: 700,
+    targets: [[1, 1, 2]],
+    clicks: [[1, 1]],
+    blob: 'secret-frame',
+    replay: true,
+  });
+  const live = await read('get_live_visitors', {
+    online_only: true,
+    high_intent_only: true,
+    ai_only: true,
+    email_action: 'footer_click',
+    wa_only: true,
+  });
+  assert.equal(live.raw_sessions, 3);
+  assert.equal(live.excluded_low_interaction, 1);
+  assert.equal(live.total.online, 1);
+  assert.equal(live.rows[0].email_actions.footer_click, 2);
+  assert.equal(live.rows[0].wa_minimum, true);
+  const replay = await read('get_live_visitors', { replay_only: true });
+  assert.equal(replay.total.sessions, 2);
+  assert.equal(replay.count, 1);
+  assert.equal((await read('get_live_visitors', { hide_low_interaction: false })).count, 3);
+  assert.equal((await read('get_page_behavior', { quote_only: true })).rows[0].scroll_50, 1);
+  assert.deepEqual(
+    (
+      await read('get_page_behavior', { view: 'funnel', steps: [{ kind: '进站' }, { kind: '询价点击' }] })
+    ).rows.map((r) => r.sessions),
+    [2, 1],
+  );
+  const history = await read('get_visitor_summary', { days: 2, email_action: 'contact_copy' });
+  assert.equal(history.observed_days, 1);
+  assert.equal(history.days_with_records, 0);
+  assert.equal(history.rows[0].sessions, null);
+  assert.equal(history.rows[1].sessions, 0);
+  assert.equal((await read('get_visitor_sessions', { days: 1, email_action: 'copy' })).count, 1);
+  assert.equal((await read('get_visitor_summary', { days: 1 })).total.footer_click, 2);
+  for (const [name, args] of [
+    ['get_live_visitors', { action: 'enable' }],
+    ['get_live_visitors', { date: dateAt(-1), online_only: true }],
+    ['get_page_behavior', { view: 'funnel' }],
+    ['get_visitor_sessions', { email_action: 'mail' }],
+    ['get_ga4_report', { detail: 'events', view: 'events' }],
+    ['get_indexnow_status', { action: 'scan' }],
+    ['get_index_coverage', { site_url: 'https://other.example.com/' }],
+    ['get_bing_history', { kind: 'collectDetails' }],
+  ])
+    assert.equal((await run(name, args)).isError, true, name);
+  assert.equal((await read('get_index_coverage')).indexed_pct, null);
+  assert.equal((await read('get_indexnow_status')).configured, false);
+  assert.equal((await read('get_indexnow_receipts')).rows.length, 0);
+});
+test('MCP evidence separates partial rankings, missing samples and invalid CTR from real zeros', () => {
+  const { evidence } = require('../lib/seo/mcp-evidence.ts');
+  const result = evidence(
+    'get_bing_search',
+    { days: 28 },
+    {
+      traffic_days: 28,
+      prev_traffic_days: 27,
+      position_days: 4,
+      position_source: 'pages',
+      prev_position_source: 'pages',
+      summary: { position: 4, position_change: -1, click_change_pct: 3 },
+      queries: [{ clicks: 3, impressions: 1, ctr: 300, prev_clicks: 0, prev_impressions: 0 }],
+      lost_pages: [{ clicks: 0, impressions: 0, click_change_pct: -100 }],
+      daily: [{ clicks: 0, impressions: 40, ctr: 0 }],
+    },
+  );
+  assert.equal(result.queries[0].ctr, null);
+  assert.equal(result.queries[0].clicks, 3);
+  assert.equal(result.queries[0].prev_clicks, null);
+  assert.equal(result.lost_pages[0].click_change_pct, null);
+  assert.equal(result.summary.position_change, null);
+  assert.equal(result.summary.click_change_pct, null);
+  assert.equal(result.summary.position, 4);
+  assert.equal(result.daily[0].ctr, 0);
+  assert.ok(result.data_quality.warnings.length >= 3);
+  assert.equal(
+    evidence('query_gsc', { start_row: 10 }, { has_more: true, rows: [{}, {}] }).data_quality.next_start_row,
+    12,
+  );
+  assert.equal(
+    evidence('get_ga4_report', { detail: 'events', offset: 6 }, { limited: true, rows: [{}] }).next_offset,
+    7,
+  );
+  const compare = evidence(
+    'compare_visitor_periods',
+    {},
+    {
+      observed_days: 1,
+      days_without_records: ['2026-12-24'],
+      days: 2,
+      previous: { days: 2 },
+      change: { sessions: -1 },
+    },
+  );
+  assert.equal(compare.change, null);
+});
+test('MCP platform reports use only the active site binding and never forward raw credentials', async () => {
+  const env = environment(),
+    { put, dateAt } = require('../lib/seo/store.ts'),
+    { encrypt } = require('../lib/seo/accounts.ts');
+  const day = dateAt(-3),
+    secret = 'mock-credential-not-returned';
+  await put(env, 'u1', '@sites:registry:v1', { independent: true, entries: [{ site: site_url }] }, 0);
+  const key = '@bindings:' + site_url;
+  const providers = {
+    bing: { sites: [site_url] },
+    yandex: { user: 'u1', sites: [{ url: site_url, id: '1' }] },
+    cloudflare: { host: 'www.example.com', zone: 'demo' },
+    gmc: { account: '1234567890', method: 'token' },
+  };
+  const bindings = {};
+  for (const [provider, info] of Object.entries(providers))
+    bindings[provider] = {
+      sealed: await encrypt(env, 'u1', key + '|' + provider, { ...info, token: secret }),
+    };
+  await put(env, 'u1', key, bindings, 0);
+  const get = async (name, args) => {
+    const r = (
+      await (
+        await call(env, '/mcp', {
+          id: 2,
+          method: 'tools/call',
+          params: { name, arguments: { site_url, ...args } },
+        })
+      ).json()
+    ).result;
+    const data = r.content[0].text;
+    assert.ok(!r.isError, name + ' ' + data);
+    assert.ok(!data.includes(secret) && !data.includes('1234567890'));
+    return JSON.parse(data);
+  };
+  const original = global.fetch;
+  let reads = 0;
+  try {
+    global.fetch = async (url, opts) => {
+      reads++;
+      if (String(url).includes('graphql'))
+        return Response.json({
+          data: {
+            viewer: {
+              zones: [
+                { b0: [{ count: 3, dimensions: { clientRequestPath: '/demo', edgeResponseStatus: 200 } }] },
+              ],
+            },
+          },
+        });
+      if (String(url).includes('reports:search'))
+        return Response.json({
+          results: [{ productPerformanceView: { offerId: 'example', clicks: 2, impressions: 50 } }],
+        });
+      if (String(url).includes('search-queries/all/history'))
+        return Response.json({
+          indicators: { TOTAL_CLICKS: [{ date: day, value: 0 }], TOTAL_SHOWS: [{ date: day, value: 15 }] },
+        });
+      throw new Error('unexpected remote access');
+    };
+    for (const name of ['get_bing_history', 'get_yandex_history']) {
+      const d = await get(name, { days: 7, compare: true });
+      assert.equal(d.complete, false);
+      assert.equal(d.observed, 0);
+      assert.equal(d.rows.length, 0);
+    }
+    assert.equal(reads, 0);
+    const ya = await get('get_yandex_search', { days: 2, end_date: day });
+    assert.equal(ya.observed, 1);
+    assert.equal(ya.daily[0].clicks, null);
+    assert.equal(ya.daily[1].clicks, 0);
+    assert.equal((await get('get_cloudflare_crawlers', { days: 1 })).rows[0].visits, 3);
+    assert.equal((await get('get_merchant_report', { days: 28 })).rows[0].ctr, 4);
+    assert.equal(reads, 3);
+  } finally {
+    global.fetch = original;
+  }
+});
+test('MCP comparison rules preserve complete results, flag missing coverage and ignore empty error lists', () => {
+  const { evidence } = require('../lib/seo/mcp-evidence.ts');
+  const dash = evidence(
+    'get_dashboard',
+    {},
+    { days: 7, observed_days: 6, previous_observed_days: 7, totals: { click_change_pct: 50, clicks: 30 } },
+  );
+  assert.equal(dash.totals.click_change_pct, null);
+  assert.equal(dash.totals.clicks, 30);
+  const portfolio = evidence(
+    'get_portfolio_summary',
+    {},
+    {
+      comparable_sites: 0,
+      evaluated_sites: 1,
+      sites: [{ partial: true, has_data: true, clicks_delta: 5 }],
+      totals: { clicks_delta: 5 },
+    },
+  );
+  assert.equal(portfolio.sites[0].clicks_delta, null);
+  assert.equal(portfolio.totals.clicks_delta, null);
+  const gsc = evidence(
+    'query_gsc',
+    { dimensions: ['date'] },
+    {
+      start_date: '2025-01-01',
+      end_date: '2025-01-03',
+      rows: [{ date: '2025-01-01' }, { date: '2025-01-03' }],
+    },
+  );
+  assert.deepEqual(gsc.data_quality.days_without_rows, ['2025-01-02']);
+  assert.deepEqual(evidence('get_decay_map', {}, { partial_failure: [] }).data_quality.warnings, []);
+  const ok = evidence(
+    'get_bing_search',
+    { days: 7 },
+    {
+      traffic_days: 7,
+      prev_traffic_days: 7,
+      position_days: 7,
+      prev_position_days: 7,
+      position_source: 'traffic',
+      prev_position_source: 'traffic',
+      summary: { position_change: -2, click_change_pct: 10 },
+    },
+  );
+  assert.equal(ok.summary.position_change, -2);
+  assert.equal(ok.summary.click_change_pct, 10);
 });
