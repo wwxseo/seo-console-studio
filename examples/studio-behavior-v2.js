@@ -218,7 +218,7 @@ window.studioBehaviorV2 = ({ endpoint, install, sid, pid, path, shop, allowed, r
         fixed ? 1 : 0,
       ]);
       dirty = true;
-      signals.click(el, clicks.length - 1, x, y, h);
+      signals.click(el, clicks.length - 1, x, y, h, e.target);
     },
     options,
   );

@@ -176,3 +176,57 @@ test('action prompts validate required arguments, preserve numeric templates and
   }
   assert.match(renderPrompt('site_summary', {}).messages[0].content.text, /不给优化建议/);
 });
+
+test('overlapping daily archives cover two 90-day periods, preserve gaps and never trigger network calls', async (t) => {
+  const { env, user, site, archive, read, request } = await fixture();
+  const network = t.mock.method(globalThis, 'fetch', () => {
+    throw Error('unexpected network call');
+  });
+  const path = '/ja/products/check',
+    page = site + path.slice(1);
+  for (let i = 0; i <= 173; i++) {
+    const end = dateAt(-2 - i),
+      start = dateAt(-6, end);
+    const rows = Array.from({ length: 7 }, (_, j) => ({
+      date: dateAt(-j, end),
+      page,
+      clicks: 1,
+      impressions: 10,
+      position: 6,
+    }));
+    await archive(
+      'pageDays',
+      rows.concat(rows.filter((r) => r.date !== dateAt(-5)).map((r) => ({ ...r, page: page + '-gap' }))),
+      start,
+      end,
+    );
+  }
+  const insert = env.sql.prepare(
+    'INSERT INTO indexnow_receipts(owner,site,path,stamp,at,lang,state,code) VALUES(?,?,?,?,?,?,?,?)',
+  );
+  insert.run(user, site, path, 0, 1000, 'ja', 'failed', 403);
+  insert.run(user, site, path + '/', 1, 2000, 'ja', 'accepted', 202);
+  insert.run(user + '-other', site, path, 2, 3000, 'ja', 'failed', 429);
+  const before = env.sql.prepare('SELECT total_changes() n').get().n;
+  const r = await read('get_page_360', { page_url: path, days: 90 });
+  assert.equal(r.search_gsc.current.clicks, 90);
+  assert.equal(r.search_gsc.previous.clicks, 90);
+  assert.equal(r.search_gsc.changes.clicks_pct, 0);
+  assert.equal(r.indexing.indexnow.code, 202);
+  const gap = await read('get_page_360', { page_url: path + '-gap', days: 90 });
+  assert.equal(gap.search_gsc.current.observed, 89);
+  assert.equal(gap.search_gsc.changes, null);
+  await read('get_action_queue', { days: 90 });
+  assert.equal(network.mock.callCount(), 0);
+  assert.equal(env.sql.prepare('SELECT total_changes() n').get().n, before);
+  for (const name of ['get_page_360', 'get_action_queue'])
+    assert.equal(
+      (
+        await request(name, {
+          site_url: 'https://other.example.org/',
+          ...(name === 'get_page_360' ? { page_url: '/' } : {}),
+        })
+      ).status,
+      403,
+    );
+});

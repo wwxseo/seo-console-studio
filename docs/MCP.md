@@ -62,6 +62,28 @@ get_action_queue 按 P0 至 P3 排序，同类同页合并。分数为异常次�
 
 诊断提示词 weekly_action_review、page_360_audit、note_retrospective 均需 site_url，单页还需 page_url。原有四个核数模板不变。
 
+行为采集 V4.1 同时接受 signals.v=1 和 2。旧记录缺少校验原因。新字段仅显示枚举、可选静态别名 fieldTag 和累计校验类别 error_reasons，不含表单输入值或浏览器错误原文。空数组不证明没有报错。灯箱与缩放区域正常计点击，排除怒点。
+
+get_visitor_quality 与 get_site_digest 的 probe_groups 仅含路径、国家、设备和次数。按北京时间逐日判断，限直接访问同一非首页路径的单页零秒无事件会话，至少 5 次。分组在过滤前统计，可用 hide_bots 排除疑似流量。保留原始数据，避免将重复探测解释为客户需求。
+
+### 查看访客质量和重复探针
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_visitor_quality",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "days": 7,
+      "hide_bots": false
+    }
+  }
+}
+```
+
 ### 检查单页证据
 
 ```json

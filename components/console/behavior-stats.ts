@@ -16,14 +16,15 @@ export function mapY(
     return Math.min(1000, (y * clickHeight) / height);
   return y;
 }
+export type FieldTuple = [number, number, number, number, number, number, number, number?, string?];
 export type Signals = {
-  v: 1;
+  v: 1 | 2;
   heights?: number[];
   light: boolean;
   rage: number[];
   dead: number[];
   moves: number[][];
-  fields: number[][];
+  fields: FieldTuple[];
   submitted: number[];
 };
 export const actions = [
@@ -129,14 +130,44 @@ export function friction(rows: Row[], kind: 'rage' | 'dead') {
     .filter((r) => r.count)
     .sort((a, b) => b.affected.size - a.affected.size || b.count - a.count);
 }
-const categories = ['其他', '邮箱', '电话', '公司', '国家或地区', '留言', '姓名'];
-export function fieldLabel([form, field, category]: number[]) {
-  return '表单 ' + (form + 1) + ' · ' + categories[category] + ' #' + (field + 1);
+const categories = [
+  '其他',
+  '邮箱',
+  '电话',
+  '公司',
+  '国家或地区',
+  '留言',
+  '姓名',
+  '买家身份',
+  '产品或型号',
+  '数量或面积',
+  '规格或厚度',
+  '应用或项目',
+  '附件或图纸',
+];
+const reasons = ['必填未填', '格式不符', '正则不符', '过短', '过长', '范围或步长不符'];
+export const errorReasons = (mask = 0) => reasons.filter((_, i) => mask & (1 << i));
+export function fieldLabel(tuple: FieldTuple) {
+  const [form, field, category] = tuple;
+  return (
+    '表单 ' +
+    (form + 1) +
+    ' · ' +
+    categories[category] +
+    ' #' +
+    (field + 1) +
+    (tuple[8] ? ' · ' + tuple[8] : '')
+  );
 }
-function groupFor(path: string, form: number, field: number, category: number) {
+function groupFor(path: string, tuple: FieldTuple) {
   return {
     path,
-    label: fieldLabel([form, field, category]),
+    label: fieldLabel(tuple),
+    fieldTag: tuple[8],
+    mask: 0,
+    get error_reasons() {
+      return errorReasons(this.mask);
+    },
     focused: new Set<string>(),
     errors: new Set<string>(),
     drops: new Set<string>(),
@@ -146,12 +177,12 @@ function groupFor(path: string, form: number, field: number, category: number) {
 }
 export function fieldMetrics(visits: Obj[], index: Map<string, Row>, now: number) {
   const groups = new Map<string, ReturnType<typeof groupFor>>();
-  const dropped = new WeakSet<number[]>();
+  const dropped = new WeakSet<FieldTuple>();
   const observed = new Set<string>(),
     pending = new Set<string>(),
     attempted = new Set<string>();
   for (const r of visits) {
-    const exits = new Map<string, { group: ReturnType<typeof groupFor>; tuple: number[] }>();
+    const exits = new Map<string, { group: ReturnType<typeof groupFor>; tuple: FieldTuple }>();
     let confirmed = false;
     for (const page of [...r.pages].sort((a, b) => a.at - b.at)) {
       if (page.events?.includes('提交表单')) confirmed = true;
@@ -162,8 +193,9 @@ export function fieldMetrics(visits: Obj[], index: Map<string, Row>, now: number
       for (const tuple of [...fields].sort((a, b) => a[6] - b[6])) {
         const [form, field, category, count, ms, invalid] = tuple;
         const key = JSON.stringify([page.path, row.device, row.revision, form]);
-        const id = key + ':' + field + ':' + category;
-        const g = groups.get(id) || groupFor(row.device + ' · ' + page.path, form, field, category);
+        const id = key + ':' + field + ':' + category + ':' + (tuple[8] ?? '');
+        const g = groups.get(id) || groupFor(row.device + ' · ' + page.path, tuple);
+        g.mask |= tuple[7] ?? 0;
         if (invalid) g.errors.add(r.sid);
         if (count) {
           observed.add(r.sid);

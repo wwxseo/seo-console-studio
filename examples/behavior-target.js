@@ -23,7 +23,7 @@ export function identity(el) {
 export function describe(el) {
   const link = el.getAttribute('href') || '',
     action = el.getAttribute('data-studio-action');
-  const label = (
+  let label = (
     el.matches(controls) && !el.querySelector(ignore)
       ? el.getAttribute('aria-label') || el.textContent || ''
       : ''
@@ -31,6 +31,24 @@ export function describe(el) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 52);
+  const tag = el.tagName
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 24);
+  if (!el.matches(controls)) {
+    let node = el;
+    for (let i = 0; node && i <= 3; i++, node = node.parentElement) {
+      const zone = node.getAttribute?.('data-studio-zone');
+      if (
+        zone &&
+        /^[a-z][a-z0-9_-]{0,23}$/.test(zone) &&
+        !/email|phone|pass|token|secret|name|addr|user|cust|card/.test(zone)
+      ) {
+        label = tag + ' · ' + zone;
+        break;
+      }
+    }
+  }
   const wa =
     action === 'whatsapp' ||
     /^(?:whatsapp:|(?:https?:)?\/\/(?:wa\.me|(?:[a-z]+\.)?whatsapp\.com)(?:\/|$))/i.test(link) ||
@@ -60,18 +78,5 @@ export function describe(el) {
       label,
     );
   const safe = label && !/[<>@]|https?:|www\.|\d[\d ()+-]{6,}\d|password|token/i.test(label) ? label : '';
-  return [
-    identity(el),
-    wa
-      ? 'WhatsApp'
-      : quote
-        ? '询价'
-        : safe ||
-          el.tagName
-            .toLowerCase()
-            .replace(/[^a-z0-9-]/g, '')
-            .slice(0, 24) ||
-          '区域',
-    wa ? 1 : quote ? 2 : 0,
-  ];
+  return [identity(el), wa ? 'WhatsApp' : quote ? '询价' : safe || tag || '区域', wa ? 1 : quote ? 2 : 0];
 }

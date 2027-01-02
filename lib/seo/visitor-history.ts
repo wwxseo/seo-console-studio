@@ -3,7 +3,7 @@ import { referrerHost } from './traffic';
 import { decrypt } from './accounts';
 import { Issue, validate } from './provider';
 import { contactFilters, visitorSignals, matchesEmail, emailCounts } from './visitor-filters';
-import { suspect } from '../../components/console/visit-analysis';
+import { suspect,probeGroups,type Probe } from '../../components/console/visit-analysis';
 
 const names: Record<string, string> = {
   get_visitor_summary: '每日会话、浏览、可见时间和联系趋势',
@@ -97,7 +97,7 @@ function stats(c: Counts) {
 }
 const stamp = (at: number) => new Date(at + 28800000).toISOString().slice(0, 19).replace('T', ' ');
 // Iterate bounded batches without retaining a period of decrypted visitor records.
-export async function* visitRange(env: Cloudflare.Env, user: string, site: string, range: {start:string;end:string}) {
+async function* storedVisits(env: Cloudflare.Env, user: string, site: string, range: {start:string;end:string}) {
   const prefix = '@visits:' + encodeURIComponent(site) + ':';
     let after = prefix + range.start + ':';
     const until = prefix + range.end + ':~';
@@ -118,6 +118,24 @@ export async function* visitRange(env: Cloudflare.Env, user: string, site: strin
       if (batch.results.length < 100) break;
       after = batch.results[batch.results.length - 1].pref_key;
     }
+}
+// Limit cross-session grouping to a single calendar day even for long reports.
+export async function* visitRange(env:Cloudflare.Env,user:string,site:string,range:{start:string;end:string},group=false) {
+  let day='',rows:Item[]=[];
+  function* flush(){
+    const {matched}=probeGroups(rows);
+    for(const r of rows)yield {day,r,probe:matched.get(r)};
+  }
+  for await (const entry of storedVisits(env,user,site,range)){
+    if(!group){yield {...entry,probe:undefined};continue}
+    if(day!==entry.day){
+      if(rows.length)yield* flush();
+      day=entry.day;
+      rows=[];
+    }
+    rows.push(entry.r);
+  }
+  if(rows.length)yield* flush();
 }
 export async function visitorHistory(env: Cloudflare.Env, user: string, name: string, input: Item) {
   const tool = historyTools.find((t) => t.name === name);
@@ -191,7 +209,8 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
     if (name === 'get_visitor_summary') for (let i = 0; i < range.days; i++) get(dateAt(i, range.start));
     if (name === 'get_visitor_hours') for (let i = 0; i < 24; i++) get(String(i).padStart(2, '0') + ':00');
     let excluded = 0;
-    for await (const {day,r} of visitRange(env,user,site,range)) {
+    const qualityReport=name==='get_visitor_quality',probes=new Set<Probe>();
+    for await (const {day,r,probe} of visitRange(env,user,site,range,qualityReport||!!input.hide_bots||!!segment?.startsWith('quality:'))) {
         observed.add(day);
         const pages: Item[] = r.pages,
           entry = pages[0],
@@ -210,12 +229,13 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
         const { intent, ai, email } = visitorSignals(r, events, seconds);
         if ((input.ai_only && !ai) || (input.high_intent_only && !intent) ||
             pages.length < (input.min_pages ?? 1) || !matchesEmail(events, email, input.email_action)) continue;
-        const bot = !!suspect(r.pages, r.automatedClient);
+        const bot = !!probe || !!suspect(r.pages, r.automatedClient);
         const hour = stamp(entry.at).slice(11, 13) + ':00',
           slot = new Date(stamp(entry.at).slice(0, 10)).getUTCDay() + '-' + hour;
         const quality = [
           intent && '高意向',
           bot && '疑似机器人',
+          probe && '疑似探针/监控流量',
           pages.some((p) => p.path !== entry.path) && '跨路径',
           !r.country && '国家未知',
           !r.via && '缺少来源依据',
@@ -245,6 +265,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
           )
             continue;
         }
+        if (qualityReport&&probe)probes.add(probe);
         if (input.hide_bots && bot) {
           excluded++;
           continue;
@@ -377,6 +398,7 @@ export async function visitorHistory(env: Cloudflare.Env, user: string, name: st
       days_with_records: seen.size,
       observed_days: observed.size,
       days_without_records: Array.from({ length: range.days }, (_, i) => dateAt(i, range.start)).filter(day => !observed.has(day)),
+      ...(qualityReport?{probe_groups:[...probes].sort((a,b)=>b.count-a.count).slice(0,20),probe_group_count:probes.size}:{}),
       excluded_bots: excluded,
       total: stats(total),
       rows,

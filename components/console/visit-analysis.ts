@@ -31,6 +31,34 @@ export function suspect(pages:Page[],automatedClient=false){
   }
   return '';
 }
+// Caller passes one site and one Shanghai day. The index never leaves this process.
+export type Probe = {path:string;country:string;device:string;count:number};
+type ProbeVisit = Record<string,any>;
+export function probeGroups(rows: ProbeVisit[]) {
+  const buckets = new Map<string, ProbeVisit[]>();
+  for (const r of rows) {
+    if (r.source!=='直接访问'||r.quoted||r.pages?.length!==1||!r.country||!r.device||r.country==='未知'||r.device==='未知') continue;
+    const p=r.pages[0];
+    if (p.seconds!==0||p.events?.length!==0||p.waClicks||!p.path||/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?)?$/i.test(p.path)) continue;
+    if (!/^\/[\p{L}\p{N}_./-]{1,239}$/u.test(p.path)||p.path.includes('//')||p.path.includes('..')) continue;
+    const key=JSON.stringify([r.country,r.device,p.path]);
+    const bucket=buckets.get(key)??[];
+    bucket.push(r);
+    buckets.set(key,bucket);
+  }
+  const groups:Probe[]=[],matched=new Map<ProbeVisit,Probe>();
+  for(const bucket of buckets.values()) {
+    if(bucket.length<5)continue;
+    const {country,device,pages}=bucket[0],group={path:pages[0].path,country,device,count:bucket.length};
+    groups.push(group);
+    for(const r of bucket)matched.set(r,group);
+  }
+  return {groups:groups.sort((a,b)=>b.count-a.count),matched};
+}
+export function markProbes<T extends ProbeVisit>(rows:T[]) {
+  const {matched,groups}=probeGroups(rows);
+  return {groups,rows:rows.map(r=>matched.has(r)?{...r,warning:'疑似探针/监控流量 · 同日同地区和设备有 '+matched.get(r)!.count+' 次单页零秒直接访问'}:r)};
+}
 export function analyze(rows:Session[],day?:string){
   const hours=Array.from({length:24},(_,hour)=>({hour,total:0,intent:0,contacts:0,wa:0,clicks:0,legacy:false,forms:0}));
   const groups=new Map<string,Set<string>>();

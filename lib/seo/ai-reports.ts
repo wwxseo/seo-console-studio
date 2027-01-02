@@ -3,9 +3,12 @@ import { Issue } from './provider';
 import { dueOn, effective, readReviews } from './journal';
 import { horizons, kind, strategyRows, verdict } from './review-model';
 import { liveData, paginate, safeSession, stamp } from './live-reports';
+import type { Probe } from '../../components/console/visit-analysis';
 import { visitRange } from './visitor-history';
 import {
   fieldLabel,
+  errorReasons,
+  type FieldTuple,
   fieldMetrics,
   friction,
   funnel,
@@ -108,7 +111,7 @@ export function joined({ base, bySession, now }: Live) {
   }
   return { index, fields: fieldMetrics(base, index, now), rows: [...index.values()] };
 }
-function timelineStep(p: Item, b: Row | undefined, dropped: WeakSet<number[]>) {
+function timelineStep(p: Item, b: Row | undefined, dropped: WeakSet<FieldTuple>) {
   const labels = (indices?: number[]) =>
     [...new Set((indices || []).map((i) => b?.targets?.[i]?.[1]).filter(Boolean))].slice(0, 10);
   const s = b?.signals;
@@ -126,6 +129,7 @@ function timelineStep(p: Item, b: Row | undefined, dropped: WeakSet<number[]>) {
     form_fields:
       s?.fields.map((f) => ({
         label: fieldLabel(f),
+        ...(s.v === 2 ? { fieldTag: f[8], error_reasons: errorReasons(f[7]) } : {}),
         visits: f[3],
         seconds: f[4] / 1000,
         errors: f[5],
@@ -223,7 +227,14 @@ function alerts(live: Live) {
     fields: fields.rows
       .filter((g) => g.errors.size || g.drops.size)
       .slice(0, 5)
-      .map((g) => ({ path: g.path, field: g.label, errors: g.errors.size, drops: g.drops.size })),
+      .map((g) => ({
+        path: g.path,
+        field: g.label,
+        fieldTag: g.fieldTag,
+        error_reasons: g.error_reasons,
+        errors: g.errors.size,
+        drops: g.drops.size,
+      })),
     rage: top('rage'),
     dead: top('dead'),
     funnels: live.base.length
@@ -252,7 +263,9 @@ async function periodVisitors(env: Env, user: string, site: string, end: string,
   let sessions = 0,
     views = 0,
     contacts = 0;
-  for await (const { r, day } of visitRange(env, user, site, { start, end })) {
+  const probes = new Set<Probe>();
+  for await (const { r, day, probe } of visitRange(env, user, site, { start, end }, true)) {
+    if (probe) probes.add(probe);
     sessions++;
     views += r.pages.length;
     contacts += Number(r.pages.some((p: Item) => p.events.length));
@@ -263,6 +276,8 @@ async function periodVisitors(env: Env, user: string, site: string, end: string,
   }
   return {
     available: !!sessions,
+    probe_groups: [...probes].sort((a, b) => b.count - a.count).slice(0, 5),
+    probe_group_count: probes.size,
     start,
     end,
     observed_days: byDay.size,
@@ -373,6 +388,8 @@ export async function digest(env: Env, user: string, site: string, a: Item) {
     ? {
         available: true,
         raw_sessions: live.payload.raw_sessions,
+        probe_groups: live.payload.probe_groups.slice(0, 5),
+        probe_group_count: live.payload.probe_group_count,
         excluded_bots: live.payload.excluded_bots,
         excluded_low_interaction: live.payload.excluded_low_interaction,
         ...live.payload.total,

@@ -33,6 +33,12 @@ Bing 历史明细每天检查 GetQueryStats 与 GetPageStats，按已验证站�
 
 ## AI 只读诊断
 
+**行为采集 V4.1** 兼容原来的 15 天行为记录，无需迁移。新版将 12 类业务字段和其他字段按数字分类，仅采集浏览器校验标志。不会采集字段值或校验原文。单日同国家、同设备对同一非首页路径有至少五次零秒单页直接访问且无事件时，标为疑似探针。可取消隐藏疑似机器人复查。
+
+1. 先更新服务端，保留旧主题文件。运行 `npm run build:behavior`，复制 `dist/shop/assets/studio-behavior-v2.js` 到 Shopify 主题副本的同名 Assets 文件。已有 V2 片段保持不变，不重复嵌入脚本，不替换回放器或通知代码。
+2. 在预览中核对同意采集后才上报、正常点击、图片缩放、无效字段和撤销同意。通过后再发布主题。旧数据不追溯生成错因。需要回退时先还原主题文件，再回退服务端。
+3. 无需人工打标。可选的 `data-studio-field` 和 `data-studio-zone` 只能使用静态、非个人信息的短别名，如 `buyer-role` 和 `article-hero`。自定义缩放区域可用 `data-studio-no-rage` 排除误报。
+
 用 `get_page_360` 查看六类本地证据，用 `get_action_queue` 按优先级排查异常。默认避开 28 天内改动的页面。新模板 `weekly_action_review`、`page_360_audit`、`note_retrospective` 只提供诊断方向。
 
 刷新 MCP 工具列表后，先用 `get_site_digest` 查看分来源覆盖，再用 `get_note_reviews` 查到期笔记和冷却范围，或用 `get_friction_sessions` 定位表单与点击异常。外链分析可传 `get_visitor_sources(source="外链推荐", group_by="host")`。新接口只读本地数据，不调用在线网址检查，不需要更换店铺脚本。详情见站内 `/api/v1/mcp.md`。请先核对 `data_quality.warnings`，勿把联系点击计作有效询盘。

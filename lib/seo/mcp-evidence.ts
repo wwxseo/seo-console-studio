@@ -97,6 +97,13 @@ export function evidence(name: string, a: Item, d: Item) {
     if (name === 'get_friction_sessions' && !d.raw_sessions)
       warnings.add('当天没有会话记录，不能解释为零流量。');
   }
+  const probes = name === 'get_site_digest' ? d.visitors_period : d;
+  if (probes?.probe_group_count) {
+    warnings.add(
+      '疑似探针/监控流量。按日分组，同国家、设备和非首页路径至少 5 次零秒、无事件、单页直接访问。不要据此推断页面需求。分组在隐藏前统计，不能证明是机器人。',
+    );
+    if (probes.probe_group_count > probes.probe_groups.length) warnings.add('仅列出重复次数较高的探针组。');
+  }
   if (d.truncated || d.baseline_truncated || d.limited || d.has_more || d.more || d.next_offset != null)
     warnings.add('结果有截断或后续分页，当前列表不代表全量。');
   if (

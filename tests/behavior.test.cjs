@@ -152,3 +152,46 @@ test('Recognize localized quotation controls without treating unrelated paths as
   for(const url of ['/pages/request-for-quote-guide','/blogs/quotes','https://other.example.org/pages/request-for-quote'])
     assert.equal(kind(url),0);
 });
+
+test('v2 only sends field categories, validated static aliases and accumulated validity bits',()=>{
+ const code=require('esbuild').buildSync({entryPoints:[require.resolve('../examples/behavior-signals.js')],bundle:true,format:'iife',globalName:'tracking',write:false}).outputFiles[0].text;
+ const listeners={},form={matches:()=>true,closest:()=>null,querySelector:()=>null,action:'https://shop.example.org/es/contact',elements:[]};
+ const ctx={document:{forms:[form],addEventListener:(key,fn)=>listeners[key]=fn},URL,location:new URL('https://shop.example.org/'),performance:{now:()=>500},window:{}};
+ vm.runInNewContext(code,ctx);
+ const api=ctx.tracking.diagnostics({options:{signal:new AbortController().signal},ok:()=>true,dirty:()=>{},portable:true,light:false});
+ for(const name of ['unknown','email','whatsapp','company','region','message','name','buyer-type','product','sqm','thickness','use_case','drawing']){
+   const target={type:name==='drawing'?'file':'text',name,form,matches:()=>true,closest:()=>null,getAttribute:k=>k==='data-studio-field'?(name==='buyer-type'?'buyer-role':'customer_name'):null,
+   get value(){throw Error('value access')},get validationMessage(){throw Error('private message access')}};
+   form.elements.push(target);
+   listeners.focusin({target,isTrusted:true,type:'focusin'});
+   for(const validity of [{valueMissing:true,typeMismatch:true},{patternMismatch:true,tooShort:true,tooLong:true,rangeOverflow:true}]){
+     target.validity=validity;
+     listeners.invalid({target,isTrusted:true,type:'invalid'});
+   }
+ }
+ const s=JSON.parse(JSON.stringify(api.snapshot()));
+ assert.equal(s.v,2);assert.deepEqual(s.fields.map(f=>f[2]),Array.from({length:13},(_,i)=>i));
+ assert.equal(s.fields[7][8],'buyer-role');
+ assert.ok(s.fields.every(f=>f[7]===63&&f.length===(f[2]===7?9:8)));
+ assert.doesNotMatch(JSON.stringify(s),/customer_name|whatsapp|drawing|private/);
+ const el={matches:()=>false};
+ for(const selector of ['[data-studio-no-rage]','.swiper-zoom-container','dialog img','[data-article-lightbox] img','product-modal img']){
+   for(let i=0;i<3;i++)api.click(el,i,10,10,300,{closest:s=>s.includes(selector)?el:null});
+ }
+ assert.equal(api.snapshot().rage.length,0);
+ assert.equal(api.snapshot().heights.length,15);
+ for(let i=0;i<3;i++)api.click(el,15+i,10,10,300);
+ assert.deepEqual([...api.snapshot().rage],[17]);
+});
+
+test('static zone labels are bounded to three ancestors and exclude sensitive labels',()=>{
+ const code=require('esbuild').buildSync({entryPoints:[require.resolve('../examples/behavior-target.js')],bundle:true,format:'iife',globalName:'tracking',write:false}).outputFiles[0].text;
+ const ctx={};vm.runInNewContext(code,ctx);
+ const node=(zone,parentElement)=>({tagName:'IMG',matches:()=>false,getAttributeNames:()=>[],getAttribute:k=>k==='data-studio-zone'?zone:null,parentElement,get textContent(){throw Error('unsafe text')}});
+ const label=e=>ctx.tracking.describe(e)[1],root=node('article-hero');
+ assert.equal(label(root),'img · article-hero');
+ const third=node('',node('',node('',root)));
+ assert.equal(label(third),'img · article-hero');
+ assert.equal(label(node('',third)),'img');
+ for(const invalid of ['Phone','user_token','x@y','a'.repeat(25),'123',''])assert.equal(label(node(invalid)),'img');
+});

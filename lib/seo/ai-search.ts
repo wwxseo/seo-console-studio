@@ -120,14 +120,31 @@ export async function searchArchive(
       p.totals.set(path, summarize(rows));
     }
   }
-  let reads = 0;
-  for (const s of plans) {
-    if (s.dataset !== 'pageDays') continue;
-    const dates = new Set<string>();
-    for (let d = s.start < begin ? begin : s.start; d <= s.end && d <= end; d = dateAt(1, d))
-      if (!seen.has(d)) dates.add(d);
-    if (!dates.size) continue;
-    if (++reads > 45) {
+  // Rolling seven-day exports overlap. Prefer the broadest remaining coverage
+  // and break ties by freshness. A missing date can still come from another export.
+  const remaining = plans
+    .filter((s) => s.dataset === 'pageDays')
+    .map((plan) => {
+      const dates: string[] = [];
+      for (let d = plan.start < begin ? begin : plan.start; d <= plan.end && d <= end; d = dateAt(1, d))
+        dates.push(d);
+      return { plan, dates };
+    });
+  for (let reads = 0; remaining.length; reads++) {
+    let best = -1,
+      size = 0;
+    for (const [i, x] of remaining.entries()) {
+      const fresh = x.dates.reduce((n, d) => n + Number(!seen.has(d)), 0);
+      if (fresh > size) {
+        size = fresh;
+        best = i;
+      }
+    }
+    if (best < 0) break;
+    const [next] = remaining.splice(best, 1),
+      s = next.plan;
+    const dates = new Set(next.dates.filter((d) => !seen.has(d)));
+    if (reads >= 180) {
       warnings.push('逐日搜索窗口达到读取上限，仅使用已覆盖日期。');
       break;
     }
@@ -194,6 +211,7 @@ export async function searchArchive(
   const q = await queries(ranges[0]),
     prior = await queries(ranges[1]);
   if (!q.window) warnings.push('缺少查询词与页面的联合归档，不能判断关键词机会与蚕食。');
+  else if (!prior.window) warnings.push('缺少上期查询词与页面联合归档，无法判断展示是否稳定。');
   if (!paths.size) warnings.push('没有可用的页面搜索归档。');
   const bands = new Map<string, number[]>();
   for (const path of paths) {

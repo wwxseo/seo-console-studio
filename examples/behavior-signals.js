@@ -1,4 +1,4 @@
-// Numeric diagnostics only. Never read input values, error text, user-entered keys or labels.
+// Numeric diagnostics and optional static field aliases. Never read input values, error text, user-entered keys or labels.
 export function diagnostics({ options, ok, dirty, portable, light }) {
   const { signal } = options,
     heights = [],
@@ -58,7 +58,7 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
     if (
       !el.matches?.('input,select,textarea') ||
       el.closest(secret) ||
-      !/^(?:text|email|tel|number|textarea|select-one|select-multiple|checkbox|radio|url)$/.test(el.type)
+      !/^(?:text|email|tel|number|textarea|select-one|select-multiple|checkbox|radio|url|file)$/.test(el.type)
     )
       return;
     const f = contact(el.form);
@@ -68,6 +68,7 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
     let row = fields.find((r) => r[0] === f && r[1] === index);
     if (!row) {
       if (fields.length >= 24) return;
+      // Only classify control metadata locally. Never serialize names or validity messages.
       const k = (el.type + ' ' + el.name).toLowerCase();
       const kind =
         [
@@ -77,11 +78,34 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
           /country|region/,
           /textarea|message|body/,
           /name/,
+          /buyer.?type|role|business.?type|occupation|category/,
+          /product|sku|model|color|slab/,
+          /qty|quantity|area|volume|sqm|m2/,
+          /size|thickness|dimension|finish/,
+          /project|application|usage|use.?case/,
+          /file|upload|drawing|plan/,
         ].findIndex((re) => re.test(k)) + 1;
-      fields.push((row = [f, index, kind, 0, 0, 0, 0]));
+      fields.push((row = [f, index, kind, 0, 0, 0, 0, 0]));
+      const tag = el.getAttribute?.('data-studio-field');
+      if (
+        tag &&
+        /^[a-z][a-z0-9_-]{0,23}$/.test(tag) &&
+        !/email|phone|pass|token|secret|name|addr|user|cust|card/.test(tag)
+      )
+        row.push(tag);
     }
-    if (e.type === 'invalid') row[5] = Math.min(255, row[5] + 1);
-    else {
+    if (e.type === 'invalid') {
+      row[5] = Math.min(255, row[5] + 1);
+      const v = el.validity;
+      if (v)
+        row[7] |=
+          (v.valueMissing ? 1 : 0) |
+          (v.typeMismatch ? 2 : 0) |
+          (v.patternMismatch ? 4 : 0) |
+          (v.tooShort ? 8 : 0) |
+          (v.tooLong ? 16 : 0) |
+          (v.rangeUnderflow || v.rangeOverflow || v.stepMismatch ? 32 : 0);
+    } else {
       leave();
       active = row;
       since = now();
@@ -117,7 +141,7 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
     },
     { once: true },
   );
-  function click(el, i, cx, cy, h) {
+  function click(el, i, cx, cy, h, target = el) {
     heights.push(h);
     cancel();
     const t = now();
@@ -128,7 +152,13 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
       y = cy;
       lastEl = el;
     }
-    if (++hits === 3) rage.push(i);
+    if (
+      target.closest?.(
+        '[data-studio-no-rage],.swiper-zoom-container,dialog img,[data-article-lightbox] img,product-modal img',
+      )
+    )
+      hits = 0;
+    else if (++hits === 3) rage.push(i);
     if (
       light ||
       !window.MutationObserver ||
@@ -197,7 +227,7 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
     click,
     motion,
     snapshot: () => ({
-      v: 1,
+      v: 2,
       heights,
       rage,
       dead,
@@ -206,7 +236,7 @@ export function diagnostics({ options, ok, dirty, portable, light }) {
       fields: fields.map((r) =>
         r !== active
           ? r
-          : [...r.slice(0, 4), Math.min(1800000, r[4] + Math.max(0, now() - since)), r[5], r[6]],
+          : [...r.slice(0, 4), Math.min(1800000, r[4] + Math.max(0, now() - since)), ...r.slice(5)],
       ),
       light: !!light,
     }),

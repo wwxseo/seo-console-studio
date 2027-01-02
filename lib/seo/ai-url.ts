@@ -11,6 +11,7 @@ export function pagePath(site: string, input: string) {
   if (
     !/^https?:$/.test(root.protocol) ||
     u.origin !== root.origin ||
+    u.pathname.startsWith('//') ||
     u.username ||
     u.password ||
     !u.pathname.startsWith(root.pathname)

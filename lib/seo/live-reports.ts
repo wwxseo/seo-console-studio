@@ -3,7 +3,7 @@ import { Issue } from './provider';
 import { referrerHost } from './traffic';
 import { visitorControl } from './visitors';
 import { behaviorReport } from './behavior';
-import { suspect } from '../../components/console/visit-analysis';
+import { suspect, markProbes } from '../../components/console/visit-analysis';
 import { liveVisibility, onlineAt } from '../../components/console/visitor-visibility';
 import { fieldMetrics, friction, funnel, validSteps } from '../../components/console/behavior-stats';
 import type { Row } from '../../components/console/behavior';
@@ -116,6 +116,8 @@ export function behaviorStats(visits: Visit[], rows: Row[], input: Item, now: nu
         fields.rows.map((f) => ({
           path: f.path,
           field: f.label,
+          fieldTag: f.fieldTag,
+          error_reasons: f.error_reasons,
           focused: f.focused.size,
           errors: f.errors.size,
           drops: f.drops.size,
@@ -234,7 +236,9 @@ export async function liveData(env: Cloudflare.Env, user: string, input: Item, a
     } while (cursor);
   }
   const now = Date.now();
-  const all = visits.map((r) => summary(r, bySession, now, day === today));
+  const { rows: all, groups: probes } = markProbes(
+    visits.map((r) => summary(r, bySession, now, day === today)),
+  );
   const hideBots = input.hide_bots ?? true,
     hideShort = input.hide_low_interaction ?? true;
   const { rows, bots, short } = liveVisibility(all, now, hideBots, hideShort);
@@ -262,6 +266,8 @@ export async function liveData(env: Cloudflare.Env, user: string, input: Item, a
     hide_bots: hideBots,
     hide_low_interaction: hideShort,
     raw_sessions: all.length,
+    probe_groups: probes.slice(0, 10),
+    probe_group_count: probes.length,
     excluded_bots: bots,
     excluded_low_interaction: short,
     total: {

@@ -39,7 +39,7 @@ function validSignals(s: any, n: number, sampled: boolean) {
     new Set(list).size === list.length &&
     list.every((i) => int(i, max - 1));
   return (
-    s?.v === 1 &&
+    (s?.v === 1 || s?.v === 2) &&
     typeof s.light === 'boolean' &&
     Object.keys(s).every((k) =>
       ['v', 'light', 'heights', 'rage', 'dead', 'moves', 'fields', 'submitted'].includes(k),
@@ -61,8 +61,11 @@ function validSignals(s: any, n: number, sampled: boolean) {
     s.fields.every(
       (p: any) =>
         Array.isArray(p) &&
-        p.length === 7 &&
-        p.every((v, i) => int(v, [63, 127, 6, 255, 1800000, 255, 65535][i])),
+        (s.v === 1 ? p.length === 7 : p.length >= 7 && p.length <= 9) &&
+        p.slice(0, 7).every((v, i) => int(v, [63, 127, s.v === 1 ? 6 : 12, 255, 1800000, 255, 65535][i])) &&
+        (p.length < 8 || int(p[7], 63)) &&
+        (p.length < 9 || (typeof p[8] === 'string' && /^[a-z][a-z0-9_-]{0,23}$/.test(p[8]) &&
+          !/email|phone|pass|token|secret|name|addr|user|cust|card/.test(p[8]))),
     ) &&
     new Set(s.fields.map((p: number[]) => p[0] + ':' + p[1])).size === s.fields.length
   );

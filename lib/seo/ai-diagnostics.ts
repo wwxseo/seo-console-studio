@@ -378,6 +378,9 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
       b = behavior?.report(focus),
       index = checks?.get(focus),
       notes = book?.report(focus);
+    if (b && !b.signal_pages) warnings.push('行为数据缺少结构化信号，无法判断表单和点击异常。');
+    else if (b && b.full_signal_pages < b.signal_pages)
+      warnings.push('轻量模式不记录死点击，不能据此排除异常。');
     if (!s?.comparable) warnings.push('页面搜索两期不完整，无法计算变化。');
     if (!ga || ga.covered < days || ga.observed_days < days)
       warnings.push('GA4 自然落地页归档缺失或不完整，事件缺值保留为空。');

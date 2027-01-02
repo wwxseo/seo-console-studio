@@ -119,6 +119,7 @@ export function FormMetrics({ visits, behavior, drill }: Props) {
               >
                 <div className="bv-flex" style={{ ...wrap, minWidth: 150 }}>
                   <strong>{g.label}</strong>
+                  {g.error_reasons.length > 0 && <div className="muted">{g.error_reasons.join(' · ')}</div>}
                   <div className="fine">{g.path}</div>
                 </div>
                 <span>聚焦会话 {count(g.focused, g.path + ' · ' + g.label + ' · 聚焦', drill)}</span>

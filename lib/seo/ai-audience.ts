@@ -31,7 +31,8 @@ export async function organic(
   for await (const day of organicArchive(env, user, site, start, end)) {
     covered++;
     zone = day.zone;
-    for (const row of day.rows) if (clean(site, row.landingPage || row.name) === path) rows.push(row);
+    for (const row of day.rows)
+      if (clean(site, row.landingPage || row.name) === path) rows.push({ ...row, date: day.date });
   }
   if (!rows.length) return null;
   const sum = (k: string) =>
@@ -96,10 +97,10 @@ export async function audience(
 ) {
   const groups = new Map<string, ReturnType<typeof traffic>>(),
     days = new Set<string>();
-  for await (const { r, day } of visitRange(env, user, site, { start, end })) {
+  for await (const { r, day, probe } of visitRange(env, user, site, { start, end }, true)) {
     days.add(day);
     const pages: Item[] = r.pages;
-    if (suspect(pages as any, r.automatedClient)) continue;
+    if (probe || suspect(pages as any, r.automatedClient)) continue;
     const events = new Set<string>(pages.flatMap((p) => p.events)),
       seconds = pages.reduce((n, p) => n + p.seconds, 0);
     const { intent, ai } = visitorSignals(r, events, seconds);
@@ -252,7 +253,15 @@ export async function interactions(
         g = groups.get(clean(site, raw));
       if (!g) continue;
       const key = device + ' · ' + f.label;
-      const x = g.fields.get(key) ?? { label: key, errors: 0, drops: 0, focused: 0 };
+      const x = g.fields.get(key) ?? {
+        label: key,
+        fieldTag: f.fieldTag,
+        error_reasons: [],
+        errors: 0,
+        drops: 0,
+        focused: 0,
+      };
+      x.error_reasons = [...new Set([...x.error_reasons, ...f.error_reasons])];
       x.errors += f.errors.size;
       x.drops += f.drops.size;
       x.focused += f.focused.size;

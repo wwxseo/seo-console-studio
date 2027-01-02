@@ -6,7 +6,7 @@ import { DeviceIcon, SourceIcon } from './visitor-icons';
 import { VisitTable, useVisitWidths } from './visit-columns';
 import { VisitorHistory } from './visitor-history';
 import { Insights } from './visit-insights';
-import { analyze, suspect, confidence } from './visit-analysis';
+import { analyze, suspect, confidence, markProbes } from './visit-analysis';
 import { liveVisibility, onlineAt, type LiveVisit } from './visitor-visibility';
 import { useMemo, useEffect, useState, Fragment } from 'react';
 import { request, useWork, csv, type Obj } from './data';
@@ -213,7 +213,7 @@ function Report({ site }: { site: string }) {
   const available = behavior.enabled && behavior.recent;
   const original: Obj[] = useMemo(
     () =>
-      (data?.rows || []).map((r: Obj) =>
+      markProbes((data?.rows || []).map((r: Obj) =>
         behavior.quotes.has(r.sid)
           ? {
               ...r,
@@ -226,7 +226,7 @@ function Report({ site }: { site: string }) {
               ),
             }
           : r,
-      ),
+      )).rows,
     [data?.rows, behavior.quotes, behavior.byPage],
   );
   // Keep real-time defaults out of the analytics modules and multi-day reports.
@@ -948,7 +948,7 @@ function Report({ site }: { site: string }) {
                           <div className="fine">{duration(r.seconds)}</div>
                           {r.warning && (
                             <span className="ga-tag" title={r.warning}>
-                              疑似机器人
+                              {r.warning.startsWith('疑似探针') ? '疑似探针/监控流量' : '疑似机器人'}
                             </span>
                           )}
                         </td>
