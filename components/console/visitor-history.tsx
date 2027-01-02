@@ -2,7 +2,7 @@ import { useSlide } from './ui';
 import { WhatsAppCheck } from './wa-check';
 import { Switch, HistoryCharts, WhatsAppPath } from './visitor-charts';
 import { useState, useEffect } from 'react';
-import { request, type Obj } from './data';
+import { useWork,request, type Obj } from './data';
 import { countryName } from './filter-model';
 
 const reports = [
@@ -69,6 +69,7 @@ function HistoryBody({site,day,indices,scope}:HistoryProps) {
   const [title, baseReport, label] = reports[mode],
     size = mode === 9 ? 20 : mode === 0 ? 90 : mode === 2 || mode === 3 ? 100 : 30;
   const report = mode === 0 && compareTrend && chart ? reports[1][1] : baseReport;
+  const w=useWork();
   const tabsRef = useSlide(mode, indices.length);
   const key = JSON.stringify([mode, site, report, filters, offset]);
   useEffect(() => {
@@ -362,7 +363,7 @@ function HistoryBody({site,day,indices,scope}:HistoryProps) {
                                     if (mode === 0) drill({ start_date: r.key, end_date: r.key });
                                     else if (mode === 2) drill({ source: r.key });
                                     else if (mode === 3 && !filters.country) drill({ country: r.key }, 3);
-                                    else if (mode === 4) drill({ landing_page: r.key });
+                                    else if (mode === 4) w.detail('page360',r.key);
                                     else
                                       drill({
                                         segment:
@@ -384,6 +385,7 @@ function HistoryBody({site,day,indices,scope}:HistoryProps) {
                                     ? (countryName(r.key) || r.key) + ' · ' + r.key
                                     : r.key}
                                 </button>
+                                {mode===4&&<button className="dc-page" type="button" onClick={()=>drill({landing_page:r.key})}> · 查看会话</button>}
                               </td>
                               {[
                                 'sessions',

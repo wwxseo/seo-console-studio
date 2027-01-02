@@ -3,7 +3,9 @@ import { useContext } from 'react';
 import { Work } from './data';
 import dictionary from './en.json';
 
-const english = dictionary as Record<string, string>;
+import upgrade from './upgrade-en.json';
+
+const english: Record<string, string> = { ...dictionary, ...upgrade };
 export function translate<T>(v: T): T {
   if (typeof v !== 'string') return v;
   const raw = v.trim().replace(/\s+/g, ' ');

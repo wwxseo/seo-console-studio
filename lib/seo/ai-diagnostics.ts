@@ -1,10 +1,11 @@
+import { crossFilters } from './ga-client';
 import { dateAt, needDB, type Item } from './store';
 import { Issue } from './provider';
 import { pagePath, pageUrl } from './ai-url';
 import { searchArchive } from './ai-search';
 import { audience, interactions, organic } from './ai-audience';
 import { effective, dueOn } from './journal';
-import { kind,cooldownGroup } from './review-model';
+import { kind, cooldownGroup } from './review-model';
 import { cooling } from './ai-reports';
 import { baseline } from './baseline';
 import { preference } from './preferences';
@@ -24,11 +25,21 @@ function normalized(site: string, input: string) {
 }
 async function changes(env: Env, user: string, site: string, today: string) {
   const { notes, state } = await effective(env, user, site);
+  const linked = new Map<string, Item>();
   const groups = new Map<string, Item[]>(),
     all: Item[] = [];
   for (const n of notes) {
     if (n.date > today) continue;
-    const info = {category:n.review?.kind||kind(n.title), id: n.id, date: n.date, title: n.title, scope: n.scope, due: dueOn(n, state, today) };
+    const info = {
+      category: n.review?.kind || kind(n.title),
+      id: n.id,
+      date: n.date,
+      title: n.title,
+      scope: n.scope,
+      due: dueOn(n, state, today),
+    };
+    const action = n.review?.source_action_id;
+    if (action && !linked.has(action)) linked.set(action, { ...info, done: !!n.review.done });
     if (n.scope === 'all') {
       all.push(info);
       continue;
@@ -41,20 +52,27 @@ async function changes(env: Env, user: string, site: string, today: string) {
   }
   return {
     all,
+    linked,
     paths: groups.keys(),
     report(path: string) {
       const related = [...all, ...(groups.get(path) || [])].sort((a, b) => b.date.localeCompare(a.date));
-      const active=related.filter(n=>cooling(n.date,today));
-      const locks=active.filter(n=>n.scope==='specific'||['seo','conversion'].includes(cooldownGroup(n.category)||''));
+      const active = related.filter((n) => cooling(n.date, today));
+      const locks = active.filter(
+        (n) => n.scope === 'specific' || ['seo', 'conversion'].includes(cooldownGroup(n.category) || ''),
+      );
       const last = locks[0]?.date ?? related[0]?.date ?? null;
       return {
         available: true,
         last_note_date: last,
         days_since_change: last ? (Date.parse(today) - Date.parse(last)) / 86400000 : null,
         in_cooldown: !!locks.length,
-        specific:locks.some(n=>n.scope==='specific'),
-        site_groups:[...new Set(locks.filter(n=>n.scope==='all').map(n=>cooldownGroup(n.category)))],
-        site_tech_notes:active.filter(n=>n.scope==='all'&&cooldownGroup(n.category)==='technical').slice(0,10),
+        specific: locks.some((n) => n.scope === 'specific'),
+        site_groups: [
+          ...new Set(locks.filter((n) => n.scope === 'all').map((n) => cooldownGroup(n.category))),
+        ],
+        site_tech_notes: active
+          .filter((n) => n.scope === 'all' && cooldownGroup(n.category) === 'technical')
+          .slice(0, 10),
         notes: related.slice(0, 10),
         due: related.filter((n) => n.due && (n.scope !== 'all' || !path)).map((n) => n.id),
       };
@@ -112,7 +130,21 @@ function evaluate(
     tool: string,
     confidence = 'medium',
   ) {
+    const codes: Record<string, string> = {
+      conversion_bug: evidence.fields?.length ? 'FORM_FRICTION' : 'INTERACTION_FRICTION',
+      seo_ctr: evidence.queries ? 'STRIKING_DISTANCE' : 'HIGH_IMPRESSION_LOW_CTR',
+      seo_decay: 'TRAFFIC_DECAY',
+      seo_cannibal: 'QUERY_OVERLAP',
+      index_issue: 'INDEX_RISK',
+      ai_growth: evidence.referral ? 'REFERRAL_CONTACTS' : 'AI_DEMAND_RISING',
+      funnel_leak: evidence.quote_clicks != null ? 'LOW_QUOTE_ACTIVITY' : 'HIGH_READ_LOW_FLOW',
+      note_due: 'REVIEW_DUE',
+    };
+    const root_cause_code = codes[category];
+    if (!flags.some((f) => f.code === root_cause_code))
+      add(root_cause_code, priority, evidence, confidence !== 'low');
     items.push({
+      root_cause_code,
       priority,
       category,
       impact_score: Math.round(score * 100) / 100,
@@ -415,7 +447,7 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
     return {
       ...context,
       available: false,
-      cooldown_summary:null,
+      cooldown_summary: null,
       reason: '无法确认冷却期，暂停生成行动队列',
       ...paginate([], a, 50),
     };
@@ -441,6 +473,29 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
     );
     for (const item of items) {
       const id = item.category + ':' + url;
+      const linked_note = book.linked.get(id) ?? null;
+      const conversion = ['conversion_bug', 'funnel_leak'].includes(item.category);
+      const auto_drilldown: Item[] =
+        item.category === 'note_due'
+          ? [{ tool: 'get_note_reviews', arguments: { site_url: site, only_due: true } }]
+          : [{ tool: 'get_page_360', arguments: { site_url: site, page_url: url, days } }];
+      if (conversion)
+        auto_drilldown.push({
+          tool: 'get_friction_sessions',
+          arguments: { site_url: site, landing_page: path },
+        });
+      if (path && item.category !== 'note_due') {
+        try {
+          const filters = { path_prefix: path };
+          crossFilters(filters);
+          auto_drilldown.push({
+            tool: 'get_ga4_report',
+            arguments: { site_url: site, view: 'landing', filters },
+          });
+        } catch {
+          /* Not all indexed URLs are valid GA4 filters. */
+        }
+      }
       const old = queue.get(id);
       const better =
         !old ||
@@ -449,11 +504,24 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
       const row = better
         ? {
             ...item,
+            auto_drilldown,
+            linked_note,
+            observing: !!linked_note && !linked_note.done,
+            success_criteria: {
+              metric: item.verification_metric,
+              baseline: item.evidence,
+              review_days: conversion ? 7 : 28,
+            },
             id,
             url,
             title_hint: path || '全站',
-            in_cooldown:item.category!=='note_due'&&(n.specific||n.site_groups.includes(['conversion_bug','funnel_leak'].includes(item.category)?'conversion':'seo')),
-            specific_lock:n.specific,
+            in_cooldown:
+              item.category !== 'note_due' &&
+              (n.specific ||
+                n.site_groups.includes(
+                  ['conversion_bug', 'funnel_leak'].includes(item.category) ? 'conversion' : 'seo',
+                )),
+            specific_lock: n.specific,
             last_note_date: n.last_note_date,
           }
         : old;
@@ -468,22 +536,30 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
       queue.set(id, row);
     }
   }
-  const cooldown_summary={specific_locked:0,site_wide_locked:0,skipped_count:0};
+  const cooldown_summary = { specific_locked: 0, site_wide_locked: 0, skipped_count: 0 };
   const rows = [...queue.values()]
     .filter(
       (r) =>
         (!a.priority || a.priority === 'all' || r.priority === a.priority) &&
         (!a.category || a.category === 'all' || r.category === a.category),
     )
-    .filter(r=>{
-       if(!r.in_cooldown)return true;
-       if(r.specific_lock)cooldown_summary.specific_locked++;else cooldown_summary.site_wide_locked++;
-       if(!a.include_cooldown)cooldown_summary.skipped_count++;
-       return !!a.include_cooldown;
+    .filter((r) => {
+      if (!r.in_cooldown) return true;
+      if (r.specific_lock) cooldown_summary.specific_locked++;
+      else cooldown_summary.site_wide_locked++;
+      if (!a.include_cooldown) cooldown_summary.skipped_count++;
+      return !!a.include_cooldown;
     })
     .sort(
       (a, b) =>
         a.priority.localeCompare(b.priority) || b.impact_score - a.impact_score || a.id.localeCompare(b.id),
     );
-  return { ...context, available:true, cooldown_summary, site_tech_notes:book.report('').site_tech_notes, include_cooldown: !!a.include_cooldown, ...paginate(rows, a, 50) };
+  return {
+    ...context,
+    available: true,
+    cooldown_summary,
+    site_tech_notes: book.report('').site_tech_notes,
+    include_cooldown: !!a.include_cooldown,
+    ...paginate(rows, a, 50),
+  };
 }

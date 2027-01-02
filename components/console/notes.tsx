@@ -140,6 +140,7 @@ function NoteDetails({ note: n }: { note: Obj }) {
     v == null ? '—' : metric === 'ctr' ? pct(v) : metric === 'position' ? fixed(v) : compact(v);
   return (
     <div className="update-details stack note-detail">
+      {!!urls.length&&<div className="stack">{urls.map(path=><button type="button" className="dc-page sensitive" key={path} onClick={()=>w.detail('page360',path)}>{path} ↗</button>)}</div>}
       <div className="note-meta row wrap">
         <span className={'pill ' + (urls.length ? 'orange' : 'blue')} title={urls.join('\n')}>
           {urls.length ? tx('指定页面') : tx('所有页面')}

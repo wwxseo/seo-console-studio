@@ -1,11 +1,11 @@
 # Search Console Studio · AI quickstart
 
-Use this guide with a local checkout or a deployed self-hosted instance. This release is v2.41.0. Read [the full MCP catalog](MCP.md) for exact schemas, [REST](API.md) for shared endpoints, and [operations](OPERATIONS.md) for collection and retention.
+Use this guide with a local checkout or a deployed self-hosted instance. This release is v2.42.0. Read [the full MCP catalog](MCP.md) for exact schemas, [REST](API.md) for shared endpoints, and [operations](OPERATIONS.md) for collection and retention.
 
 ## Connect and discover
 
 1. Obtain the instance origin from its owner. Use the owner's approved MCP client connection or its dedicated MCP bearer secret in the client's secret store. The third-party endpoint is `/api/mcp`. Self-hosted instances also support `/mcp`. REST keys belong to `/api/v1/tools/` and are separate.
-2. Initialize the connection, check `serverInfo.version`, then call `tools/list` and `prompts/list`. The self-hosted catalog contains 63 tools, including 32 shared with REST. Client access can be narrower. Check `/api/v1/mcp-tools` for the published schema and `/api/v1/mcp.md` for the matching guide. Reconnect if the client caches an older list.
+2. Initialize the connection, check `serverInfo.version`, then call `tools/list` and `prompts/list`. The self-hosted catalog contains 64 tools, including 32 shared with REST. Client access can be narrower. Check `/api/v1/mcp-tools` for the published schema and `/api/v1/mcp.md` for the matching guide. Reconnect if the client caches an older list.
 3. Call `list_sites`. Copy an authorized `site_url` exactly, including the scheme, path and trailing slash when present. Ask which property to use if several fit. Never send credentials in a prompt, URL, issue or log.
 4. Use the read-only tools below for analysis. Creating notes, changing tracking lists or clusters, and modifying private notes require separate permission. URL inspection can consume quota. Do not infer permission for those operations from a request for a report.
 
@@ -44,3 +44,9 @@ Use Node.js 24. Run `npm ci` and `npm run demo` for synthetic data. For a separa
 | Browser telemetry | [capture](../examples/behavior-signals.js), [validation](../lib/seo/behavior.ts), [visitor filters](../components/console/visit-analysis.ts) | [behavior](../tests/behavior.test.cjs), [privacy and compatibility](../tests/ai-phase3.test.cjs) |
 
 Run `npm run check` and `npm test`. When changing telemetry, finish with `npm run build:behavior` and verify older payloads. When changing tools, keep [prompts](../lib/seo/prompts.ts), [the guide generator](../lib/seo/mcp-guide.ts) and [the checked-in guide](MCP.md) consistent. Keep production data and secrets out of fixtures and screenshots.
+
+## Action Center and review workflow
+
+Read `get_site_digest` and `get_action_queue`. Check `cooldown_summary` and coverage. Use `auto_drilldown` only for supported reads on the selected site. Treat diagnostic labels as hypotheses. Keep contact clicks separate from verified inquiries.
+
+After an authorized change is live, link `create_note` to the exact `source_action_id`. Record a hypothesis and metric. Read `get_note_reviews` with `include_strategy` and check the control and coverage. Only with write authorization, call `record_note_review` and read back that note ID. The prompt `autonomous_optimization_flywheel` grants no permissions and schedules no jobs.

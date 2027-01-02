@@ -1,6 +1,6 @@
 import { dateAt, needDB, type Item } from './store';
 import { readDays, readWindow, summarize, comparePct } from './warehouse';
-import { horizons, family, localeOf, shift } from './review-model';
+import { kind, horizons, family, localeOf, shift } from './review-model';
 
 const dayCount = (a: string, b: string) => Math.floor((Date.parse(b) - Date.parse(a)) / 86400000);
 function period(start: string, end: string, rows: Item[]) {
@@ -221,7 +221,7 @@ export async function addNoteStats(env: Cloudflare.Env, id: string, notes: Item[
           note,
           pool,
           blocked,
-          general.map((x) => x.date),
+          general.filter(x=>(x.review?.kind||kind(x.title))!=='访客追踪').map((x) => x.date),
         );
         const langs = new Map<string, Item[]>();
         for (const url of urls) {

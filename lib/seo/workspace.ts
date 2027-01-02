@@ -1,3 +1,6 @@
+import { metadata } from './experiment';
+import { recordReviewTool } from './experiment-schema';
+import { validate } from './provider';
 import { journal, dueOn, effective } from './journal';
 import { actions, evidence } from './review-model';
 import { addNoteStats } from './local-note-stats';
@@ -45,6 +48,20 @@ export async function restoreKeywords(env: Cloudflare.Env, user: string, site: s
       updated: current.updated,
     });
 }
+export async function recordReview(env:Cloudflare.Env,user:string,args:Item){
+ validate(recordReviewTool.inputSchema,args,recordReviewTool.name);
+ const site=siteArg(args.site_url);
+ if(!(await registry(env,user)).value.entries.some(e=>e.site===site))throw new Issue(403,'请选择当前账号的站点。');
+ const {notes,updated}=await effective(env,user,site);
+ const previous=notes.find(n=>n.id===args.note_id)?.review;
+ if(!previous)throw new Issue(404,'笔记已移除或不属于当前站点。');
+ const count=['first','last','measure'].filter(k=>args[k]!=null).length;
+ if(count!==0 && count!==3)throw new Issue(400,'请同时提供实测指标、前值和后值。');
+ const values:Item={...previous,...args,conclusion:textArg(args.conclusion,1500)};
+ if(!count&&previous.kind!==args.kind)delete values.measure;
+ const result=await workspaceEdit(env,user,{...values,site,id:args.note_id,action:'note.review',confirmed:true,updated});
+ return {site_url:site,note_id:args.note_id,mode:args.mode,...result};
+}
 export async function workspaceEdit(env: Cloudflare.Env, user: string, b: Item) {
   const site = siteArg(b.site);
   const op = b.action;
@@ -72,6 +89,7 @@ export async function workspaceEdit(env: Cloudflare.Env, user: string, b: Item) 
         v.reviews ??= {};
         const item: Item = {
           ...v.reviews[b.id],
+          ...metadata(site,{...v.reviews[b.id],...b}),
           kind: b.kind,
           competition: b.competition === true,
           project: textArg(b.project, 64, true),

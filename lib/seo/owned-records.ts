@@ -54,6 +54,8 @@ export const testRule = (r: { type: string; value: string }) => {
           : text.includes(term);
   };
 };
+import { fields } from './experiment-schema';
+import { createExperiment } from './experiment';
 export async function writeRecord(
   env: Cloudflare.Env,
   id: string,
@@ -64,7 +66,7 @@ export async function writeRecord(
   await once(env, 'owned:' + id + ':' + name, receipt || crypto.randomUUID());
   const site = args.site_url;
   let result: Item = {};
-  await modify<Records>(env, id, key(site), empty(), (v) => {
+  const edit=(v:Records) => {
     if (name === 'create_note') {
       const note = {
         id: Math.max(Date.now(), ...v.notes.map((n) => Number(n.id) + 1)),
@@ -116,7 +118,10 @@ export async function writeRecord(
       result = { success: true, saved, deleted, cluster_count: v.topics.length };
     } else throw new Issue(400, '不支持此操作。');
     return v;
-  });
+  };
+  if(name==='create_note'&&Object.keys(fields).some(k=>args[k]!=null))
+    await createExperiment(env,id,key(site),args,empty(),edit);
+  else await modify<Records>(env,id,key(site),empty(),edit);
   return { site_url: site, source: 'local', ...result };
 }
 export async function notesFor(

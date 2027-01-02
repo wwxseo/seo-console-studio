@@ -8,6 +8,8 @@ import {cloudTools,cloudView} from './cloud-ops';
 import type { EdgeLocation } from './visit-location';
 import {historyTools,visitorHistory} from './visitor-history';
 import { collectVisit, visitorControl } from './visitors';
+import { recordReviewTool } from './experiment-schema';
+import { recordReview } from './workspace';
 import { gaTool, gaRead, gaControl } from './ga';
 import { noteTools, noteChange } from './workspace';
 import { refreshSearchHistory } from './refresh';
@@ -106,6 +108,7 @@ const catalog = [
     },
   })),
   ...noteTools,
+  recordReviewTool,
   gaTool,
   ...historyTools,
   ...cloudTools,
@@ -209,9 +212,9 @@ async function mcp(req: Request, env: Cloudflare.Env) {
       });
     }
   }
-  if (noteTools.some((t) => t.name === name)) {
+  if (name===recordReviewTool.name||noteTools.some((t) => t.name === name)) {
     try {
-      const data = await noteChange(env, who.id, name, params.arguments);
+      const data = name===recordReviewTool.name ? await recordReview(env,who.id,args) : await noteChange(env, who.id, name, params.arguments);
       return ok({ content: [{ type: 'text', text: JSON.stringify(data) }] });
     } catch (e) {
       return ok({
@@ -368,6 +371,11 @@ export async function handle(req: Request, env: Cloudflare.Env, location?: EdgeL
     if (url.pathname === '/api/visitors' && b.action==='history')
       return json(await visitorHistory(env,user.id,b.report,b.filters));
     if (url.pathname === '/api/visitors') return json(await visitorControl(env, user.id, b));
+    if(url.pathname==='/api/ai-diagnostics'){
+      if(!diagnostics.some(t=>t.name===b.name))throw new Issue(400,'仅支持只读诊断。');
+      const data=await readReport(env,user.id,b.name,b.args,!req.headers.has('x-seo-account'));
+      return json(evidence(b.name,b.args,data));
+    }
     if (url.pathname === '/api/ga4') return json(await gaControl(env, user.id, b));
     if (url.pathname === '/api/mail') return json(await mailControl(env, user, b));
     if (url.pathname === '/api/bing-history' && ['collectDetails', 'history'].includes(b.kind))

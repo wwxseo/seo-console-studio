@@ -1,8 +1,10 @@
+import { fields } from './experiment-schema';
 import schema from './schema.json';
 
 type Item = Record<string, any>;
 type Spec = { name: string; description: string; inputSchema: Item };
 export const tools: Spec[] = schema;
+if(tools)Object.assign(tools.find(t=>t.name==='create_note')!.inputSchema.properties,fields);
 export const writes = new Set(['save_topic_clusters', 'create_note', 'add_rank_tracking_keywords']);
 export class Issue extends Error {
   constructor(

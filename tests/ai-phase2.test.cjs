@@ -123,7 +123,7 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
       'TRAFFIC_DECAY',
       'INDEX_RISK',
       'AI_DEMAND_RISING',
-      'IN_COOLDOWN',
+      'IN_COOLDOWN','QUERY_OVERLAP','REVIEW_DUE',
     ].sort(),
   );
   const d = await read('get_action_queue');
@@ -172,7 +172,7 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
 });
 
 test('action prompts validate required arguments, preserve numeric templates and remove query strings', () => {
-  assert.equal(templates.length, 7);
+  assert.equal(templates.length, 8);
   for (const name of ['weekly_action_review', 'page_360_audit', 'note_retrospective']) {
     assert.throws(() => renderPrompt(name, {}));
     const args = { site_url: 'https://www.example.com/' };

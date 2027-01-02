@@ -1,3 +1,5 @@
+import {useWork} from './data';
+import {useText} from './i18n';
 import { useSlide } from './ui';
 import { Rank, Flow, Switch, Visual } from './visitor-charts';
 
@@ -28,6 +30,7 @@ export function Insights({
   active: string;
   pick: (key: string, label: string) => void;
 }) {
+  const w=useWork(),t=useText();
   const [tab, setTab] = useState(indices[0]),
     [limit, more] = useState(10),
     [query, search] = useState('');
@@ -242,22 +245,16 @@ export function Insights({
                           label: x.path,
                           info: '续览 ' + x.next + ' · ' + pct(x.next, x.n),
                         }))}
-                      pick={(r) => pick(r.key, '入口 ' + r.label)}
+                      pick={(r) => w.detail('page360',r.label)}
                     />
                   ) : (
                     entries.slice(0, limit).map((e) => (
-                      <button
-                        key={e.key}
-                        type="button"
-                        className="vi-line"
-                        aria-pressed={active === e.key}
-                        onClick={() => pick(e.key, '入口 ' + e.path)}
-                      >
-                        <span>{e.path}</span>
-                        <span>
+                      <div key={e.key} className="vi-line">
+                        <button type="button" className="dc-page" onClick={()=>w.detail('page360',e.path)}>{e.path} ↗</button>
+                        <button title={t('查看会话')} aria-pressed={active===e.key} onClick={()=>pick(e.key,'入口 '+e.path)}>
                           {e.n} 会话　续览 {e.next}（{pct(e.next, e.n)}）　联系 {e.contacts}
-                        </span>
-                      </button>
+                        </button>
+                      </div>
                     ))
                   )}
                 </>

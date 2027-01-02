@@ -1,6 +1,8 @@
 'use client';
 import { BingRelated } from './bing-insights';
 import { Visitors } from './visitors';
+import { ActionCenter } from './action-center';
+import { Page360Drawer } from './page-360-drawer';
 import { GA } from './ga';
 import { Detail, RowInfo, ShareDialog, Settings, Changelog, OpenShare } from './details';
 import { Accounts, Feedback } from './settings-tools';
@@ -29,6 +31,7 @@ export function Report() {
   if (w.tab === 'migration') return <Migration />;
   if (w.tab === 'export') return <ExportData />;
   if (w.tab === 'visitors') return <Visitors />;
+  if(w.tab==='action_center')return <ActionCenter key={w.site}/>;
   if (w.tab === 'ga4') return <GA />;
   if (w.tab === 'bing') return <Bing />;
   if (w.tab === 'yandex') return <Yandex />;
@@ -47,6 +50,7 @@ export function Report() {
 }
 export function Overlay({ type, value, close }: { type: string; value: any; close: () => void }) {
   const w = useWork();
+  if(type==='page360')return <Page360Drawer path={value} close={close}/>;
   if (type === 'accounts') return <Accounts close={close} />;
   if (type === 'feedback') return <Feedback close={close} />;
   if (type === 'rankAdd' || type === 'rankImport')

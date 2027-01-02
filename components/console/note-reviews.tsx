@@ -30,6 +30,8 @@ import {
 } from '@/lib/seo/review-model';
 import { DayField } from './field-picker';
 import { useText } from './i18n';
+import { SourceReview } from './page-360-drawer';
+import { metric } from '../../lib/seo/experiment-schema';
 import { useInbox } from './note-inbox';
 import { linkPage, useLinkedPage, IndexLink } from './index-health';
 import { noteClicks, noteTrend } from './note-model';
@@ -41,14 +43,28 @@ function ClickChange({ comparison, series }: { comparison?: Obj; series?: Obj })
   const label = percent(comparison?.click_change_pct);
   if (!plot) return <b className="rv-no-trend">{label}</b>;
   const delta = plot.to - plot.from;
-  const hint = tx('前后两期点击') + ' ' + plot.from + ' → ' + plot.to +
-    ' (' + (delta > 0 ? '+' : '') + delta + ')' +
+  const hint =
+    tx('前后两期点击') +
+    ' ' +
+    plot.from +
+    ' → ' +
+    plot.to +
+    ' (' +
+    (delta > 0 ? '+' : '') +
+    delta +
+    ')' +
     (plot.rolling ? ' · ' + tx('按日滚动，跳过变更日') : '');
   return (
     <b className={'rv-change rv-change-' + plot.direction} title={hint}>
       <svg viewBox="0 0 60 24" width="60" height="24" fill="none" role="img" aria-label={hint}>
         <path d={'M3 ' + plot.firstY + ' H57'} stroke="currentColor" opacity=".32" strokeDasharray="2 3" />
-        <polyline points={plot.points} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline
+          points={plot.points}
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
         <circle cx="3" cy={plot.firstY} r="1.7" fill="var(--bg)" stroke="currentColor" strokeWidth="1.3" />
         <circle cx="57" cy={plot.lastY} r="2.5" fill="currentColor" />
       </svg>
@@ -70,15 +86,24 @@ function enrich(notes: Obj[], updates: Obj[], today: string) {
       keys = Object.keys(stages).map(Number),
       d = Math.max(0, ...keys);
     const span = Math.min(d || 28, 90);
-    const peers = notes.filter((other) => other.date >= day(-span, n.date) &&
-      other.date <= today && other.date <= day(span, n.date) && coincides(n, other));
+    const peers = notes.filter(
+      (other) =>
+        other.date >= day(-span, n.date) &&
+        other.date <= today &&
+        other.date <= day(span, n.date) &&
+        coincides(n, other),
+    );
     const category = n.review?.kind || kind(n.title);
     const windows: Obj = {};
     for (const h of keys.length ? keys : [0]) {
       const m = stages[h] || n.before_after;
       const low = m?.before?.start || day(-(h || 28), n.date);
       const high = [today, m?.after?.end || day(h || 28, n.date)].sort()[0];
-      const overlap = peers.filter((x) => x.date >= low && x.date <= high);
+      const nearby = peers.filter((x) => x.date >= low && x.date <= high);
+      const tracking = nearby.filter(
+        (x) => x.scope === 'all' && (x.review?.kind || kind(x.title)) === '访客追踪',
+      );
+      const overlap = category === '访客追踪' ? nearby : nearby.filter((x) => !tracking.includes(x));
       const global = overlap.filter((x) => x.scope === 'all').length;
       const flags: string[] = [];
       if (global) flags.push(global + ' 次全站改动');
@@ -92,10 +117,17 @@ function enrich(notes: Obj[], updates: Obj[], today: string) {
       if (loss && loss >= low && loss <= high) flags.push('观察期内有掉索引记录');
       if (n.review?.competition) flags.push('已确认存在关键词竞争');
       else if (n.competitionWindow?.start >= low && n.competitionWindow?.end <= high)
-        flags.push('目标词有 ' + n.competitionWindow.pages + ' 个竞争页（' +
-          n.competitionWindow.start + ' 至 ' + n.competitionWindow.end + '）');
+        flags.push(
+          '目标词有 ' +
+            n.competitionWindow.pages +
+            ' 个竞争页（' +
+            n.competitionWindow.start +
+            ' 至 ' +
+            n.competitionWindow.end +
+            '）',
+        );
       const assessment = verdict(n, h ? { [h]: m } : {}, flags);
-      windows[h] = { assessment, flags, peers: overlap };
+      windows[h] = { assessment, flags, peers: overlap, tracking };
     }
     const { assessment, flags } = windows[d];
     const languages = n.scope === 'all' ? ['全站'] : [...new Set<string>((n.page_urls || []).map(localeOf))];
@@ -158,10 +190,17 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
   );
   const linked = useLinkedPage(w.site, 'notes');
   const [filter, setFilter] = useState<Obj>({}),
-    [open, select] = useState<number>(),
+    [open, select] = useState<number | undefined>(() =>
+      typeof location === 'undefined'
+        ? undefined
+        : Number(new URLSearchParams(location.search).get('reviewId')) || undefined,
+    ),
     [view, show] = useState(linked ? '网址时间线' : '笔记列表'),
     [expanded, expand] = useState<string[]>([]),
-    [group, groupBy] = useState(true);
+    [group, groupBy] = useState(!open);
+  React.useEffect(() => {
+    if (open && state.data) document.getElementById('review-' + open)?.scrollIntoView({ block: 'nearest' });
+  }, [open, state.data]);
 
   const [url, setUrl] = useState(linked || '');
   const chartUrl = useDelayed(url.trim(), 550);
@@ -177,6 +216,8 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
           n.description,
           n.project,
           n.review?.keyword,
+          n.review?.hypothesis,
+          n.review?.source_action_id,
           n.review?.task,
           n.review?.conclusion,
           ...(n.page_urls || []),
@@ -222,10 +263,16 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
       v = n.before_after,
       active = open === n.id,
       alert = due.has(n.id);
-    const style = a.label === '有所下降' ? 'orange' :
-      /增长/.test(a.label) ? 'good' : /下降|缺失/.test(a.label) ? 'bad' : 'muted';
+    const style =
+      a.label === '有所下降'
+        ? 'orange'
+        : /增长/.test(a.label)
+          ? 'good'
+          : /下降|缺失/.test(a.label)
+            ? 'bad'
+            : 'muted';
     return (
-      <div key={n.id} className="note-entry">
+      <div key={n.id} id={'review-' + n.id} className="note-entry">
         <button
           type="button"
           className="change-row note-row rv-row"
@@ -421,11 +468,9 @@ export function ReviewBoard({ term, detail }: { term: string; detail: (n: Obj) =
                 <span>{tx('按次数统计涨跌，变化不足 10% 标为基本稳定。无可比数据归入观察中。')}</span>
               </div>
               <div className="rv-row rv-head">
-                {['变更内容', '类型与范围', '修改日期', '节点', '后期点击', '变化', '点击表现'].map(
-                  (x) => (
-                    <span key={x}>{tx(x)}</span>
-                  ),
-                )}
+                {['变更内容', '类型与范围', '修改日期', '节点', '后期点击', '变化', '点击表现'].map((x) => (
+                  <span key={x}>{tx(x)}</span>
+                ))}
               </div>
               {!rows.length && <div className="busy">{tx('没有符合条件的笔记')}</div>}
               {[...groups].map(([k, list]) =>
@@ -457,34 +502,58 @@ function Strategy({ rows }: { rows: Obj[] }) {
   const tx = useText();
   const [windowDays, choose] = useState(0);
   const list = strategyRows(rows, windowDays);
-  const signed = (value: number | null) =>
-    value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(1);
+  const signed = (value: number | null) => (value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(1));
   return (
     <section className="panel p16 stack">
       <div className="rv-bar">
         <h3>{tx('优化策略效果')}</h3>
-        <select aria-label={tx('对比节点')} value={windowDays} onChange={(e) => choose(Number(e.target.value))}>
+        <select
+          aria-label={tx('对比节点')}
+          value={windowDays}
+          onChange={(e) => choose(Number(e.target.value))}
+        >
           <option value={0}>{tx('最新可用节点')}</option>
-          {horizons.map((d) => <option key={d} value={d}>D+{d}</option>)}
+          {horizons.map((d) => (
+            <option key={d} value={d}>
+              D+{d}
+            </option>
+          ))}
         </select>
       </div>
       <p className="fine">
-        {tx('按可比笔记统计点击涨跌。平均增减为每条笔记的后期点击减去前期点击，再取平均。同期干扰单列，不能据此认定改动带来了增长。')}
-        {' '}{tx('跨策略比较建议选同一节点。')}
+        {tx(
+          '按可比笔记统计点击涨跌。平均增减为每条笔记的后期点击减去前期点击，再取平均。同期干扰单列，不能据此认定改动带来了增长。',
+        )}{' '}
+        {tx('跨策略比较建议选同一节点。')}
       </p>
       <div className="rv-scroll">
         <table>
           <thead>
             <tr>
-              {['策略', '可比 / 全部', '增长', '下降', '持平', '增长占比', '平均增减', '变化中位数',
-                '增长页 / 可比页', '有干扰', '已复盘'].map((h) => <th key={h}>{tx(h)}</th>)}
+              {[
+                '策略',
+                '可比 / 全部',
+                '增长',
+                '下降',
+                '持平',
+                '增长占比',
+                '平均增减',
+                '变化中位数',
+                '增长页 / 可比页',
+                '有干扰',
+                '已复盘',
+              ].map((h) => (
+                <th key={h}>{tx(h)}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {list.map((x) => (
               <tr key={x.type}>
                 <td>{tx(x.type)}</td>
-                <td>{x.n} / {x.total}</td>
+                <td>
+                  {x.n} / {x.total}
+                </td>
                 <td className={x.up ? 'good' : ''}>{x.n ? x.up : '—'}</td>
                 <td className={x.down ? 'bad' : ''}>{x.n ? x.down : '—'}</td>
                 <td>{x.n ? x.flat : '—'}</td>
@@ -499,11 +568,11 @@ function Strategy({ rows }: { rows: Obj[] }) {
           </tbody>
         </table>
       </div>
-      {!list.some((x) => x.n) && (
-        <p className="fine">{tx('当前节点没有可比笔记，可切换节点或重置筛选。')}</p>
-      )}
+      {!list.some((x) => x.n) && <p className="fine">{tx('当前节点没有可比笔记，可切换节点或重置筛选。')}</p>}
       <p className="fine">
-        {tx('页数仅统计指定网址且有独立对比数据的页面。同一策略下，每个网址只计最近一次可比记录。全站数据不折算为页数。')}
+        {tx(
+          '页数仅统计指定网址且有独立对比数据的页面。同一策略下，每个网址只计最近一次可比记录。全站数据不折算为页数。',
+        )}
       </p>
     </section>
   );
@@ -669,42 +738,58 @@ function ReviewDetail({ note: n, detail, version, fallback, focusUrl, jump }: De
     if (url && ['content_decay', 'indexing'].includes(tab)) linkPage(w.site, tab, url);
     if (n.review?.keyword && ['rank_tracking', 'cannibal'].includes(tab))
       linkPage(w.site, tab, n.review.keyword);
-    w.nav({
-      tab,
-      ...(m && tab === 'ga4'
-        ? {
-            start: m.after.start,
-            end: m.after.end,
-            compare: 'custom',
-            prevStart: m.before.start,
-            prevEnd: m.before.end,
-          }
-        : {}),
-    });
+    if (m && tab === 'ga4') {
+      const q = new URLSearchParams({
+        site: w.site,
+        tab,
+        gaView: 'overview',
+        gaDays: '-1',
+        gaCompare: 'custom',
+        gaStart: m.after.start,
+        gaEnd: m.after.end,
+        gaPrevStart: m.before.start,
+        gaPrevEnd: m.before.end,
+      });
+      location.assign('/app?' + q);
+      return;
+    }
+    w.nav({ tab });
   }
   return (
     <div className="rv-detail">
       <div className="p16 stack rv-overview">
         <b>
           {tx(a.label)}
-          {a.trust !== '—' && <> · {tx('数据参考性')} {tx(a.trust)}</>}
+          {a.trust !== '—' && (
+            <>
+              {' '}
+              · {tx('数据参考性')} {tx(a.trust)}
+            </>
+          )}
         </b>
         <span>{tx(a.reason)}</span>
         {a.check && (
           <div>
             {tx(a.check)}
-            {n.review?.measure && n.review.first != null && n.review.last != null &&
-              <> · {tx(n.review.measure)} {n.review.first} → {n.review.last}</>}
+            {n.review?.measure && n.review.first != null && n.review.last != null && (
+              <>
+                {' '}
+                · {tx(n.review.measure)} {n.review.first} → {n.review.last}
+              </>
+            )}
           </div>
         )}
-        {a.tips.map((tip: string) => <span key={tip}>{tx(tip)}</span>)}
+        {a.tips.map((tip: string) => (
+          <span key={tip}>{tx(tip)}</span>
+        ))}
         <span className="fine">
-          {tx(goals[n.category])}{' '}
-          {tx('参考性只看观察时长和点击量，不能证明因果关系。')}
+          {tx(goals[n.category])} {tx('参考性只看观察时长和点击量，不能证明因果关系。')}
         </span>
         {!!current.flags.length && (
           <details>
-            <summary>{tx('潜在干扰')} · {current.flags.length}</summary>
+            <summary>
+              {tx('潜在干扰')} · {current.flags.length}
+            </summary>
             <p>{current.flags.join(' · ')}</p>
             {current.peers.map((x: Obj) => (
               <p key={x.id} className="sensitive">
@@ -776,6 +861,24 @@ function ReviewDetail({ note: n, detail, version, fallback, focusUrl, jump }: De
             {n.firstClick || '—'}。受归档范围限制。
           </p>
         )}
+      </div>
+      <div className="p16 stack dc-review">
+        {n.review?.hypothesis && (
+          <p>
+            <b>{tx('预期假设')}</b> · {n.review.hypothesis}
+          </p>
+        )}
+        {n.review?.source_action_id && (
+          <button className="dc-page" onClick={() => w.nav({ tab: 'action_center' })}>
+            {tx('来源行动')} · {n.review.source_action_id} ↗
+          </button>
+        )}
+        {!!current.tracking?.length && (
+          <span className="fine">
+            {tx('同期全站追踪变更')} · {current.tracking.length}
+          </span>
+        )}
+        {!fallback && <SourceReview id={n.id} horizon={chosen} />}
       </div>
       {detail({ ...n, before_after: m, displayStatus: a.label })}
       <div className="p16 stack">
@@ -1005,6 +1108,9 @@ function ReviewForm({ note: n, version }: { note: Obj; version: number }) {
         kind: form.kind,
         project: form.project,
         keyword: form.keyword,
+        hypothesis: form.hypothesis,
+        source_action_id: form.source_action_id,
+        verification_metric: form.verification_metric,
         competition: !!form.competition,
         conclusion: form.conclusion,
         task: form.nextTask,
@@ -1064,6 +1170,22 @@ function ReviewForm({ note: n, version }: { note: Obj; version: number }) {
         </label>
         {field('project', '项目名称')}
         {field('keyword', '目标关键词', 120)}
+        {field('hypothesis', '预期假设', 500)}
+        {field('source_action_id', '来源行动', 2200)}
+        <label>
+          {tx('验收指标')}
+          <select
+            value={form.verification_metric || ''}
+            onChange={(e) => edit('verification_metric', e.target.value)}
+          >
+            <option value="">—</option>
+            {metric.enum.map((x) => (
+              <option key={x} value={x}>
+                {tx(x)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <small className="fine">{tx(goals[form.kind])}</small>
       {!!measures.length && (

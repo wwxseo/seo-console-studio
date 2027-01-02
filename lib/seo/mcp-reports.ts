@@ -102,6 +102,9 @@ export const diagnostics = [
   report('get_note_reviews', '读取已保存的复盘和本地搜索归档。冷却期默认28天，策略胜率仅计算可比样本。', {
     ...page,
     limit: { ...page.limit, default: 30 },
+    note_id:{type:'integer',minimum:1},
+    horizon:{type:'integer',enum:[3,7,14,28,56,90]},
+    summary_only:flag,
     only_due: flag,
     category: choice(...categories),
     include_strategy: { ...flag, default: true },

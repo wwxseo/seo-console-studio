@@ -1,3 +1,4 @@
+import { reviewContext } from './note-context';
 import { dateAt, localDate, type Item } from './store';
 import { Issue } from './provider';
 import { dueOn, effective, readReviews } from './journal';
@@ -27,10 +28,10 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
   const { notes, due, today, warnings } = await readReviews(env, user, site);
   const dueIds = new Set(due);
   const cooldown = a.cooldown_days ?? 28;
-  const selected: Item[] = [];
+  const eligible: Item[] = [];
   for (const n of notes) {
     const category = n.review.kind || n.category || kind(n.title);
-    if ((a.only_due && !dueIds.has(n.id)) || (a.category && a.category !== category)) continue;
+    if (a.category && a.category !== category) continue;
     const stages: Item = {};
     for (const d of horizons) {
       const m = n.stages[d];
@@ -39,7 +40,7 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
       stages[d] = { before, after, click_change_pct, impression_change_pct, position_change };
     }
     const d = Number(Object.keys(stages).at(-1) ?? 0);
-    selected.push({
+    eligible.push({
       ...n,
       category,
       stages,
@@ -47,10 +48,16 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
       before_after: stages[d],
       page_urls: n.page_urls || [],
       due: dueIds.has(n.id),
-      in_cooldown: cooling(n.date, today, cooldown) && (n.scope==='specific'||['conversion','seo'].includes(cooldownGroup(category)||'')),
+      in_cooldown:
+        cooling(n.date, today, cooldown) &&
+        (n.scope === 'specific' || ['conversion', 'seo'].includes(cooldownGroup(category) || '')),
     });
   }
-  const page = paginate(selected, { limit: 30, ...a });
+  const selected = eligible.filter((n) => (!a.note_id || a.note_id === n.id) && (!a.only_due || n.due));
+  const page = a.summary_only
+    ? { rows: [] as Item[], count: selected.length, next_offset: null }
+    : paginate(selected, { limit: 30, ...a });
+  const context = await reviewContext(env, user, site, page.rows, today, a.horizon, warnings);
   const rows = page.rows.map((n) => {
     const { id, date, title, scope, category, due, in_cooldown, stages, page_urls } = n;
     const { kind, keyword, conclusion, done, measure } = n.review;
@@ -65,12 +72,19 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
       stages,
       page_urls: page_urls.slice(0, 20),
       total_urls: page_urls.length,
+      ...context.get(n.id),
       control:
         n.control && stages[28]
           ? { url: n.control.url, delta: n.control.delta, change: n.control.change }
           : null,
       verdict: verdict(n, stages),
       review: {
+        hypothesis: n.review.hypothesis || '',
+        verification_metric: n.review.verification_metric || '',
+        source_action_id: n.review.source_action_id || '',
+        first: n.review.first ?? null,
+        last: n.review.last ?? null,
+        done_on: done || null,
         kind: kind || '',
         keyword: keyword || '',
         conclusion: conclusion || '',
@@ -94,9 +108,24 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
     ...(a.include_strategy === false
       ? {}
       : {
-          strategy_summary: strategyRows(selected),
-          cooldown_all: active.some((n) => n.scope === 'all' && cooldownGroup(n.category)==='seo'),
-          cooldown_all_categories:[...new Set(active.filter(n=>n.scope==='all').map(n=>n.category))],
+          strategy_summary: strategyRows(eligible),
+          recent_learnings: eligible
+            .filter((n) => n.review.done && n.review.conclusion)
+            .sort((x, y) => String(y.review.done).localeCompare(String(x.review.done)))
+            .slice(0, 15)
+            .map((n) => ({
+              id: n.id,
+              category: n.review.kind || kind(n.title),
+              verdict: verdict(n, n.stages),
+              control: { delta: n.stages[28] ? (n.control?.delta ?? null) : null },
+              conclusion: n.review.conclusion,
+              done: n.review.done,
+            })),
+          completed_count: eligible.filter((n) => n.review.done && n.review.conclusion).length,
+          cooldown_all: active.some((n) => n.scope === 'all' && cooldownGroup(n.category) === 'seo'),
+          cooldown_all_categories: [
+            ...new Set(active.filter((n) => n.scope === 'all').map((n) => n.category)),
+          ],
           cooldown_urls: urls.slice(0, 100),
           total_cooldown_urls: urls.length,
         }),
@@ -354,7 +383,12 @@ async function notesStatus(env: Env, user: string, site: string) {
     available: true,
     as_of: today,
     due: due.length,
-    in_cooldown: notes.filter(n => cooling(n.date,today) && (n.scope==='specific'||['conversion','seo'].includes(cooldownGroup(n.review?.kind||kind(n.title))||''))).length,
+    in_cooldown: notes.filter(
+      (n) =>
+        cooling(n.date, today) &&
+        (n.scope === 'specific' ||
+          ['conversion', 'seo'].includes(cooldownGroup(n.review?.kind || kind(n.title)) || '')),
+    ).length,
     top_due: due.slice(0, 5).map(({ id, title, date }) => ({ id, title: title.slice(0, 80), date })),
   };
 }

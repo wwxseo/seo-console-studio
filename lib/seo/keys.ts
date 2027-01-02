@@ -86,7 +86,7 @@ export async function serviceIdentity(req: Request, env: Cloudflare.Env, kind: '
     (kind !== 'mcp' || k.scope !== 'write' || !k.manageNotes)
   )
     throw new Issue(403, '请创建允许删除与合并私有笔记的 MCP 读写密钥。');
-  if (k.scope !== 'write' && (writes.has(name) || name === 'inspect_urls'))
+  if (k.scope !== 'write' && (writes.has(name) || name === 'record_note_review' || name === 'inspect_urls'))
     throw new Issue(403, '该密钥不允许写入或消耗 URL 检查配额。');
   return { ...await getAccount(env, k.owner, k.profile), scope:k.scope, manageNotes:!!k.manageNotes };
 }

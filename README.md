@@ -3,8 +3,8 @@
   <h1>Search Console Studio</h1>
   <p>自托管的多站点 SEO 工作台 · 搜索趋势、访客行为与改动复盘</p>
   <p>Self-hosted search analytics for teams and AI agents. Explore traffic changes, inspect landing pages and review outcomes with local data.</p>
-  <p><a href="https://github.com/wwxseo/seo-console-studio/releases/tag/v2.41.0">v2.41.0</a> · Node.js 24 · React · SQLite · <a href="LICENSE">MIT</a></p>
-  <p><a href="#快速体验">快速体验</a> · <a href="#自己部署">自己部署</a> · <a href="#界面截图">29 张截图</a> · <a href="docs/MCP.md">MCP 手册</a> · <a href="docs/API.md">REST API</a> · <a href="docs/AI.md">AI quickstart</a></p>
+  <p><a href="https://github.com/wwxseo/seo-console-studio/releases/tag/v2.42.0">v2.42.0</a> · Node.js 24 · React · SQLite · <a href="LICENSE">MIT</a></p>
+  <p><a href="#快速体验">快速体验</a> · <a href="#自己部署">自己部署</a> · <a href="#界面截图">31 张截图</a> · <a href="docs/MCP.md">MCP 手册</a> · <a href="docs/API.md">REST API</a> · <a href="docs/AI.md">AI quickstart</a></p>
 </div>
 
 [![演示站点过去 28 天的点击、展示、点击率、排名、对比曲线与主题分组](docs/images/overview.png)](docs/images/overview.png)
@@ -36,6 +36,8 @@ npm run demo
 
 ## 用 AI 做一次有依据的排查
 
+**v2.42.0** 在「洞察 → 行动中心」按优先级查找待办，从任务、GA4 落地页、访客或笔记打开单页 360° 诊断。GA4 新增分时、交叉筛选与两套转化漏斗。笔记可记录假设，复盘时分别查看 GSC、GA4 和站内访客。参见 [更新记录](CHANGELOG.md) 与 [AI 接入流程](docs/AI.md#action-center-and-review-workflow)。
+
 v2.41.0 新增五个只读工具、三个诊断模板，以及 `get_visitor_sources` 的引荐域名分组。五项诊断只读已保存的数据，不触发抓取、发信、提交网址或改写页面。旧版采集脚本仍可用。启用新的字段分类与校验原因请参阅 [行为采集升级说明](docs/OPERATIONS.md#行为采集升级)。
 
 **连接步骤**　正式部署后，在“设置 → MCP 服务”创建只读应用密钥，用客户端的密钥管理器保存。第三方客户端连接 `https://studio.example.com/api/mcp`，把示例域名替换成自己的地址。自托管版也支持 `/mcp`。先调用 `tools/list` 和 `list_sites` 核对权限和站点标识。
@@ -50,7 +52,7 @@ v2.41.0 新增五个只读工具、三个诊断模板，以及 `get_visitor_sour
 | [`get_friction_sessions`](docs/images/mcp-friction-sessions.png) | 用户在哪一步遇到困难？ | 匿名步骤可提示表单校验、死点击和连续点击，不返回输入值 |
 | [`get_note_reviews`](docs/images/mcp-note-reviews.png) | 有哪些改动到期该复盘？ | 查看前后窗口、可比样本和干扰因素，避免推断因果 |
 
-支持 `prompts/list` 的客户端还可以选用 `weekly_action_review`、`page_360_audit` 和 `note_retrospective`。自托管版完整目录共 **63 个 MCP 工具**，其中 **32 个 REST 通用工具**使用独立 API 密钥。两种密钥不能混用。连接实际可见范围取决于用户权限。
+支持 `prompts/list` 的客户端还可以选用 `weekly_action_review`、`page_360_audit` 、`note_retrospective` 和 `autonomous_optimization_flywheel`。通过读写权限使用 `record_note_review` 写回结论。自托管版完整目录共 **64 个 MCP 工具**，其中 **32 个 REST 通用工具**使用独立 API 密钥。两种密钥不能混用。连接实际可见范围取决于用户权限。
 
 [给 AI 的英文操作指南](docs/AI.md) · [完整参数与 JSON 请求示例](docs/MCP.md) · [REST 调用与错误处理](docs/API.md)
 
@@ -89,7 +91,13 @@ docker compose ps
 
 ## 界面截图
 
-以下为 v2.41.0 实际界面，点击图片可查看原图。搜索报表来自 [演示程序](server/seed.ts)，访客页使用独立模拟会话。仓库图片均不含生产站点数据。顶部总览和上表的五张 MCP 参数截图也包含在 29 张截图中。
+以下两张为 v2.42.0 的行动中心与 GA4 总览，使用本地模拟任务和示例报表。
+
+![行动中心的任务、证据与策略统计](docs/images/action-center.png)
+
+![GA4 八项指标与对比趋势](docs/images/ga4-overview.png)
+
+以下为 v2.41.0 界面，点击图片可查看原图。搜索报表来自 [演示程序](server/seed.ts)，访客页使用独立模拟会话。仓库图片均不含生产站点数据。顶部总览和上表的五张 MCP 参数截图也包含在 31 张截图中。
 
 <details>
 <summary><b>多站点与搜索表现</b> · 4 张</summary>

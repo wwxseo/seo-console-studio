@@ -76,6 +76,7 @@ export const sections: [string, Section[]][] = [
   [
     '洞察',
     [
+      ['action_center','行动中心',Target],
       ['content_decay', '内容衰退', Clock],
       ['new_pages', '新晋页面', Sprout],
       ['striking', '排名机会', Target],
@@ -573,7 +574,7 @@ function PrivateConsole() {
                 'google_updates',
                 'bing',
                 'yandex',
-                'ga4',
+                'ga4','action_center',
                 'visitors',
                 'gmc',
                 'cloudflare',
