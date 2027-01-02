@@ -99,7 +99,7 @@ export async function noteReviews(env: Env, user: string, site: string, a: Item)
   };
 }
 
-function joined({ base, bySession, now }: Live) {
+export function joined({ base, bySession, now }: Live) {
   const index = new Map<string, Row>();
   for (const r of base) {
     const ids = new Map(r.pages.map((p: Item) => [p.id, p.path]));

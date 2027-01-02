@@ -200,7 +200,7 @@ async function mcp(req: Request, env: Cloudflare.Env) {
       }
       if (historyTools.some((t) => t.name === name))
         return readReply(await visitorHistory(env, who.id, name, args));
-      return readReply(await readReport(env, who.id, name, args));
+      return readReply(await readReport(env, who.id, name, args, !req.headers.has('x-seo-account')));
     } catch (e) {
       if (e instanceof Issue && e.status === 403 && diagnostics.some((t) => t.name === name)) throw e;
       return ok({

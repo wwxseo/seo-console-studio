@@ -156,3 +156,14 @@ export async function backfillDetail(env: Env, user: string, b: Item) {
   if (b.end_date >= dateAt()) throw new Issue(400, '只可补采至昨日');
   return collectDetail(env, user, siteArg(b.site_url), b.detail, b.start_date, b.end_date);
 }
+
+// Read each compressed month once, independent of the public detail pagination limit.
+export async function* organicArchive(env: Env,user: string,site: string,start: string,end: string) {
+  const c=await context(env,user,site,'seo');
+  const list=dates(start,end);
+  for(const m of new Set(list.map(d=>d.slice(0,7)))){
+    const {days}=await month(env,user,site,c,'seo',m);
+    for(const date of list.filter(d=>d.startsWith(m))) if(days[date])
+      yield {date,zone:c.zone,rows:days[date].rows};
+  }
+}

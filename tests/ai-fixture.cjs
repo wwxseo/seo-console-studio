@@ -89,7 +89,7 @@ function call(env, uri, data, extra = {}, user = owner) {
   );
 }
 
-const { put, dateAt } = require('../lib/seo/store.ts');
+const { put, dateAt, read: get } = require('../lib/seo/store.ts');
 const { encrypt } = require('../lib/seo/accounts.ts');
 const { manageKeys } = require('../lib/seo/keys.ts');
 const { saveResult } = require('../lib/seo/warehouse.ts');
@@ -99,7 +99,7 @@ async function fixture() {
     site = site_url,
     day = dateAt(),
     now = Date.now();
-  const set = (key, value) => put(env, user, key, value, 0);
+  const set = async (key, value) => put(env, user, key, value, (await get(env, user, key, null)).updated);
   const save = async (key, value) => set(key, await encrypt(env, user, key, value));
   await set('@sites:registry:v1', { independent: true, entries: [{ site, origin: 'user' }] });
   assert.equal((await call(env, '/api/visitors', { action: 'enable', site_url })).status, 200);

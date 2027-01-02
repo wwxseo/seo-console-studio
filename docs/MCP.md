@@ -1,6 +1,6 @@
 # Search Console Studio MCP 使用手册 · v2.41.0
 
-自托管版完整目录共 61 项。带凭证调用 `tools/list` 查看当前连接的实际权限。完整目录包含需要额外授权的工具。
+自托管版完整目录共 63 项。带凭证调用 `tools/list` 查看当前连接的实际权限。完整目录包含需要额外授权的工具。
 
 ## 快速连接
 
@@ -53,6 +53,51 @@ bearer_token_env_var = "SEO_MCP_KEY"
 复盘只合并日期与页面范围匹配的快照，保留 3、7、14、28、56、90 天完整窗口。control.delta 是 28 天点击变化率与对照页的差值（百分点）。策略样本和冷却 URL 按筛选后的全量笔记计算，单条最多 20 个 URL，冷却清单最多 100 个。全站改动另看 cooldown_all。
 
 摩擦时间线最多 10 步。submitted 表示已尝试提交或收到提交事件。活跃会话暂不判定弃填，轻量采集缺少死点击。引荐域名缺失可能源自浏览器隐私设置，不能直接推断来源。
+
+用 get_page_360 查看单页，保留语言路径并去掉参数。搜索与 GA4 截至前天，GA4 比率为 0 至 1。访客和行为含今天，按有记录日期统计。有效会话在该页可见至少 10 秒、继续浏览其他路径或有事件。联系按整次会话计，下一跳取首次浏览后的首个不同路径。
+
+get_action_queue 按 P0 至 P3 排序，同类同页合并。分数为异常次数、相关会话、点击损失、展示量、相对同档 CTR 的点击差或待复盘数，仅用于排序。默认跳过 28 天观察期。全站笔记影响全部页面。缺失的归档不能解释为没有问题。
+
+表单报错 1 次或未提交 2 次、同元素死点击 2 次或跨会话怒点 3 次需复核。阅读导流需 10 个有效会话和 10 个行为样本。低 CTR 要求至少 200 展示，且低于同站同排名段至少 5 页中位数的七成。稳定排名机会需两期各至少 7 天且各有 50 展示。AI 活跃标记不代表增长已证实。
+
+诊断提示词 weekly_action_review、page_360_audit、note_retrospective 均需 site_url，单页还需 page_url。原有四个核数模板不变。
+
+### 检查单页证据
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_page_360",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "page_url": "/blogs/guide/sample",
+      "days": 28,
+      "behavior_days": 7
+    }
+  }
+}
+```
+
+### 查优先级最高的行动
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_action_queue",
+    "arguments": {
+      "site_url": "https://www.example.com/",
+      "priority": "p0",
+      "limit": 10
+    }
+  }
+}
+```
 
 ### 查看 7 天站点简报
 
@@ -620,6 +665,18 @@ GA4 报告，view 与 detail 二选一，offset 仅适用于 detail。实时视�
 读取 D1 备份一致性、容量和读写统计
 
 无参数
+
+### `get_page_360` · 只读
+
+按本站路径关联搜索、索引、GA4 自然落地页、访客、行为和笔记，仅查归档。
+
+`site_url`**必填** string，`days` integer ≥7 ≤90，`behavior_days` integer ≥1 ≤15，`page_url`**必填** string
+
+### `get_action_queue` · 只读
+
+本地归档生成的检查队列。默认排除 28 天内改过的页面。分数仅供排序。
+
+`site_url`**必填** string，`days` integer ≥7 ≤90，`behavior_days` integer ≥1 ≤15，`include_cooldown` boolean，`priority` all / p0 / p1 / p2 / p3，`category` all / conversion_bug / funnel_leak / seo_ctr / seo_decay / seo_cannibal / ai_growth / index_issue / note_due，`limit` integer ≥1 ≤50，`offset` integer ≥0 ≤500000
 
 ### `get_note_reviews` · 只读
 

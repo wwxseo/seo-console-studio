@@ -1,3 +1,4 @@
+import { diagnoseSite } from './ai-diagnostics';
 import { dateAt, localDate, siteArg, type Item } from './store';
 import { validate, Issue } from './provider';
 import { registry } from './source-router';
@@ -59,7 +60,7 @@ function report(name: string, description: string, fields: Item = {}, external =
     },
     inputSchema: {
       type: 'object',
-      required: ['site_url'],
+      required: name === 'get_page_360' ? ['site_url', 'page_url'] : ['site_url'],
       additionalProperties: false,
       properties: {
         site_url: { ...str, maxLength: 520, description: 'list_sites 登记的精确属性' },
@@ -68,7 +69,36 @@ function report(name: string, description: string, fields: Item = {}, external =
     },
   };
 }
+const windows = {
+  days: { type: 'integer', minimum: 7, maximum: 90, default: 28 },
+  behavior_days: { type: 'integer', minimum: 1, maximum: 15, default: 7 },
+};
 export const diagnostics = [
+  report('get_page_360', '按本站路径关联搜索、索引、GA4 自然落地页、访客、行为和笔记，仅查归档。', {
+    ...windows,
+    page_url: { ...str, maxLength: 2048 },
+  }),
+  report('get_action_queue', '本地归档生成的检查队列。默认排除 28 天内改过的页面。分数仅供排序。', {
+    ...windows,
+    include_cooldown: { ...flag, default: false },
+    priority: { ...choice('all', 'p0', 'p1', 'p2', 'p3'), default: 'all' },
+    category: {
+      ...choice(
+        'all',
+        'conversion_bug',
+        'funnel_leak',
+        'seo_ctr',
+        'seo_decay',
+        'seo_cannibal',
+        'ai_growth',
+        'index_issue',
+        'note_due',
+      ),
+      default: 'all',
+    },
+    limit: { ...page.limit, maximum: 50, default: 20 },
+    offset,
+  }),
   report('get_note_reviews', '读取已保存的复盘和本地搜索归档。冷却期默认28天，策略胜率仅计算可比样本。', {
     ...page,
     limit: { ...page.limit, default: 30 },
@@ -215,13 +245,15 @@ async function coverage(env: Env, user: string, site: string, a: Item) {
     ...paginate(rows, a),
   };
 }
-export async function readReport(env: Env, user: string, name: string, a: Item): Promise<Item> {
+export async function readReport(env: Env, user: string, name: string, a: Item, main = true): Promise<Item> {
   const tool = reports.find((t) => t.name === name);
   if (!tool) throw new Issue(400, '未知报表');
   validate(tool.inputSchema, a, name);
   const site = siteArg(a.site_url);
   if (!(await registry(env, user)).value.entries.some((e) => e.site === site))
     throw new Issue(403, '请先用 list_sites 核对已登记的站点。');
+  if (name === 'get_page_360' || name === 'get_action_queue')
+    return diagnoseSite(env, user, site, name, a, main);
   if (name === 'get_note_reviews') return noteReviews(env, user, site, a);
   if (name === 'get_friction_sessions') return frictionSessions(env, user, a);
   if (name === 'get_site_digest') return digest(env, user, site, a);

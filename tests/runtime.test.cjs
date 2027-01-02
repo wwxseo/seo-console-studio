@@ -209,7 +209,7 @@ test('REST and MCP tokens have separate scopes, respect read-only status, allow 
   assert.equal((await s.json('/api/v1/tools')).tool_count, 32);
   assert.equal(
     (await s.json('/mcp', { method: 'tools/list', id: 2, jsonrpc: '2.0' })).result.tools.length,
-    61,
+    63,
   );
   assert.equal(JSON.parse((await client('/mcp', mcp, call)).result.content[0].text).sites[0].site_url, site);
   const visitorCall={...call,params:{name:'get_visitor_summary',arguments:{site_url:site,days:7}}}

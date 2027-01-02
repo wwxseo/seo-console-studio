@@ -2150,7 +2150,7 @@ test('MCP discovery, docs and read key permissions match the actual dispatch tab
   });
   const hdr = { authorization: 'Bearer ' + key.token };
   const list = (await req('tools/list', {}, hdr)).result.tools;
-  assert.equal(list.length, 55);
+  assert.equal(list.length, 57);
   for (const name of [
     'create_note',
     'inspect_urls',
