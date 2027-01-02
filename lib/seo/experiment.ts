@@ -4,9 +4,13 @@ import { pagePath } from './ai-url';
 import { dateAt, read, textArg, needDB, type Item } from './store';
 import { Issue, validate } from './provider';
 
-export function metadata(site: string, b: Item) {
+export function metadata(site: string, b: Item, notes: Item[]) {
   const source = textArg(b.source_action_id, 2200, true);
-  if (source) {
+  if (/^note_due:[1-9]\d*$/.test(source)) {
+    if (!notes.some((n) => !n.deleted && source === 'note_due:' + n.id))
+      throw new Issue(400, '请使用本站行动队列中的任务编号。');
+  } else if (source) {
+    // Earlier clients may still submit a URL-based review ID.
     const at = source.indexOf(':'),
       url = source.slice(at + 1);
     try {
@@ -43,11 +47,12 @@ export async function createExperiment(
   const site = b.site_url,
     changes = 'workspace:changes';
   const [book, work] = await Promise.all([read(env, user, key, initial), read<Item>(env, user, changes, {})]);
+  const meta = metadata(site, b, book.value.notes);
   const next = edit(book.value),
     note = next.notes[0];
   const category = b.change_kind || kind(note.title);
   const review = {
-    ...metadata(site, b),
+    ...meta,
     kind: category,
     keyword: textArg(b.target_keyword, 120, true),
     modified: dateAt(),

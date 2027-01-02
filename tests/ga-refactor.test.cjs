@@ -6,6 +6,22 @@ const { crossFilters, funnelSteps } = require('../lib/seo/ga-client.ts');
 const { hourlyRows, preset, priorRange, comparisons } = require('../lib/seo/ga-model.ts');
 const { joinSEO } = require('../lib/seo/ga.ts');
 const { gaSeries } = require('../components/console/ga-trend.ts');
+test('GA4 single-day hours accept numeric, unpadded and padded keys from midnight through 09:00', () => {
+  const date = '2026-03-02';
+  for (const format of [(i) => i, String, (i) => String(i).padStart(2, '0')]) {
+    const input = Array.from({ length: 11 }, (_, i) => ({ hour: format(i), sessions: i }));
+    const rows = hourlyRows(input, date, 9);
+    assert.equal(rows.length, 24);
+    for (let i = 0; i <= 9; i++) {
+      assert.equal(rows[i].sessions, i);
+      assert.equal(rows[i].hour, '0' + i);
+      assert.equal(rows[i].name, '0' + i + ':00');
+    }
+    assert.equal(rows[10].sessions, null);
+    assert.equal(hourlyRows(input, date)[10].sessions, 10);
+  }
+});
+
 test('hourly holes survive comparison and incomplete today', () => {
   const now = preset('2026-03-02', 0),
     prev = priorRange(now.start, now.end, 'week');

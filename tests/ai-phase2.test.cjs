@@ -128,9 +128,16 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
   );
   const d = await read('get_action_queue');
   assert.deepEqual(
-    d.rows.filter(r=>r.category!=='note_due').map((r) => r.url),
+    d.rows.filter((r) => r.category !== 'note_due' && r.url !== page).map((r) => r.url),
     [site + 'products/a', site + 'fr/blogs/guide/1'],
   );
+  const critical = (queue) => queue.rows.filter((x) => x.priority === 'p0' && x.url === page);
+  assert.deepEqual(critical(d).map((x) => x.category).sort(), ['conversion_bug', 'index_issue']);
+  assert.ok(critical(d).every((x) => !x.in_cooldown));
+  assert.ok(d.rows.every((x) => x.url !== page || x.priority === 'p0' || x.category === 'note_due'));
+  const p0 = await read('get_action_queue', { priority: 'p0' });
+  assert.deepEqual(p0.cooldown_summary, { specific_locked: 0, site_wide_locked: 0, skipped_count: 0 });
+  assert.deepEqual(p0.rows, d.rows.filter((x) => x.priority === 'p0'));
   const args = { include_cooldown: true };
   const q = await read('get_action_queue', args);
   assert.deepEqual(
@@ -138,6 +145,10 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
     q.rows.map((r) => r.priority).sort(),
   );
   assert.equal(new Set(q.rows.map((r) => r.id)).size, q.count);
+  assert.deepEqual(critical(q), critical(d));
+  assert.equal(d.cooldown_summary.skipped_count, q.count - d.count);
+  assert.equal(d.cooldown_summary.specific_locked, q.count - d.count);
+  assert.ok(q.rows.some((x) => x.url === page && x.category === 'seo_ctr' && x.in_cooldown));
   for (const category of [
     'conversion_bug',
     'seo_ctr',
@@ -165,10 +176,49 @@ test('joins six archives, diagnoses nine signals, ranks once per category and re
     await set('@owned:v1:'+site,{notes:[{id:22,scope:'all',date:day,remind_on:day,title}]});
     const result=await read('get_action_queue');
     assert.ok(result.rows.some(r=>r.category==='seo_ctr'));
-    assert.equal(result.rows.some(r=>r.category==='conversion_bug'),['访客追踪','结构化数据'].includes(title));
+    assert.deepEqual(critical(result).map((x) => x.category).sort(), ['conversion_bug', 'index_issue']);
+    const technical = ['访客追踪', '结构化数据'].includes(title);
+    assert.equal(result.rows.some((x) => x.category === 'funnel_leak' && x.url === page), technical);
     assert.equal((await read('get_note_reviews',{include_strategy:true})).cooldown_all,false)
   }
   assert.equal((await read('get_action_queue', { ...args, category: 'note_due' })).count, 1);
+});
+
+test('due reviews use one stable task per note, including overlapping URLs and site-wide notes', async () => {
+  const { read, set, site, day } = await fixture();
+  const page = site + 'blogs/guide/a', other = site + 'es/blogs/guide/a';
+  const note = { scope: 'specific', title: 'Review', date: day, remind_on: day };
+  const notes = [
+    { ...note, id: 31, page_urls: [page, other, page + '?utm_source=x', 'https://other.invalid/'] },
+    { ...note, id: 32, page_urls: [page] },
+    { ...note, id: 33, scope: 'all' },
+    { ...note, id: 34, scope: 'all' },
+    { ...note, id: 35, page_urls: [page], remind_on: dateAt(1) },
+  ];
+  await set('@owned:v1:' + site, { notes });
+  const args = { category: 'note_due', priority: 'p3' };
+  const queue = await read('get_action_queue', args);
+  assert.equal(queue.count, 4);
+  assert.deepEqual(queue.rows.map((r) => r.note_id).sort(), [31, 32, 33, 34]);
+  for (const row of queue.rows) {
+    assert.equal(row.id, 'note_due:' + row.note_id);
+    assert.deepEqual(row.evidence.note_ids, [row.note_id]);
+    assert.equal(row.auto_drilldown[0].arguments.note_id, row.note_id);
+    assert.equal(row.in_cooldown, false);
+  }
+  const first = queue.rows.find((r) => r.note_id === 31);
+  assert.deepEqual(first.page_urls, [page, other]);
+  assert.equal(first.url, page);
+  assert.equal(queue.cooldown_summary.skipped_count, 0);
+  const focus = await read('get_page_360', { page_url: page });
+  assert.deepEqual(focus.notes_and_cooldown.due.sort(), [31, 32]);
+  assert.deepEqual(focus.diagnostic_flags.find((f) => f.code === 'REVIEW_DUE').evidence.note_ids.sort(), [31, 32]);
+  notes[0].page_urls = [other, page];
+  await set('@owned:v1:' + site, { notes });
+  const paged = await read('get_action_queue', { ...args, include_cooldown: true, limit: 2 });
+  assert.equal(paged.count, 4);
+  assert.equal(paged.next_offset, 2);
+  assert.deepEqual(paged.rows.map((r) => r.id), queue.rows.slice(0, 2).map((r) => r.id));
 });
 
 test('action prompts validate required arguments, preserve numeric templates and remove query strings', () => {

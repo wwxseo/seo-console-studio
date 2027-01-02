@@ -26,6 +26,7 @@ function normalized(site: string, input: string) {
 async function changes(env: Env, user: string, site: string, today: string) {
   const { notes, state } = await effective(env, user, site);
   const linked = new Map<string, Item>();
+  const due = new Map<number, { title: string; date: string; paths: string[] }>();
   const groups = new Map<string, Item[]>(),
     all: Item[] = [];
   for (const n of notes) {
@@ -40,20 +41,23 @@ async function changes(env: Env, user: string, site: string, today: string) {
     };
     const action = n.review?.source_action_id;
     if (action && !linked.has(action)) linked.set(action, { ...info, done: !!n.review.done });
+    const paths = n.scope === 'all'
+      ? []
+      : [...new Set<string>((n.page_urls || []).map((url: string) => normalized(site, url)))].filter(Boolean);
+    if (info.due && (n.scope === 'all' || paths.length))
+      due.set(n.id, { title: n.title, date: n.date, paths });
     if (n.scope === 'all') {
       all.push(info);
       continue;
     }
-    for (const path of new Set<string>((n.page_urls || []).map((url: string) => normalized(site, url)))) {
-      if (!path) continue;
+    for (const path of paths) {
       if (!groups.has(path)) groups.set(path, []);
       groups.get(path)!.push(info);
     }
   }
   return {
-    all,
+    due,
     linked,
-    paths: groups.keys(),
     report(path: string) {
       const related = [...all, ...(groups.get(path) || [])].sort((a, b) => b.date.localeCompare(a.date));
       const active = related.filter((n) => cooling(n.date, today));
@@ -138,7 +142,6 @@ function evaluate(
       index_issue: 'INDEX_RISK',
       ai_growth: evidence.referral ? 'REFERRAL_CONTACTS' : 'AI_DEMAND_RISING',
       funnel_leak: evidence.quote_clicks != null ? 'LOW_QUOTE_ACTIVITY' : 'HIGH_READ_LOW_FLOW',
-      note_due: 'REVIEW_DUE',
     };
     const root_cause_code = codes[category];
     if (!flags.some((f) => f.code === root_cause_code))
@@ -354,18 +357,7 @@ function evaluate(
       last_note_date: notes.last_note_date,
       days_since_change: notes.days_since_change,
     });
-  if (notes?.due.length)
-    task(
-      'p3',
-      'note_due',
-      notes.due.length,
-      '已到期的改动尚未复盘',
-      { note_ids: notes.due },
-      '复核完整窗口与对照组',
-      '前后点击差及对照表现',
-      'get_note_reviews',
-      'high',
-    );
+  if (notes?.due.length) add('REVIEW_DUE', 'p3', { note_ids: notes.due });
   return { flags, items };
 }
 
@@ -456,10 +448,40 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
     ...(visits?.paths ?? []),
     ...(behavior?.paths ?? []),
     ...(checks?.keys() ?? []),
-    ...book.paths,
   ]);
-  if (book.all.some((n) => n.due)) paths.add('');
   const queue = new Map<string, Item>();
+  // Review identity belongs to the note, even when the same URLs occur in several notes.
+  for (const [note_id, note] of book.due) {
+    const id = 'note_due:' + note_id;
+    const page_urls = note.paths.map((path) => pageUrl(site, path));
+    const evidence = { note_ids: [note_id] };
+    const metric = '前后点击差及对照表现';
+    const linked_note = book.linked.get(id) ?? null;
+    queue.set(id, {
+      id,
+      note_id,
+      page_urls,
+      url: page_urls[0] ?? pageUrl(site, '/'),
+      title_hint: note.title || note.paths[0] || '全站',
+      priority: 'p3',
+      category: 'note_due',
+      root_cause_code: 'REVIEW_DUE',
+      impact_score: 1,
+      summary: '已到期的改动尚未复盘',
+      evidence,
+      suggested_action_type: '复核完整窗口与对照组',
+      verification_metric: metric,
+      suggested_next_tools: ['get_note_reviews', 'get_page_360'],
+      confidence: 'high',
+      auto_drilldown: [{ tool: 'get_note_reviews', arguments: { site_url: site, note_id, only_due: true } }],
+      linked_note,
+      observing: !!linked_note && !linked_note.done,
+      success_criteria: { metric, baseline: evidence, review_days: 28 },
+      in_cooldown: false,
+      specific_lock: false,
+      last_note_date: note.date,
+    });
+  }
   for (const path of paths) {
     const n = book.report(path);
     const url = pageUrl(site, path || '/');
@@ -475,16 +497,15 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
       const id = item.category + ':' + url;
       const linked_note = book.linked.get(id) ?? null;
       const conversion = ['conversion_bug', 'funnel_leak'].includes(item.category);
-      const auto_drilldown: Item[] =
-        item.category === 'note_due'
-          ? [{ tool: 'get_note_reviews', arguments: { site_url: site, only_due: true } }]
-          : [{ tool: 'get_page_360', arguments: { site_url: site, page_url: url, days } }];
+      const auto_drilldown: Item[] = [
+        { tool: 'get_page_360', arguments: { site_url: site, page_url: url, days } },
+      ];
       if (conversion)
         auto_drilldown.push({
           tool: 'get_friction_sessions',
           arguments: { site_url: site, landing_page: path },
         });
-      if (path && item.category !== 'note_due') {
+      if (path) {
         try {
           const filters = { path_prefix: path };
           crossFilters(filters);
@@ -516,23 +537,12 @@ export async function diagnoseSite(env: Env, user: string, site: string, name: s
             url,
             title_hint: path || '全站',
             in_cooldown:
-              item.category !== 'note_due' &&
-              (n.specific ||
-                n.site_groups.includes(
-                  ['conversion_bug', 'funnel_leak'].includes(item.category) ? 'conversion' : 'seo',
-                )),
-            specific_lock: n.specific,
+              item.priority !== 'p0' && (n.specific || n.site_groups.includes(conversion ? 'conversion' : 'seo')),
+            specific_lock: item.priority !== 'p0' && n.specific,
             last_note_date: n.last_note_date,
           }
         : old;
-      if (old)
-        row.evidence = {
-          ...old.evidence,
-          ...item.evidence,
-          ...(item.category === 'note_due'
-            ? { note_ids: [...new Set([...old.evidence.note_ids, ...item.evidence.note_ids])] }
-            : {}),
-        };
+      if (old) row.evidence = { ...old.evidence, ...item.evidence };
       queue.set(id, row);
     }
   }

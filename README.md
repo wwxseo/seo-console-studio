@@ -3,7 +3,7 @@
   <h1>Search Console Studio</h1>
   <p>自托管的多站点 SEO 工作台 · 搜索趋势、访客行为与改动复盘</p>
   <p>Self-hosted search analytics for teams and AI agents. Explore traffic changes, inspect landing pages and review outcomes with local data.</p>
-  <p><a href="https://github.com/wwxseo/seo-console-studio/releases/tag/v2.42.1">v2.42.1</a> · Node.js 24 · React · SQLite · <a href="LICENSE">MIT</a></p>
+  <p><a href="https://github.com/wwxseo/seo-console-studio/releases/tag/v2.42.2">v2.42.2</a> · Node.js 24 · React · SQLite · <a href="LICENSE">MIT</a></p>
   <p><a href="#快速体验">快速体验</a> · <a href="#自己部署">自己部署</a> · <a href="#界面截图">31 张截图</a> · <a href="docs/MCP.md">MCP 手册</a> · <a href="docs/API.md">REST API</a> · <a href="docs/AI.md">AI quickstart</a></p>
 </div>
 
@@ -47,7 +47,7 @@ v2.41.0 新增五个只读工具、三个诊断模板，以及 `get_visitor_sour
 | 工具 | 适合回答 | 使用时注意 |
 | --- | --- | --- |
 | [`get_site_digest`](docs/images/mcp-site-digest.png) | 哪些指标值得追查？ | 选择 7 或 28 天，先读各来源的覆盖与警告 |
-| [`get_action_queue`](docs/images/mcp-action-queue.png) | 本周先检查哪些页面？ | P0 至 P3 排序，同页同类合并，默认避开 28 天观察期 |
+| [`get_action_queue`](docs/images/mcp-action-queue.png) | 本周先检查哪些页面？ | P0 始终保留，其他页面任务默认避开 28 天观察期，到期复盘按笔记合并 |
 | [`get_page_360`](docs/images/mcp-page-360.png) | 某页流量和转化的证据一致吗？ | 对照 GSC、GA4、访客、行为、索引和笔记，保留语言路径 |
 | [`get_friction_sessions`](docs/images/mcp-friction-sessions.png) | 用户在哪一步遇到困难？ | 匿名步骤可提示表单校验、死点击和连续点击，不返回输入值 |
 | [`get_note_reviews`](docs/images/mcp-note-reviews.png) | 有哪些改动到期该复盘？ | 查看前后窗口、可比样本和干扰因素，避免推断因果 |

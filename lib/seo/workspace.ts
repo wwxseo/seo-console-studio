@@ -89,7 +89,7 @@ export async function workspaceEdit(env: Cloudflare.Env, user: string, b: Item) 
         v.reviews ??= {};
         const item: Item = {
           ...v.reviews[b.id],
-          ...metadata(site,{...v.reviews[b.id],...b}),
+          ...metadata(site, { ...v.reviews[b.id], ...b }, notes),
           kind: b.kind,
           competition: b.competition === true,
           project: textArg(b.project, 64, true),

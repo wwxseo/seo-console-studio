@@ -78,7 +78,7 @@ export const diagnostics = [
     ...windows,
     page_url: { ...str, maxLength: 2048 },
   }),
-  report('get_action_queue', '本地归档生成的检查队列。默认排除 28 天内改过的页面。分数仅供排序。', {
+  report('get_action_queue', '本地归档生成的检查队列。默认跳过 28 天冷却期内的相关 P1–P3 页面任务。P0 与按 note_id 合并的到期复盘始终保留。分数仅供排序。', {
     ...windows,
     include_cooldown: { ...flag, default: false },
     priority: { ...choice('all', 'p0', 'p1', 'p2', 'p3'), default: 'all' },

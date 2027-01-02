@@ -146,3 +146,18 @@ test('same-origin diagnostics allowlist, authentication and optimization prompt'
   ])
     assert.ok(text.includes(word));
 });
+
+test('review action IDs round-trip for this site and legacy URL IDs still work', async () => {
+  const f = await fixture();
+  const { site, day, read } = f, write = await writer(f);
+  const input = { title: '复盘验证', page_scope: 'all', shared: false, remind_on: day };
+  await write('create_note', { ...input, source_action_id: 'note_due:999' }, true);
+  const { id } = await write('create_note', input);
+  const task = (await read('get_action_queue', { category: 'note_due' })).rows[0];
+  assert.equal(task.id, 'note_due:' + id);
+  const linked = await write('create_note', { ...input, source_action_id: task.id });
+  const queue = await read('get_action_queue', { category: 'note_due' });
+  assert.equal(queue.rows.find((r) => r.id === task.id).linked_note.id, linked.id);
+  await write('create_note', { ...input, source_action_id: 'note_due:' + site + 'guide' });
+  await write('create_note', { ...input, source_action_id: 'note_due:https://other.invalid/guide' }, true);
+});

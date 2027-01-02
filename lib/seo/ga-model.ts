@@ -71,13 +71,12 @@ export function priorRange(start: string, end: string, compare: string) {
   return { start: dateShift(start, shift), end: dateShift(end, shift) };
 }
 export function hourlyRows(rows: Item[], date: string, stop = 23) {
-  const byHour = new Map(rows.map((r) => [r.hour, r]));
+  const byHour = new Map(rows.map((r) => [String(r.hour).padStart(2, '0'), r]));
   return Array.from({ length: 24 }, (_, i) => {
     const hour = String(i).padStart(2, '0'),
       row = i <= stop && byHour.get(hour);
     return {
       date,
-      hour,
       ...(row || {
         missing: true,
         ...Object.fromEntries(
@@ -93,6 +92,7 @@ export function hourlyRows(rows: Item[], date: string, stop = 23) {
           ].map((k) => [k, null]),
         ),
       }),
+      hour,
       name: hour + ':00',
     };
   });

@@ -1,6 +1,6 @@
 # Search Console Studio · AI quickstart
 
-Use this guide with a local checkout or a deployed self-hosted instance. This release is v2.42.1. Read [the full MCP catalog](MCP.md) for exact schemas, [REST](API.md) for shared endpoints, and [operations](OPERATIONS.md) for collection and retention.
+Use this guide with a local checkout or a deployed self-hosted instance. This release is v2.42.2. Read [the full MCP catalog](MCP.md) for exact schemas, [REST](API.md) for shared endpoints, and [operations](OPERATIONS.md) for collection and retention.
 
 ## Connect and discover
 
@@ -47,6 +47,6 @@ Run `npm run check` and `npm test`. When changing telemetry, finish with `npm ru
 
 ## Action Center and review workflow
 
-Read `get_site_digest` and `get_action_queue`. Check `cooldown_summary` and coverage. Use `auto_drilldown` only for supported reads on the selected site. Treat diagnostic labels as hypotheses. Keep contact clicks separate from verified inquiries.
+Read `get_site_digest` and `get_action_queue`. Check `cooldown_summary` and coverage. Cooldown excludes only relevant P1–P3 page tasks. Always inspect P0 conversion and indexing issues. Each due review has a stable `note_due:<note_id>` ID, a single `note_id`, and `page_urls` (empty for site-wide notes). Use `get_note_reviews` with its `note_id` for the full review. Use `auto_drilldown` only for supported reads on the selected site. Treat diagnostic labels as hypotheses. Keep contact clicks separate from verified inquiries.
 
 After an authorized change is live, link `create_note` to the exact `source_action_id`. Record a hypothesis and metric. Read `get_note_reviews` with `include_strategy` and check the control and coverage. Only with write authorization, call `record_note_review` and read back that note ID. The prompt `autonomous_optimization_flywheel` grants no permissions and schedules no jobs.
